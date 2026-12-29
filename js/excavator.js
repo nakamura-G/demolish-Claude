@@ -1,6 +1,7 @@
 // ショベルカー。見た目のモデル、関節(IK)、足回り、バケットの動きをまとめる。
 import * as THREE from 'three';
 import { mergeStatic } from './looks.js';
+import { chamfer, kit, setCyl, circ } from './kit.js';
 import { BUCKET, makePose, finishPose, copyPose, S, LIMIT } from './physics.js';
 
 const L1 = 5.35, L2 = 3.05;                 // ブームとアームの長さ
@@ -8,13 +9,13 @@ const FOOT = { x: 0.35, y: 1.75 };          // ブームの付け根（旋回体
 export const REACH = { min: 3.35, max: 8.15 };
 const CLOSED = 1.46, DUMP = -1.5;
 const CARRY_Y = 3.95, LOW = 1.91;
-export const HALF = { x: 2.2, z: 1.42 };
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 export class Excavator {
   constructor(mats) {
+    this.kind = 'exc'; this.id = 1; this.B = BUCKET; this.hx = 2.2; this.hz = 1.42; this.body = [[0, 2.0]];
     this.root = new THREE.Group();
     this.buildModel(mats);
     this.pose = makePose(); this.prev = makePose();
@@ -22,7 +23,7 @@ export class Excavator {
   }
 
   reset(x, z) {
-    this.x = x; this.z = z; this.track = Math.PI / 2; this.vel = 0; this.turn = 0;
+    this.x = x; this.z = z; this.track = Math.PI / 2; this.vel = 0; this.turn = 0; this.vx = 0; this.vz = 0; this.held = false; this.settle = 0;
     this.r = 6.2; this.yaw = Math.PI / 2; this.y = 3.2; this.c = 0;
     this.vr = 0; this.vyaw = 0; this.vy = 0; this.vc = 0;
     this.mode = 'open'; this.modeT = 0; this.stage = 1; this.bite = 0; this.behind = 1.15; this.loadN = 0; this.biting = false; this.curling = false; this.sided = false; this.home = null;
@@ -39,7 +40,7 @@ export class Excavator {
     finishPose(P);
   }
 
-  scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; this.stage = this.y < LOW + 1.2 ? 0 : 1; this.bite = 0; this.home = wrap(this.yaw - this.track) || .001; } }
+  scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; this.stage = this.y < LOW + 1.2 ? 0 : 1; this.bite = 0; this.home = this.yaw; } }
   dump() { if (this.mode === 'closed') { this.mode = 'dump'; this.modeT = 0; } }
 
   // 1/60秒。input: { stick:{x,y}（x=右, y=手前）, target:{x,y,z,kind}|null }
@@ -47,29 +48,18 @@ export class Excavator {
     copyPose(this.prev, this.pose);
     this.modeT += dt;
     if (this.mode === 'dump' && this.modeT > 1.3) { this.mode = 'open'; this.modeT = 0; this.hold = null; }
-    const t = input.target; if (t && this.mode === 'open') this.home = null; const sx = input.stick.x, sy = input.stick.y;
+    const t = input.target; if (t && this.mode === 'open') this.home = null;
 
-    // --- 走行。スティックは「上=前進、左右=曲がる、下=後退」---
-    let tv = 0, tw = 0; const manual = Math.hypot(sx, sy) > .12;
-    if (manual) { tv = -sy * 3.9; if (Math.abs(sy) < .25) tv *= .3; tw = -sx * 1.55 * (tv < -.3 ? -1 : 1); }
-    else if (t && t.kind !== 'hopper') {
-      const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez), da = wrap(Math.atan2(-ez, ex) - this.track);
-      const far = REACH.max - (t.kind === 'cell' ? -.3 : this.mode === 'open' ? 1.0 : 1.2), near = this.mode === 'open' ? 3.1 : 4.15;
-      if (d > far) { tw = clamp(da * 2.2, -1.3, 1.3); tv = clamp((d - far) * 1.4, .4, 3.6) * Math.max(0, Math.cos(da)) ** 2; }
-      else if (d < near && d > .3 && Math.abs(da) < 1.2) tv = -clamp((near - d) * 2.2, .3, 2.4);
-      else if (Math.abs(da) > .95) tw = clamp(da * .8, -.8, .8);     // 横のものを狙い続けると、ゆっくり向き直る
-    }
-    if ((this.biting || this.curling) && this.r < 4.7) tv = -2.8;                       // すくう時に手前が詰まっていたら下がる
-    this.vel += clamp(tv - this.vel, -8 * dt, 8 * dt);
-    this.turn += clamp(tw - this.turn, -6 * dt, 6 * dt);
+    // --- 走行。倒した向きへ、そのまますぐ動く。履帯の向きは近いほう（前か後ろ）へ追いつかせるだけで、腕は回さない ---
+    const m = Math.hypot(input.move.x, input.move.z), top = 4.7 / (1 + this.drag * .5), k = 26 * dt;
+    this.vx += clamp(input.move.x * top - this.vx, -k, k); this.vz += clamp(input.move.z * top - this.vz, -k, k);
+    let tn = 0; if (m > .12) { let da = wrap(Math.atan2(-input.move.z, input.move.x) - this.track); if (da > Math.PI / 2) da -= Math.PI; else if (da < -Math.PI / 2) da += Math.PI; tn = clamp(da * 14, -6, 6); }
+    this.turn = tn; this.track = wrap(this.track + tn * dt);
     const px = this.x, pz = this.z;
-    this.track += this.turn * dt;
-    if (manual && !t) this.yaw += this.turn * dt;                     // 走っている間は腕も車体と一緒に回る
-    this.x += Math.cos(this.track) * this.vel * dt;
-    this.z -= Math.sin(this.track) * this.vel * dt;
-    env.blockChassis(this);
-    this.moving = Math.abs(this.x - px) + Math.abs(this.z - pz) > .0008 || Math.abs(this.turn) > .02;
-    this.trackPos[0] += (this.vel - this.turn * 1.15) * dt; this.trackPos[1] += (this.vel + this.turn * 1.15) * dt;
+    this.x += this.vx * dt; this.z += this.vz * dt; env.blockChassis(this);
+    const gx = (this.x - px) / dt, gz = (this.z - pz) / dt; this.vel = Math.hypot(gx, gz); if (this.vel < Math.hypot(this.vx, this.vz) * .5) { this.vx = gx; this.vz = gz; }
+    this.moving = this.vel > .05 || Math.abs(tn) > .02;
+    const go = gx * Math.cos(this.track) - gz * Math.sin(this.track); this.trackPos[0] += (go - tn * 1.15) * dt; this.trackPos[1] += (go + tn * 1.15) * dt;
 
     // --- 腕の目標 ---
     let tr = this.r, tyaw = this.yaw, ty = this.y, tc = 0, rise = 1;
@@ -78,7 +68,7 @@ export class Excavator {
     this.biting = false; this.curling = false;
     if (this.mode === 'closed' && this.stage === 0) {
       // すくう: 刃を寝かせて手前へ引き込み、いっぱいになるか引ききったら手首を返す
-      this.bite += Math.max(0, -this.vr) * dt + Math.max(0, -this.vel) * dt * .8;
+      this.bite += Math.max(0, -this.vr) * dt;
       this.biting = true; tc = 0; ty = LOW - .05;   // 刃先は地面につけたまま（先に寝かせると小さい瓦礫が下を抜ける）
       tr = this.r - .6; rise = .8;
       if (this.bite > 2.6 || this.modeT > .95 || (this.loadN > 95 && this.bite > .8)) { this.stage = 1; this.modeT = 0; }
@@ -86,7 +76,7 @@ export class Excavator {
       const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez);
       if (d > .5) tyaw = this.yaw + wrap(Math.atan2(-ez, ex) - this.yaw);
       if (t.kind === 'cell') { tr = d - .45; ty = t.y + .75; if (closed) { tr = d + .5; ty = t.y + .4; } this.planted = false; }
-      else if (closed) { tr = d + (t.kind === 'hopper' ? .15 : .8); ty = CARRY_Y; }
+      else if (closed) { tr = d + (t.kind === 'hopper' ? 0 : .8); ty = CARRY_Y; }
       else {
         // 触れた瓦礫の「奥」に刃を下ろす。だから触れた所がそのままバケットに入る
         tr = d + .3 + this.behind; ty = LOW;
@@ -98,9 +88,9 @@ export class Excavator {
         }
         if (t.kind === 'hopper') ty = 4.2;
       }
-    } else if (this.home && this.mode === 'open') {
+    } else if (this.home !== null && this.mode === 'open') {
       // 投入が済んだら、さっき掻いていた向きへ腕を戻す
-      const e = wrap(this.track + this.home - this.yaw); tyaw = this.yaw + e; tr = 6.6; ty = 3.6; if (Math.abs(e) < .08 && Math.abs(this.vyaw) < .3) this.home = null;
+      const e = wrap(this.home - this.yaw); tyaw = this.yaw + e; tr = 6.6; ty = 3.6; if (Math.abs(e) < .08 && Math.abs(this.vyaw) < .3) this.home = null;
     } else {
       this.planted = this.mode === 'open' && this.y < LOW + .22;
       if (this.mode === 'closed') ty = CARRY_Y;
@@ -110,7 +100,7 @@ export class Excavator {
     if (this.sided) this.sideT = .5; else this.sideT = Math.max(0, (this.sideT || 0) - dt);
     if (this.mode === 'closed' && this.sideT > 0) { this.stage = 1; ty = CARRY_Y; tr = Math.min(tr, this.r); }   // 破砕機の横腹に当たったら、まず真上へ逃がす
     else if (this.mode === 'closed' && this.stage === 1) { if (this.c < 1.05) { this.curling = true; ty = Math.min(this.y, LOW - .1 - .35 * Math.sin(this.c)); tr = Math.max(this.r - .9, 3.9); } else tr = Math.max(tr, 4.4); }   // 返しながらも手前へ押し込み、口の前の分まで乗せる
-    if (this.mode === 'open' && hop < 3.8 && this.y > 2.2) ty = Math.max(ty, hop < 3.2 ? 4.2 : ty);
+    if (this.mode === 'open' && hop < .9 && this.y > 2.2) ty = Math.max(ty, 4.2);
     // 抱えて旋回する間は腕をたたみ、こぼれにくくする
     if (this.mode === 'closed' && this.stage === 1 && Math.abs(tyaw - this.yaw) > .7) tr = Math.min(tr, 5.6);
     tr = clamp(tr, REACH.min, REACH.max);
@@ -119,12 +109,14 @@ export class Excavator {
     const slow = 1 / (1 + this.drag * .9);
     const w = 10.5 * (0.55 + .45 * slow);
     const spring = (v, e, max, acc) => { const wantV = clamp(e * w, -max, max); return v + clamp(wantV - v, -acc * dt, acc * dt); };
-    this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? Math.min(2.2, 10.5 / this.r) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow)) * rise, closed ? 6.5 : 13);
+    this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? (this.held ? Math.min(2.9, 16 / this.r) : Math.min(2.2, 10.5 / this.r)) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow)) * rise, closed ? (this.held ? 11 : 6.5) : 13);
     this.vr = spring(this.vr, tr - this.r, (closed ? 5 : 9 * (.5 + .5 * slow)) * rise, closed ? 16 : 60);
     this.vy = spring(this.vy, ty - this.y, 7.5, 50);
     const cw = this.biting ? 1.6 : this.curling ? 4.6 : this.mode === 'dump' ? 7 : this.mode === 'closed' ? 3.4 * (.7 + .3 * slow) : 4.2;
     this.vc += clamp(clamp((tc - this.c) * 9, -cw, cw) - this.vc, -30 * dt, 30 * dt);
 
+    // 抱えて落ち着いたら荷を固定してよい、という合図
+    this.settle = this.mode === 'closed' && this.stage === 1 && this.c > 1.38 ? this.settle + dt : 0;
     const old = [this.yaw, this.r, this.y, this.c];
     this.yaw += this.vyaw * dt; this.r += this.vr * dt; this.y += this.vy * dt; this.c += this.vc * dt;
     this.limit();
@@ -137,6 +129,9 @@ export class Excavator {
       this.y = Math.max(this.y, old[2]); this.limit(); this.syncPose();
     } else if (res === 'block') {
       this.yaw = old[0]; this.r = old[1]; this.y = old[2]; this.c = old[3];
+      if (this.vel > .05) {   // 走って押し付けた時は、バケットをその場に残して腕のほうがたたまれる
+        const Q = this.prev, ex = Q.x - this.x, ez = Q.z - this.z; this.r = Math.hypot(ex, ez); this.yaw += clamp(wrap(Math.atan2(-ez, ex) - this.yaw), -.06, .06);
+      }
       this.vyaw *= .25; this.vr *= .25; this.vy *= .25; this.vc *= .5;
       this.limit(); this.syncPose();
       this.blocked = 1;
@@ -173,14 +168,7 @@ export class Excavator {
 
   // ================= 見た目 =================
   buildModel(M) {
-    const add = (g, m, x, y, z, p) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
-    // 角を落とした箱（鉄板の溶接構造らしい縁になる）
-    const V = (w, h, d, m, x = 0, y = 0, z = 0, p = this.root, r) => add(chamfer(w, h, d, r ?? Math.min(.035, w * .2, h * .2, d * .2)), m, x, y, z, p);
-    const CY = (r1, r2, h, m, x, y, z, p, axis = 'y', seg = 18) => { const g = new THREE.CylinderGeometry(r1, r2, h, seg); if (axis === 'z') g.rotateX(Math.PI / 2); if (axis === 'x') g.rotateZ(Math.PI / 2); return add(g, m, x, y, z, p); };
-    const EX = (pts, depth, m, p, bevel = .03, z = 0) => { const s = new THREE.Shape(pts.map(q => new THREE.Vector2(q[0], q[1]))); const g = new THREE.ExtrudeGeometry(s, { depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 6 }); g.translate(0, 0, -(depth - bevel * 2) / 2); return add(g, m, 0, 0, z, p); };
-    const tube = (pts, r, m, p, n = 20, tension = .5) => { const o = add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(...q)), false, 'catmullrom', tension), n, r, 6), m, 0, 0, 0, p); return o; };
-    const bolt = (x, y, z, p, axis = 'z', r = .03) => CY(r, r, .03, steel, x, y, z, p, axis, 6);
-    const tag = (w, h, m, x, y, z, ry, p, rz = 0) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); o.rotation.set(0, ry, rz); o.receiveShadow = true; p.add(o); return o; };
+    const { add, V, CY, EX, tube, bolt, tag, cyl } = kit(M, this.root);
     const { paint, dark, steel, chrome, glass, rubber, lamp, red, decal, hazard, worn, track, warn, seat, vest, helm } = M;
 
     // ---- 足回り ----
@@ -270,21 +258,10 @@ export class Excavator {
     CY(.09, .09, .86, steel, 0, 0, 0, K, 'z', 16); CY(.08, .08, .86, steel, .46, .24, 0, K, 'z', 14); V(.7, .06, .9, worn, .3, .02, 0, K);
 
     // ---- 油圧シリンダー ----
-    const cyl = (r) => {
-      const g = new THREE.Group(); H.add(g); const c = (a, h) => { const q = new THREE.CylinderGeometry(a, a, h, 18); q.rotateZ(Math.PI / 2); q.translate(.5 * h, 0, 0); return q; };
-      const barrel = add(c(r, 1), dark, 0, 0, 0, g), rod = add(c(r * .56, 1), chrome, 0, 0, 0, g), cap = CY(r * 1.2, r * 1.2, .11, dark, 0, 0, 0, g, 'x', 18), pipe = CY(.016, .016, 1, steel, .5, r * 1.35, 0, g, 'x', 6); const e1 = CY(r * 1.05, r * 1.05, r * 2.1, steel, 0, 0, 0, g, 'z', 14), e2 = CY(r, r, r * 2, steel, 0, 0, 0, g, 'z', 14);
-      return { g, barrel, rod, cap, e1, e2, pipe };
-    };
-    this.cBoom = [cyl(.105), cyl(.105)]; this.cArm = cyl(.115); this.cBucket = cyl(.095);
+    this.cBoom = [cyl(.105, H), cyl(.105, H)]; this.cArm = cyl(.115, H); this.cBucket = cyl(.095, H);
     this.link1 = V(1, .09, .07, dark, 0, 0, 0, H, .01); this.link2 = V(1, .12, .34, dark, 0, 0, 0, H, .012);
     const cy = [...this.cBoom, this.cArm, this.cBucket].map(c => c.g); this.root.updateMatrixWorld(true);
     this.root.attach(this.beacon); mergeStatic(U, [this.shoes]); mergeStatic(A); mergeStatic(B); mergeStatic(K); mergeStatic(H, [B, A, K, ...cy, this.link1, this.link2]); H.attach(this.beacon);
-  }
-
-  setCyl(c, x1, y1, x2, y2, z, blen) {
-    const l = Math.hypot(x2 - x1, y2 - y1);
-    c.g.position.set(x1, y1, z); c.g.rotation.z = Math.atan2(y2 - y1, x2 - x1);
-    c.barrel.scale.x = blen; c.pipe.scale.y = 1; c.pipe.scale.x = blen * .8; c.pipe.position.x = blen * .5; c.cap.position.x = blen; c.rod.position.x = blen - .1; c.rod.scale.x = Math.max(.05, l - blen + .1); c.e2.position.x = l;
   }
 
   updateModel(time) {
@@ -296,13 +273,13 @@ export class Excavator {
     this.bucket.position.set(this.r, this.y, 0); this.bucket.rotation.z = -this.c;
     const on = (a, ox, oy, x, y) => [ox + x * Math.cos(a) - y * Math.sin(a), oy + x * Math.sin(a) + y * Math.cos(a)];
     const m = on(k.a, FOOT.x, FOOT.y, 2.45, .68);
-    this.setCyl(this.cBoom[0], 1.05, 1.32, m[0], m[1], .36, 1.35); this.setCyl(this.cBoom[1], 1.05, 1.32, m[0], m[1], -.36, 1.35);
+    setCyl(this.cBoom[0], 1.05, 1.32, m[0], m[1], .36, 1.35); setCyl(this.cBoom[1], 1.05, 1.32, m[0], m[1], -.36, 1.35);
     const a1 = on(k.a, FOOT.x, FOOT.y, 2.75, 1.16), a2 = on(k.b, k.kx, k.ky, -.66, .22);
-    this.setCyl(this.cArm, a1[0], a1[1], a2[0], a2[1], 0, 1.75);
+    setCyl(this.cArm, a1[0], a1[1], a2[0], a2[1], 0, 1.75);
     // バケットのリンク
     const rk = on(k.b, k.kx, k.ky, L2 - .55, .08), hn = on(-this.c, this.r, this.y, .46, .24);
     const j = circ(rk[0], rk[1], .62, hn[0], hn[1], .6), b1 = on(k.b, k.kx, k.ky, .55, .5);
-    this.setCyl(this.cBucket, b1[0], b1[1], j[0], j[1], 0, 1.15);
+    setCyl(this.cBucket, b1[0], b1[1], j[0], j[1], 0, 1.15);
     const bar = (o, p, q) => { o.position.set((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0); o.scale.x = Math.hypot(q[0] - p[0], q[1] - p[1]); o.rotation.z = Math.atan2(q[1] - p[1], q[0] - p[0]); };
     bar(this.link1, rk, j); bar(this.link2, j, hn);
     // 履帯
@@ -321,33 +298,6 @@ export class Excavator {
   }
 }
 const _o = new THREE.Object3D();
-function circ(x1, y1, r1, x2, y2, r2) {
-  const dx = x2 - x1, dy = y2 - y1; let d = Math.hypot(dx, dy) || .001; const dd = Math.min(d, r1 + r2 - .001);
-  const a = (r1 * r1 - r2 * r2 + dd * dd) / (2 * dd), h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
-  const ux = dx / d, uy = dy / d;
-  return [x1 + ux * a - uy * h, y1 + uy * a + ux * h];   // 外側へ張り出す側
-}
-// 角を45度に落とした箱
-export function chamfer(w, h, d, r) {
-  const x = w / 2, y = h / 2, z = d / 2, a = x - r, b = y - r, c = z - r, P = [], I = [];
-  const q = (...v) => { const k = P.length / 3; for (const p of v) P.push(...p); I.push(k, k + 1, k + 2); if (v.length > 3) I.push(k, k + 2, k + 3); };
-  q([x, -b, c], [x, -b, -c], [x, b, -c], [x, b, c]); q([-x, -b, -c], [-x, -b, c], [-x, b, c], [-x, b, -c]); q([-a, y, c], [a, y, c], [a, y, -c], [-a, y, -c]); q([-a, -y, -c], [a, -y, -c], [a, -y, c], [-a, -y, c]); q([-a, -b, z], [a, -b, z], [a, b, z], [-a, b, z]); q([a, -b, -z], [-a, -b, -z], [-a, b, -z], [a, b, -z]);
-  for (const s of [1, -1]) for (const t of [1, -1]) {
-    const f = s * t > 0, o = (...v) => q(...(f ? v : v.reverse()));
-    o([s * x, t * b, -c], [s * a, t * y, -c], [s * a, t * y, c], [s * x, t * b, c]); o([s * a, t * b, z], [s * x, t * b, c], [s * a, t * y, c].map((v, i) => v)); 
-    q(...(f ? [[-a, s * y, t * c], [-a, s * b, t * z], [a, s * b, t * z], [a, s * y, t * c]] : [[a, s * y, t * c], [a, s * b, t * z], [-a, s * b, t * z], [-a, s * y, t * c]]));
-    q(...(f ? [[s * a, -b, t * z], [s * x, -b, t * c], [s * x, b, t * c], [s * a, b, t * z]] : [[s * x, -b, t * c], [s * a, -b, t * z], [s * a, b, t * z], [s * x, b, t * c]]));
-    q(...(f ? [[s * a, t * b, -z], [s * a, t * y, -c], [s * x, t * b, -c]] : [[s * a, t * b, -z], [s * x, t * b, -c], [s * a, t * y, -c]]));
-  }
-  for (let i = 0; i < I.length; i += 3) {   // 向きをそろえる（中心から外向き）
-    const [A, B, C] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], e = k => P[B + k] - P[A + k], f = k => P[C + k] - P[A + k];
-    const n = (e(1) * f(2) - e(2) * f(1)) * (P[A] + P[B] + P[C]) + (e(2) * f(0) - e(0) * f(2)) * (P[A + 1] + P[B + 1] + P[C + 1]) + (e(0) * f(1) - e(1) * f(0)) * (P[A + 2] + P[B + 2] + P[C + 2]);
-    if (n < 0) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
-  const n = g.attributes.normal, uv = []; for (let i = 0; i < n.count; i++) { const X = Math.abs(n.getX(i)), Y = Math.abs(n.getY(i)), Z = Math.abs(n.getZ(i)), p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], [a1, a2] = X > Y && X > Z ? [2, 1] : Y > Z ? [0, 2] : [0, 1], sw = [w, h, d][a1] < [w, h, d][a2]; uv.push(p[sw ? a2 : a1] * .55, p[sw ? a1 : a2] / [w, h, d][sw ? a1 : a2] + .5); }
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g;
-}
 function shoeGeo() {   // 三本突起の履板
   const L = []; const b = (w, h, d, x, y, z) => { const g = chamfer(w, h, d, .008); g.translate(x, y, z); L.push(g); };
   b(.205, .035, .62, 0, 0, 0); for (const x of [-.07, .0, .07]) b(.022, .045, .62, x, .035, 0); b(.13, .07, .07, 0, -.045, .1); b(.13, .07, .07, 0, -.045, -.1);

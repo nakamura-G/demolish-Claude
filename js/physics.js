@@ -10,23 +10,24 @@ const G = 0.72, GX = 68, GZ = 68, GY = 22;  // 近傍探索用の格子
 const GO = -24.5;
 const MAXPAIR = 90000;
 
-// バケットの断面(基準姿勢: 口が重機側 -u を向く)。右回りの凸多角形で、最後の辺(刃先→付け根)が口。
-export const BUCKET = {
-  pts: [[0, 0.11], [0.63, 0.05], [1.21, -0.46], [1.3, -1.12], [0.84, -1.65], [-0.36, -1.87]],
-  hw: 1.32,
-  cx: 0.48, cy: -0.89, rad: 1.43,
-};
-{
-  const p = BUCKET.pts, n = p.length;
-  BUCKET.n = n;
-  BUCKET.nx = []; BUCKET.ny = []; BUCKET.len = []; BUCKET.tx = []; BUCKET.ty = [];
+// バケットの断面。右回りの凸多角形で、最後の辺が口。u=前, v=上。
+// sg: 抱える向き（+1=手前へ巻き込む / -1=後ろへ起こす）。sg*c が carry を超えると荷を抱え、dump を下回ると滑り落ちる
+function makeBucket(o) {
+  const p = o.pts, n = p.length, B = { ...o, n, nx: [], ny: [], len: [], tx: [], ty: [] };
   for (let k = 0; k < n; k++) {
     const a = p[k], b = p[(k + 1) % n];
     const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
-    BUCKET.tx.push(dx / l); BUCKET.ty.push(dy / l); BUCKET.len.push(l);
-    BUCKET.nx.push(dy / l); BUCKET.ny.push(-dx / l);   // 右回りなので右手側が内側
+    B.tx.push(dx / l); B.ty.push(dy / l); B.len.push(l);
+    B.nx.push(dy / l); B.ny.push(-dx / l);   // 右回りなので右手側が内側
   }
+  B.rad = 0; for (const q of p) B.rad = Math.max(B.rad, Math.hypot(q[0] - B.cx, q[1] - B.cy)); B.rad += .02;
+  B.reach2 = (Math.hypot(B.rad, B.hw) + .42) ** 2;
+  return B;
 }
+// ショベルカー: 口が重機側(-u)を向く
+export const BUCKET = makeBucket({ pts: [[0, 0.11], [0.63, 0.05], [1.21, -0.46], [1.3, -1.12], [0.84, -1.65], [-0.36, -1.87]], hw: 1.32, cx: 0.48, cy: -0.89, sg: 1, carry: .7, heap: .9, dump: -.1, cap: 95, up: 1.5 });
+// ホイールローダー: 口が前(+u)を向く。最初の点が刃先
+export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18], [-.2, .48], [.06, 1.1], [.72, 1.36]], hw: 2.1, cx: .8, cy: .33, sg: -1, carry: .25, heap: .32, dump: -.25, cap: 300, up: .45 });
 
 export function makePose() {
   return { x: 0, y: 5, z: 0, yaw: 0, c: 0, dx: 1, dz: 0, sx: 0, sz: 1, cc: 1, sc: 0 };
@@ -41,6 +42,9 @@ export function copyPose(a, b) {
   a.x = b.x; a.y = b.y; a.z = b.z; a.yaw = b.yaw; a.c = b.c;
   return finishPose(a);
 }
+// バケットの向き（四元数）
+function poseQuat(P, q) { const a = Math.sin(P.yaw / 2), b = Math.cos(P.yaw / 2), s = Math.sin(-P.c / 2), c = Math.cos(P.c / 2); q[0] = a * s; q[1] = a * c; q[2] = b * s; q[3] = b * c; return q; }
+const _q = [0, 0, 0, 1];
 
 export class Debris {
   constructor(max) {
@@ -52,11 +56,13 @@ export class Debris {
     this.wx = f(); this.wy = f(); this.wz = f();
     this.qx = f(); this.qy = f(); this.qz = f(); this.qw = f();
     this.r = f(); this.im = f(); this.mass = f(); this.value = f();
-    this.shape = new Uint8Array(max); this.slot = new Int32Array(max);
+    this.shape = new Uint8Array(max); this.seed = f();
     this.alive = new Uint8Array(max); this.awake = new Uint8Array(max);
     this.still = new Uint8Array(max); this.inB = new Uint8Array(max);
     this.touch = new Uint8Array(max); this.fresh = new Uint8Array(max);
     this.dirty = new Uint8Array(max);
+    // held: 抱えて落ち着いた荷。バケットに固定して運び、1個ずつの計算はしない（あけるときに元へ戻す）
+    this.held = new Uint8Array(max); this.hx = f(); this.hy = f(); this.hz = f(); this.hq = new Float32Array(max * 4); this.nHeld = 0; this.top = 0;
     this.hi = 0; this.count = 0; this.free = [];
     this.pa = new Int32Array(MAXPAIR); this.pb = new Int32Array(MAXPAIR); this.np = 0;
     this.cellStart = new Int32Array(GX * GY * GZ + 1);
@@ -68,11 +74,10 @@ export class Debris {
     this.stat = { bucketTouch: 0, bucketMove: 0, impact: 0, impactX: 0, impactZ: 0, impactY: 0, impactMass: 0, moving: 0 };
     // 瓦礫の高さ（崩落する塊がどこで砕けるかに使う）
     this.H = 60; this.HS = 0.8; this.height = new Float32Array(this.H * this.H);
-    this.P = makePose(); this.Q = makePose();
   }
 
   clear() {
-    this.alive.fill(0); this.awake.fill(0); this.hi = 0; this.count = 0; this.free.length = 0;
+    this.alive.fill(0); this.awake.fill(0); this.held.fill(0); this.inB.fill(0); this.nHeld = 0; this.hi = 0; this.count = 0; this.free.length = 0;
     this.eaten.length = 0; this.height.fill(0); this.np = 0; this.na = 0;
   }
 
@@ -81,7 +86,7 @@ export class Debris {
     if (this.free.length) i = this.free.pop();
     else if (this.hi < this.max) i = this.hi++;
     else return -1;
-    this.alive[i] = 1; this.awake[i] = 1; this.still[i] = 0; this.inB[i] = 0; this.touch[i] = 0; this.fresh[i] = 40;
+    this.alive[i] = 1; this.awake[i] = 1; this.held[i] = 0; this.seed[i] = Math.random(); this.still[i] = 0; this.inB[i] = 0; this.touch[i] = 0; this.fresh[i] = 40;
     this.shape[i] = shape; this.r[i] = r; this.im[i] = 0.04 / (r * r);
     this.x[i] = this.ox[i] = x; this.y[i] = this.oy[i] = Math.max(r, y); this.z[i] = this.oz[i] = z;
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
@@ -96,15 +101,15 @@ export class Debris {
 
   remove(i) {
     if (!this.alive[i]) return;
-    this.alive[i] = 0; this.awake[i] = 0; this.inB[i] = 0; this.free.push(i); this.count--;
+    this.alive[i] = 0; this.awake[i] = 0; this.inB[i] = 0; if (this.held[i]) { this.held[i] = 0; this.nHeld--; } this.free.push(i); this.count--;
   }
 
-  wake(i) { if (!this.awake[i]) { this.awake[i] = 1; this.still[i] = 0; } }
+  wake(i) { if (!this.awake[i] && !this.held[i]) { this.awake[i] = 1; this.still[i] = 0; } }
 
   wakeRegion(x, y, z, R) {
     const R2 = R * R;
     for (let i = 0; i < this.hi; i++) {
-      if (!this.alive[i] || this.awake[i]) continue;
+      if (!this.alive[i] || this.awake[i] || this.held[i]) continue;
       const dx = this.x[i] - x, dy = this.y[i] - y, dz = this.z[i] - z;
       if (dx * dx + dy * dy + dz * dz < R2) this.wake(i);
     }
@@ -114,7 +119,7 @@ export class Debris {
     const h = this.height, H = this.H, s = this.HS;
     h.fill(0);
     for (let i = 0; i < this.hi; i++) {
-      if (!this.alive[i] || this.fresh[i] > 0 || Math.abs(this.vy[i]) > 1.5) continue;
+      if (!this.alive[i] || this.held[i] || this.fresh[i] > 0 || Math.abs(this.vy[i]) > 1.5) continue;
       const a = ((this.x[i] + 24) / s) | 0, b = ((this.z[i] + 24) / s) | 0;
       if (a < 0 || b < 0 || a >= H || b >= H) continue;
       const t = this.y[i] + this.r[i] * .4;
@@ -128,18 +133,33 @@ export class Debris {
   }
 
   buildGrid() {
-    const { x, y, z, alive, cellStart, cellItems, cellOf, hi } = this;
-    cellStart.fill(0);
+    const { x, y, z, alive, held, cellStart, cellItems, cellOf, hi } = this;
+    cellStart.fill(0, 0, GX * GZ * (this.top + 2) + 1); let top = 0;   // 前回使った高さまで消す
     for (let i = 0; i < hi; i++) {
-      if (!alive[i]) continue;
+      if (!alive[i] || held[i]) continue;
       let a = ((x[i] - GO) / G) | 0, b = (y[i] / G) | 0, c = ((z[i] - GO) / G) | 0;
       a = a < 0 ? 0 : a >= GX ? GX - 1 : a; b = b < 0 ? 0 : b >= GY ? GY - 1 : b; c = c < 0 ? 0 : c >= GZ ? GZ - 1 : c;
+      if (b > top) top = b;
       const k = a + GX * (c + GZ * b);
       cellOf[i] = k; cellStart[k]++;
     }
-    let sum = 0;
-    for (let k = 0; k <= GX * GY * GZ; k++) { const n = cellStart[k]; sum += n; cellStart[k] = sum; }
-    for (let i = hi - 1; i >= 0; i--) if (alive[i]) cellItems[--cellStart[cellOf[i]]] = i;
+    this.top = top; let sum = 0;
+    for (let k = 0, e = Math.min(GX * GY * GZ, GX * GZ * (top + 2)); k <= e; k++) { const n = cellStart[k]; sum += n; cellStart[k] = sum; }
+    for (let i = hi - 1; i >= 0; i--) if (alive[i] && !held[i]) cellItems[--cellStart[cellOf[i]]] = i;
+  }
+
+  // 眠っている瓦礫を少しずつ見回り、下の支えがなくなった物を起こす（宙に浮いて残らないように）
+  loosen(cells) {
+    const { x, y, z, r, awake, alive, held, cellStart, cellItems, cellOf } = this, N = 24; this.ph = ((this.ph || 0) + 1) % N;
+    for (let i = this.ph; i < this.hi; i += N) {
+      if (!alive[i] || awake[i] || held[i] || y[i] < r[i] + .05) continue;
+      const k = cellOf[i], a = k % GX, bc = k / GX | 0, c = bc % GZ, b = bc / GZ | 0, xi = x[i], yi = y[i], zi = z[i], ri = r[i]; let ok = false;
+      for (let bb = Math.max(0, b - 1); bb <= b && !ok; bb++) for (let cc = Math.max(0, c - 1); cc <= Math.min(GZ - 1, c + 1) && !ok; cc++) {
+        const base = GX * (cc + GZ * bb), e = cellStart[base + Math.min(GX - 1, a + 1) + 1];
+        for (let m = cellStart[base + Math.max(0, a - 1)]; m < e; m++) { const j = cellItems[m]; if (j === i) continue; const dy = y[j] - yi; if (dy > -.02) continue; const dx = x[j] - xi, dz = z[j] - zi, s = ri + r[j] + .03; if (dx * dx + dy * dy + dz * dz < s * s) { ok = true; break; } }
+      }
+      if (!ok && !(cells.standing && cells.near(xi, yi - ri * .5, zi, ri * .8, []).length)) this.wake(i);
+    }
   }
 
   findPairs() {
@@ -210,14 +230,14 @@ export class Debris {
   }
 
   // バケット(凹形の容器)との衝突。中に入った瓦礫は inB で記憶し、壁を通り抜けないようにする。
-  bucket(i, P, Q) {
-    const B = BUCKET, r = this.r[i];
+  bucket(i, P, Q, B, id) {
+    const r = this.r[i], C = P.c * B.sg, mine = this.inB[i] === id;
     const rx = this.x[i] - P.x, ry = this.y[i] - P.y, rz = this.z[i] - P.z;
     const a = rx * P.dx + rz * P.dz, w = rx * P.sx + rz * P.sz;
     const u = a * P.cc - ry * P.sc, v = a * P.sc + ry * P.cc;
     const hu = u - B.cx, hv = v - B.cy, R = B.rad + r;
     const n = B.n, m = n - 1;
-    if (hu * hu + hv * hv > R * R || w > B.hw + r || w < -B.hw - r) { this.inB[i] = 0; if (P.c > 0.9) this.heap(i, P, Q, u, v, w); return; }
+    if (hu * hu + hv * hv > R * R || w > B.hw + r || w < -B.hw - r) { if (mine) this.inB[i] = 0; if (C > B.heap) this.heap(i, P, Q, u, v, w, B); return; }
     let inside = true, minW = 1e9, minK = 0;
     for (let k = 0; k < m; k++) {
       const p = B.pts[k], d = (u - p[0]) * B.nx[k] + (v - p[1]) * B.ny[k];
@@ -228,20 +248,21 @@ export class Debris {
     const ds = B.hw - Math.abs(w);
     let du = 0, dv = 0, dw = 0, mu = 0.35;
 
-    if (this.inB[i]) {
-      if (dm < -0.02) this.inB[i] = 0;
+    let isIn = mine;
+    if (isIn) {
+      if (dm < -0.02) { this.inB[i] = 0; isIn = false; }
       else {
         for (let k = 0; k < m; k++) {
           const p = B.pts[k], d = (u + du - p[0]) * B.nx[k] + (v + dv - p[1]) * B.ny[k];
           if (d < r) { du += B.nx[k] * (r - d); dv += B.ny[k] * (r - d); }
         }
         if (ds < r) dw = -Math.sign(w) * (r - ds);
-        mu = P.c < -0.1 ? 0.03 : 0.9;      // あける時は滑り落ちる
+        mu = C < B.dump ? 0.03 : 0.9;      // あける時は滑り落ちる
       }
     }
-    if (!this.inB[i]) {
+    if (!isIn) {
       if (inside && dm >= 0 && ds > 0) {
-        if (dm <= minW + 0.05 && dm <= ds + 0.05) { this.inB[i] = 1; this.stat.bucketTouch++; return; }
+        if (dm <= minW + 0.05 && dm <= ds + 0.05) { this.inB[i] = id; this.stat.bucketTouch++; return; }
         if (ds < minW) dw = Math.sign(w) * (ds + r);
         else { du = -B.nx[minK] * (minW + r); dv = -B.ny[minK] * (minW + r); }
       } else {
@@ -257,7 +278,7 @@ export class Debris {
             const d2 = (u - qu) * (u - qu) + (v - qv) * (v - qv);
             if (d2 < best) { best = d2; cu = qu; cv = qv; bk = k; bt = t; }
           }
-          if (bk === m && bt > 0.04 && bt < B.len[m] - 0.04 && ds > -r * .3) { if (P.c > 0.9) this.heap(i, P, Q, u, v, w); return; }   // 口から入ってくる
+          if (bk === m && bt > 0.04 && bt < B.len[m] - 0.04 && ds > -r * .3) { if (C > B.heap) this.heap(i, P, Q, u, v, w, B); return; }   // 口から入ってくる
         }
         const cw = w > B.hw ? B.hw : w < -B.hw ? -B.hw : w;
         const eu = u - cu, ev = v - cv, ew = w - cw;
@@ -282,13 +303,13 @@ export class Debris {
       this.touch[i] = 1; this.stat.bucketTouch++;
     }
     // 接触面の動きに引きずられる
-    if (pen > 0 || this.inB[i]) {
+    if (pen > 0 || isIn) {
       const a0 = u * Q.cc + v * Q.sc, b0 = -u * Q.sc + v * Q.cc;
       const qx = Q.x + a0 * Q.dx + w * Q.sx, qy = Q.y + b0, qz = Q.z + a0 * Q.dz + w * Q.sz;
       const bx = P.x + a * P.dx + w * P.sx - qx, by = P.y + ry - qy, bz = P.z + a * P.dz + w * P.sz - qz;
       let tx = this.x[i] - this.ox[i] - bx, ty = this.y[i] - this.oy[i] - by, tz = this.z[i] - this.oz[i] - bz;
       let k;
-      if (this.inB[i] && P.c > 0.7) k = 0.6;      // 抱えている間は一緒に動く（重さで少し遅れる）
+      if (isIn && C > B.carry) k = 0.6;      // 抱えている間は一緒に動く（重さで少し遅れる）
       else {
         if (!pen) return;
         const l = Math.sqrt(tx * tx + ty * ty + tz * tz);
@@ -299,45 +320,84 @@ export class Debris {
   }
 
   // 縁より上に山盛りになった分も、旋回で振り落とされにくくする
-  heap(i, P, Q, u, v, w) {
-    const B = BUCKET, m = B.n - 1, p = B.pts[m], d = (u - p[0]) * B.nx[m] + (v - p[1]) * B.ny[m], t = (u - p[0]) * B.tx[m] + (v - p[1]) * B.ty[m];
+  heap(i, P, Q, u, v, w, B) {
+    const m = B.n - 1, p = B.pts[m], d = (u - p[0]) * B.nx[m] + (v - p[1]) * B.ny[m], t = (u - p[0]) * B.tx[m] + (v - p[1]) * B.ty[m];
     if (d > 0 || d < -0.7 || t < .05 || t > B.len[m] - .05 || w > B.hw - .05 || w < .05 - B.hw || !this.touch[i]) return;
     const a0 = u * Q.cc + v * Q.sc, b0 = -u * Q.sc + v * Q.cc, a = u * P.cc + v * P.sc, k = 0.55;
     const bx = P.x + a * P.dx + w * P.sx - Q.x - a0 * Q.dx - w * Q.sx, bz = P.z + a * P.dz + w * P.sz - Q.z - a0 * Q.dz - w * Q.sz;
     this.x[i] -= (this.x[i] - this.ox[i] - bx) * k; this.z[i] -= (this.z[i] - this.oz[i] - bz) * k;
   }
 
-  // 1フレーム(1/60秒)進める
+  // 縁より上の山盛りも含めて、バケットに載っているか
+  onLoad(i, P, B, id, up = 1.5) {
+    if (this.inB[i] === id) return true;
+    const rx = this.x[i] - P.x, ry = this.y[i] - P.y, rz = this.z[i] - P.z;
+    if (rx * rx + ry * ry + rz * rz > B.reach2 + 3) return false;
+    const w = rx * P.sx + rz * P.sz; if (w > B.hw || w < -B.hw) return false;
+    const m = B.n - 1, pm = B.pts[m], a = rx * P.dx + rz * P.dz, u = a * P.cc - ry * P.sc, v = a * P.sc + ry * P.cc;
+    const dm = (u - pm[0]) * B.nx[m] + (v - pm[1]) * B.ny[m], t = (u - pm[0]) * B.tx[m] + (v - pm[1]) * B.ty[m];
+    return dm > -.75 && dm < up && t > 0 && t < B.len[m];
+  }
+  hold(P, B, id, up = 1.2) {
+    const b = poseQuat(P, _q), bx = -b[0], by = -b[1], bz = -b[2], bw = b[3], H = this.hq; let n = 0;
+    for (let i = 0; i < this.hi; i++) {
+      if (!this.alive[i] || this.held[i] || !this.onLoad(i, P, B, id, up)) continue;
+      const rx = this.x[i] - P.x, ry = this.y[i] - P.y, rz = this.z[i] - P.z, a = rx * P.dx + rz * P.dz;
+      this.hx[i] = a * P.cc - ry * P.sc; this.hy[i] = a * P.sc + ry * P.cc; this.hz[i] = rx * P.sx + rz * P.sz;
+      const X = this.qx[i], Y = this.qy[i], Z = this.qz[i], W = this.qw[i], o = i * 4;
+      H[o] = bw * X + bx * W + by * Z - bz * Y; H[o + 1] = bw * Y - bx * Z + by * W + bz * X; H[o + 2] = bw * Z + bx * Y - by * X + bz * W; H[o + 3] = bw * W - bx * X - by * Y - bz * Z;
+      this.held[i] = id; this.awake[i] = 0; this.inB[i] = id; n++;
+    }
+    this.nHeld += n; return n;
+  }
+  carry(P, id) {   // 固定した荷をバケットと一緒に動かす
+    const b = poseQuat(P, _q), H = this.hq;
+    for (let i = 0; i < this.hi; i++) {
+      if (this.held[i] !== id) continue;
+      const u = this.hx[i], v = this.hy[i], w = this.hz[i], a = u * P.cc + v * P.sc, o = i * 4, X = H[o], Y = H[o + 1], Z = H[o + 2], W = H[o + 3];
+      this.x[i] = this.ox[i] = P.x + a * P.dx + w * P.sx; this.y[i] = this.oy[i] = P.y - u * P.sc + v * P.cc; this.z[i] = this.oz[i] = P.z + a * P.dz + w * P.sz;
+      this.qx[i] = b[3] * X + b[0] * W + b[1] * Z - b[2] * Y; this.qy[i] = b[3] * Y - b[0] * Z + b[1] * W + b[2] * X; this.qz[i] = b[3] * Z + b[0] * Y - b[1] * X + b[2] * W; this.qw[i] = b[3] * W - b[0] * X - b[1] * Y - b[2] * Z;
+      this.dirty[i] = 1;
+    }
+  }
+  release(id, vx = 0, vy = 0, vz = 0) {
+    for (let i = 0; i < this.hi; i++) if (this.held[i] === id) { this.held[i] = 0; this.nHeld--; this.awake[i] = 1; this.still[i] = 0; this.fresh[i] = 0; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz; this.wx[i] = this.wy[i] = this.wz[i] = 0; }
+  }
+
+  // 1フレーム(1/60秒)進める。env.buckets=[{P,Q,B,id}], env.bodies=[車体]
   step(env) {
     const { x, y, z, ox, oy, oz, vx, vy, vz, r, act, awake, touch, still, fresh } = this;
     const st = this.stat;
     st.bucketTouch = 0; st.bucketMove = 0; st.impact = 0; st.impactMass = 0; st.moving = 0;
-    const SUB = 2, h = 1 / 60 / SUB, B1 = env.bucket, B0 = env.bucketPrev;
+    const SUB = 2, h = 1 / 60 / SUB, BK = env.buckets;
 
-    // 動くバケットの近くは必ず起こす
-    const bmove = Math.abs(B1.x - B0.x) + Math.abs(B1.y - B0.y) + Math.abs(B1.z - B0.z) + Math.abs(B1.c - B0.c) + Math.abs(B1.yaw - B0.yaw);
-    const cmove = env.chassis.moving;
-    if (bmove > 0.002 || cmove) {
-      const bx = B1.x, by = B1.y - .8, bz = B1.z, ch = env.chassis;
+    // 動くバケットと車体のすぐそばだけを起こす（離れた山は眠ったまま）
+    for (const b of BK) {
+      const { P, Q, B, id } = b;
+      b.move = Math.abs(P.x - Q.x) + Math.abs(P.y - Q.y) + Math.abs(P.z - Q.z) + Math.abs(P.c - Q.c) + Math.abs(P.yaw - Q.yaw) > .002;
+      if (!b.move) continue;
+      if (this.nHeld) this.carry(P, id);
+      let a0 = 9, a1 = -9, y0 = 9, y1 = -9; for (const p of B.pts) { const a = p[0] * P.cc + p[1] * P.sc, y = -p[0] * P.sc + p[1] * P.cc; if (a < a0) a0 = a; if (a > a1) a1 = a; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      a0 -= .42; a1 += .42; y0 += P.y - .42; y1 += P.y + .75; const W = B.hw + .42;
       for (let i = 0; i < this.hi; i++) {
-        if (!this.alive[i] || awake[i]) continue;
-        if (bmove > 0.002) {
-          const dx = x[i] - bx, dy = y[i] - by, dz = z[i] - bz;
-          if (dx * dx + dy * dy + dz * dz < 5.6) { this.wake(i); continue; }
-        }
-        if (cmove) {
-          const dx = x[i] - ch.x, dz = z[i] - ch.z;
-          if (dx * dx + dz * dz < 10.5) this.wake(i);
-        }
+        if (!this.alive[i] || awake[i] || y[i] < y0 || y[i] > y1 || this.held[i]) continue;
+        const dx = x[i] - P.x, dz = z[i] - P.z, w = dx * P.sx + dz * P.sz; if (w > W || w < -W) continue;
+        const a = dx * P.dx + dz * P.dz; if (a > a0 && a < a1) this.wake(i);
       }
     }
-    this.buildGrid();
+    for (const c of env.bodies) if (c.moving) {
+      const X = c.hx + .6, Z = c.hz + .6;
+      for (let i = 0; i < this.hi; i++) { if (!this.alive[i] || awake[i] || y[i] > 3.4 || this.held[i]) continue; const dx = x[i] - c.x, dz = z[i] - c.z, a = dx * c.c - dz * c.s, b = dx * c.s + dz * c.c; if (a < X && a > -X && b < Z && b > -Z) this.wake(i); }
+    }
+    let any = false; for (let i = 0; i < this.hi; i++) if (awake[i]) { any = true; break; }
+    if (!any) { this.np = this.na = 0; return; }   // 何も動いていなければ計算しない
+    this.buildGrid(); this.loosen(env.cells);
     this.findPairs();
     const na = this.na;
 
     for (let s = 0; s < SUB; s++) {
-      const P = this.P, Q = this.Q, t0 = s / SUB, t1 = (s + 1) / SUB;
-      lerpPose(Q, B0, B1, t0); lerpPose(P, B0, B1, t1);
+      const t0 = s / SUB, t1 = (s + 1) / SUB;
+      for (const b of BK) { b.q = b.q || makePose(); b.p = b.p || makePose(); lerpPose(b.q, b.Q, b.P, t0); lerpPose(b.p, b.Q, b.P, t1); const B = b.B, p = b.p, a = B.cx * p.cc + B.cy * p.sc; b.mx = p.x + a * p.dx; b.my = p.y - B.cx * p.sc + B.cy * p.cc; b.mz = p.z + a * p.dz; }
       for (let q = 0; q < na; q++) {
         const i = act[q];
         vy[i] -= 11.5 * h;
@@ -347,16 +407,14 @@ export class Debris {
       }
       this.solvePairs(0.8);
       this.solvePairs(0.8);
-      const bx = P.x, by = P.y - .3, bz = P.z;
       const inv = 1 / h;
       for (let q = 0; q < na; q++) {
         const i = act[q], ri = r[i];
         // 建物
-        env.cells.collide(this, i);
+        if (env.cells.standing) env.cells.collide(this, i);
         env.hopper.collide(this, i);
-        env.chassis.collide(this, i);
-        const dx = x[i] - bx, dy = y[i] - by, dz = z[i] - bz;
-        if (dx * dx + dy * dy + dz * dz < 8.2) this.bucket(i, P, Q);
+        for (const c of env.bodies) c.collide(this, i);
+        for (const b of BK) { const dx = x[i] - b.mx, dy = y[i] - b.my, dz = z[i] - b.mz; if (dx * dx + dy * dy + dz * dz < b.B.reach2 + .9) this.bucket(i, b.p, b.q, b.B, b.id); else if (this.inB[i] === b.id) this.inB[i] = 0; }
         // 地面
         let bounce = 0;
         if (y[i] < ri) {
@@ -424,23 +482,10 @@ export class Debris {
     }
   }
 
-  // バケットに載っている量（縁より上に盛られた分も数える）
-  load(P) {
-    const B = BUCKET, m = B.n - 1, pm = B.pts[m];
+  // バケットに載っている量
+  load(P, B = BUCKET, id = 1) {
     let n = 0, mass = 0, value = 0;
-    for (let i = 0; i < this.hi; i++) {
-      if (!this.alive[i]) continue;
-      if (!this.inB[i]) {
-        const rx = this.x[i] - P.x, ry = this.y[i] - P.y, rz = this.z[i] - P.z;
-        if (rx * rx + ry * ry + rz * rz > 7.6) continue;
-        const w = rx * P.sx + rz * P.sz;
-        if (w > B.hw || w < -B.hw) continue;
-        const a = rx * P.dx + rz * P.dz, u = a * P.cc - ry * P.sc, v = a * P.sc + ry * P.cc;
-        const dm = (u - pm[0]) * B.nx[m] + (v - pm[1]) * B.ny[m], t = (u - pm[0]) * B.tx[m] + (v - pm[1]) * B.ty[m];
-        if (dm < -0.75 || dm > 1.5 || t < 0 || t > B.len[m]) continue;
-      }
-      n++; mass += this.mass[i]; value += this.value[i];
-    }
+    for (let i = 0; i < this.hi; i++) if (this.alive[i] && (this.held[i] === id || (!this.held[i] && this.onLoad(i, P, B, id, B.up)))) { n++; mass += this.mass[i]; value += this.value[i]; }
     return { n, mass, value };
   }
 }

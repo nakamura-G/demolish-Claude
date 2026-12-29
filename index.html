@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ja" data-v="0.21">
+<html lang="ja" data-v="0.3">
 <head>
 <meta charset="utf-8">
 <title>重機解体 試作版</title>
-<meta name="claude:search" content="スマートフォンのブラウザで遊ぶ3D重機解体ゲームの試作版。指でショベルカーのバケットを動かしてビルを壊し、崩れた大量の瓦礫を掻き集めてすくい、回収機に投入して換金する。斜め上からの俯瞰視点で、夕方の廃墟の解体現場が舞台。demolition excavator sandbox game, rubble physics.">
+<meta name="claude:search" content="スマートフォンのブラウザで遊ぶ3D重機解体ゲームの試作版。指でショベルカーを動かしてビルを壊し、ホイールローダーで大量の瓦礫を集め、回収箱に投入して換金する。斜め上からの俯瞰視点で、夕方の廃墟の解体現場が舞台。demolition excavator sandbox game, rubble physics.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -29,12 +29,15 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 #gear{pointer-events:auto;width:44px;height:44px;margin:-6px -10px -6px -6px;display:grid;place-items:center}#gear svg{width:21px;height:21px;stroke:var(--ink);stroke-width:2.4;fill:none;stroke-linecap:round}
 #pop{position:fixed;top:calc(46px + var(--st));right:calc(14px + var(--sr));pointer-events:none;opacity:0;font:800 26px/1 var(--num);color:#ffd98a;text-shadow:0 1px 3px rgba(0,0,0,.8)}#pop i{font:600 15px/1 var(--num);color:var(--ink);margin-left:6px}
 #hint{position:fixed;top:calc(48px + var(--st));left:calc(12px + var(--sl));max-width:64vw;padding:7px 11px;border-radius:6px;background:rgba(20,18,15,.66);color:var(--ink);font-size:13px;opacity:0;transition:.25s;pointer-events:none}#hint.on{opacity:1}#hint b{color:#ffd98a}
-#stick{position:fixed;left:calc(10px + var(--sl));bottom:calc(14px + var(--sb));width:104px;height:104px;border-radius:50%;background:rgba(20,18,15,.26);border:1.5px solid rgba(255,247,230,.3);touch-action:none;display:grid;place-items:center}
-#knob{width:42px;height:42px;border-radius:50%;background:rgba(255,247,230,.62);pointer-events:none;display:grid;place-items:center;color:#2a251f;font-size:13px}
+#stick{position:fixed;left:0;bottom:0;width:min(46vw,240px);height:calc(196px + var(--sb));touch-action:none}
+#base{position:absolute;left:calc(12px + var(--sl));bottom:calc(16px + var(--sb));width:108px;height:108px;border-radius:50%;background:rgba(20,18,15,.26);border:1.5px solid rgba(255,247,230,.3);display:grid;place-items:center;pointer-events:none}#stick.on #base{background:rgba(20,18,15,.38)}
+#knob{width:46px;height:46px;border-radius:50%;background:rgba(255,247,230,.62);pointer-events:none;display:grid;place-items:center;color:#2a251f;font-size:13px}
+#swap{position:fixed;left:calc(12px + var(--sl));bottom:calc(140px + var(--sb));min-width:84px;height:46px;padding:0 12px;border-radius:23px;background:rgba(28,25,21,.66);border:1.5px solid rgba(255,247,230,.3);font-size:14px;line-height:1.15;touch-action:none}#swap i{display:block;font-style:normal;font-size:11px;font-weight:600;color:#ffd98a}#swap:active{transform:scale(.95)}
+#way{position:fixed;left:0;top:0;display:flex;align-items:center;gap:5px;padding:5px 9px;border-radius:14px;background:rgba(28,25,21,.7);color:#ffd98a;font-size:12px;line-height:1;pointer-events:none}#way i{width:0;height:0;border:5px solid transparent;border-left:13px solid var(--amber);border-right:0}
 #act{position:fixed;right:calc(12px + var(--sr));bottom:calc(18px + var(--sb));width:92px;height:92px;border-radius:50%;background:conic-gradient(var(--amber) calc(var(--f,0)*360deg),rgba(255,247,230,.22) 0);display:grid;place-items:center;touch-action:none}
 #act>span{width:80px;height:80px;border-radius:50%;background:rgba(28,25,21,.72);display:grid;place-content:center;text-align:center;pointer-events:none}
 #act b{font-size:18px;line-height:1.15;display:block}#act i{font:800 16px/1.1 var(--num);color:#ffd98a;display:block}#act i:empty{display:none}
-#act.full>span{background:var(--amber);color:#241800}#act.full i{color:#241800}#act.hot{animation:p .7s infinite alternate}#act:active{transform:scale(.95)}
+#act.full>span{background:var(--amber);color:#241800}#act.full i{color:#241800}#act.far>span{background:rgba(28,25,21,.72);color:var(--ink)}#act.far i{color:#ffd98a}#act.hot{animation:p .7s infinite alternate}#act:active{transform:scale(.95)}
 @keyframes p{to{transform:scale(1.05)}}
 #c+i{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 46%,rgba(0,0,0,0) 55%,rgba(12,9,6,.42))}
 .panel{position:fixed;inset:0;display:grid;place-items:center;background:rgba(29,26,22,.5);padding:16px;overflow:auto;touch-action:pan-y}
@@ -45,7 +48,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:baseline}dt{font-weight:500}dd{margin:0;font:800 25px/1 var(--num)}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;gap:6px;background:var(--deep);transition:opacity .4s;font-size:22px}#load.off{opacity:0;pointer-events:none}#load small{font-size:14px;font-weight:500;opacity:.8}
 button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
-@media(max-height:480px){.panel h2{font-size:20px}.panel>div{gap:7px;padding:14px;width:min(520px,100%)}.panel button{min-height:44px}#sites{grid-template-columns:repeat(3,1fr)}#stick{left:calc(20px + var(--sl))}#act{right:calc(20px + var(--sr))}}
+@media(max-height:480px){.panel h2{font-size:20px}.panel>div{gap:7px;padding:14px;width:min(520px,100%)}.panel button{min-height:44px}#sites{grid-template-columns:repeat(3,1fr)}#stick{height:170px}#base{left:calc(22px + var(--sl))}#swap{left:calc(146px + var(--sl));bottom:calc(20px + var(--sb))}#act{right:calc(20px + var(--sr))}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -58,7 +61,9 @@ button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
   <button id="gear" aria-label="メニュー"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
 </div>
 <div id="hint" role="status"></div><div id="pop"></div>
-<div id="stick" aria-label="走行スティック"><div id="knob">走行</div></div>
+<div id="way" hidden><i id="wayA"></i>回収箱</div>
+<div id="stick" aria-label="走行スティック"><div id="base"><div id="knob">走行</div></div></div>
+<button id="swap" aria-label="重機を乗り換える"></button>
 <button id="act"><span><b id="actT">すくう</b><i id="actN"></i></span></button>
 <div class="panel" id="menu" hidden><div>
   <h2>メニュー</h2>
@@ -82,7 +87,7 @@ button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
 addEventListener('error',function(e){var l=document.getElementById('load');if(l&&!l.classList.contains('off'))document.getElementById('err').textContent='読み込めませんでした。通信状況を確認して開き直してください。 '+(e.message||'')},true);
 </script>
 <!-- オフライン保存と更新の対象。ファイルを足したらここにも足す（service-worker.js はここを読む） -->
-<script type="application/json" id="files">["./manifest.webmanifest","./apple-touch-icon.png","./icon-192.png","./icon-512.png","./assets/c00.webp","./assets/n00.jpg","./assets/c01.webp","./assets/n01.jpg","./assets/c02.webp","./assets/n02.jpg","./assets/c03.webp","./assets/n03.jpg","./assets/c04.webp","./assets/n04.jpg","./assets/c05.webp","./assets/n05.jpg","./assets/c06.webp","./assets/n06.jpg","./assets/c07.webp","./assets/n07.jpg","./assets/c08.webp","./assets/n08.jpg","./assets/c09.webp","./assets/n09.jpg","./assets/c10.webp","./assets/n10.jpg","./assets/c11.webp","./assets/n11.jpg","./assets/c12.webp","./assets/n12.jpg","./assets/c13.webp","./assets/n13.jpg","./assets/c14.webp","./assets/n14.jpg","./assets/c15.webp","./assets/n15.jpg","./assets/c16.webp","./assets/n16.jpg","./assets/env.png","./assets/aircon.glb","./assets/shutter.glb","./assets/barrier.glb","./assets/ubox.glb","./lib/GLTFLoader.js","./lib/BufferGeometryUtils.js","./js/main.js","./js/physics.js","./js/building.js","./js/excavator.js","./js/looks.js","./js/effects.js","./lib/three.module.min.js","./lib/three.core.min.js","./lib/saira-600.woff2","./lib/saira-800.woff2"]</script>
+<script type="application/json" id="files">["./manifest.webmanifest","./apple-touch-icon.png","./icon-192.png","./icon-512.png","./assets/c00.webp","./assets/n00.jpg","./assets/c01.webp","./assets/n01.jpg","./assets/c02.webp","./assets/n02.jpg","./assets/c03.webp","./assets/n03.jpg","./assets/c04.webp","./assets/n04.jpg","./assets/c05.webp","./assets/n05.jpg","./assets/c06.webp","./assets/n06.jpg","./assets/c07.webp","./assets/n07.jpg","./assets/c08.webp","./assets/n08.jpg","./assets/c09.webp","./assets/n09.jpg","./assets/c10.webp","./assets/n10.jpg","./assets/c11.webp","./assets/n11.jpg","./assets/c12.webp","./assets/n12.jpg","./assets/c13.webp","./assets/n13.jpg","./assets/c14.webp","./assets/n14.jpg","./assets/c15.webp","./assets/n15.jpg","./assets/c16.webp","./assets/n16.jpg","./assets/env.png","./assets/aircon.glb","./assets/shutter.glb","./assets/barrier.glb","./assets/ubox.glb","./lib/GLTFLoader.js","./lib/BufferGeometryUtils.js","./js/main.js","./js/physics.js","./js/building.js","./js/excavator.js","./js/kit.js","./js/loader.js","./js/looks.js","./js/effects.js","./lib/three.module.min.js","./lib/three.core.min.js","./lib/saira-600.woff2","./lib/saira-800.woff2"]</script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
 <script type="module" src="js/main.js"></script>
 <script>

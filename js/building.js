@@ -279,7 +279,7 @@ export class Cells {
     this.on.broke(i, p[0], p[1], p[2], I.v[0] * .4 + dx, Math.min(0, I.v[1]) * .35, I.v[2] * .4 + dz, Math.abs(I.v[1]), true);
   }
 
-  update(dt, D, chassis) {
+  update(dt, D, bodies) {
     this.solveT -= dt;
     if (this.needSolve.size && this.solveT <= 0) {
       this.solveT = .1;
@@ -300,7 +300,7 @@ export class Cells {
       for (const i of I.cells) {
         const p = xf(I, this.x[i], this.y[i], this.z[i]);
         let h = D.heightAt(p[0], p[2]);
-        const ch = Math.hypot(p[0] - chassis.x, p[2] - chassis.z) < 1.9 ? 2.9 : 0;
+        let ch = 0; for (const c of bodies) if (Math.hypot(p[0] - c.x, p[2] - c.z) < 1.9) ch = 2.9;
         if (ch > h) h = ch;
         let dead = false;
         if (p[1] - .2 < h && nc < budget) dead = true;

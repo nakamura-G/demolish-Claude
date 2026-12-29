@@ -7,7 +7,7 @@ import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 // 素材の番号（assets/cNN.webp = 色, nNN.jpg = 凹凸(RG)+ざらつき(B)）
 export const L = { WALL: 0, PEEL: 1, SLAB: 2, FRAC: 3, BRICK: 4, BRICKP: 5, SOIL: 6, DUSTY: 7, RUBBLE: 8, RUST: 9, PAINT: 10, STEEL: 11, FENCE: 12, GREEN: 13, INNER: 14, IRON: 15, CLAY: 16 };
 const N = 17;
-const U = { tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: new THREE.Vector4(0, 0, 1, 0) }, tNo: { value: noiseTex() } };
+const U = { tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() } };
 // むら模様（R=なめらかな1段, G=3段重ね）。毎画素で計算すると重いので先に作っておく
 function noiseTex() {
   const n = 256, d = new Uint8Array(n * n * 2), lat = (k, s) => { const a = new Float32Array(k * k); let v = s; for (let i = 0; i < k * k; i++) { v = v * 16807 % 2147483647; a[i] = v / 2147483647; } return (x, y) => { x *= k; y *= k; const X = Math.floor(x), Y = Math.floor(y); let f = x - X, g = y - Y; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g); const q = (i, j) => a[(i % k) + (j % k) * k]; return (q(X, Y) * (1 - f) + q(X + 1, Y) * f) * (1 - g) + (q(X, Y + 1) * (1 - f) + q(X + 1, Y + 1) * f) * g; }; };
@@ -78,7 +78,7 @@ export class Sky {
 
 // ---- 共通の貼り付け処理 ----
 const FUN = `
-uniform highp sampler2DArray tC; uniform highp sampler2DArray tN; uniform highp sampler3D tSky; uniform vec4 uMach;
+uniform highp sampler2DArray tC; uniform highp sampler2DArray tN; uniform highp sampler3D tSky; uniform vec4 uMach[2];
 varying vec3 vWp;
 vec3 pc(vec2 u,float l){ vec3 c=texture(tC,vec3(u,l)).rgb; return c*c*(c*.3053+.6822)+c*.01252; }
 vec4 pn(vec2 u,float l){ vec3 n=texture(tN,vec3(u,l)).rgb; vec2 q=n.xy*2.-1.; return vec4(q,sqrt(max(.05,1.-dot(q,q))),n.z); }
@@ -114,7 +114,7 @@ export function skyLit(m) {
   m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
   return m;
 }
-export const machineShadow = (x, z, c, s) => U.uMach.value.set(x, z, c, s);
+export const machineShadow = (x, z, c, s, k = 0) => U.uMach.value[k].set(x, z, c, s);
 
 // 箱に貼る: 元の位置(vRest)と面の向き(vFace)から、面ごとにまっすぐ貼る
 const BOXV = 'varying vec3 vRest; varying vec3 vFace; varying vec3 vAx; varying vec3 vAy; varying vec3 vAz;';
@@ -150,7 +150,7 @@ export function cellMaterial(brick) {
         if(an.y<.5&&storey<.38) pCol*=vec3(.6,.69,.63); if(an.y>.5){ pCol=pc(q*.45,7.)*.8; n=pn(q*.45,7.);} }
       pCol*=.9+.2*vInfo2.w; pNor=n.xyz; pRough=n.w;` });
 }
-export function detailGeometry() { return new THREE.BoxGeometry(1, 1, 1, 4, 4, 4); }
+export function detailGeometry() { const g = mergeGeometries([new THREE.BoxGeometry(1, 1, 1, 4, 4, 4), new THREE.BoxGeometry(1, 1, 1)]); g.userData.split = 576; g.setDrawRange(0, 576); return g; }   // 前半=見た目用、後ろの36点=影用の箱
 export function windowMaterial() {
   return photo({ flatShading: true }, {
     key: 'win', vcommon: BOXV + 'attribute float aPart; attribute vec4 iInfo; varying float vPart; varying float vId;',
@@ -189,7 +189,7 @@ export function groundMaterial(mask) {
       pCol=mix(s,d,k); vec4 n=mix(ns,nd,k); pCol=mix(pCol,r,k2*.8); n=mix(n,nr,k2*.8);
       pCol*=1.-.45*mk.g; n.xy*=1.-.5*mk.g;
       pT=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz); pB=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
-      pNor=n.xyz; pRough=n.w; vec2 e=vWp.xz-uMach.xy; vec2 lm=abs(vec2(e.x*uMach.z-e.y*uMach.w,e.x*uMach.w+e.y*uMach.z)); float bx=length(max(lm-vec2(2.,1.3),0.)); pAO=mix(.25,1.,smoothstep(0.,1.3,bx));` });
+      pNor=n.xyz; pRough=n.w; float bx=9.; for(int k=0;k<2;k++){ vec4 mc=uMach[k]; vec2 e=vWp.xz-mc.xy; vec2 lm=abs(vec2(e.x*mc.z-e.y*mc.w,e.x*mc.w+e.y*mc.z)); bx=min(bx,length(max(lm-vec2(2.,1.3),0.))); } pAO=mix(.25,1.,smoothstep(0.,1.3,bx));` });
   m.userData.uniforms = { tMask: { value: mask } }; return m;
 }
 
@@ -222,6 +222,8 @@ export function makeMaterials() {
   M.worn = g({ name: 'worn', layer: L.STEEL, tint: [1.15, 1.12, 1.1], rep: .45, mud: .35, metal: .55, rough: .9, side: THREE.DoubleSide });
   M.track = g({ name: 'track', layer: L.STEEL, tint: [.75, .74, .74], rep: 1.2, mud: 1.1, metal: .5, rough: 1 });
   M.rubber = g({ name: 'rubber', layer: L.IRON, tint: [.07, .07, .072], rep: 1.5, mud: .3, rough: 2.2, grime: .1 });
+  M.tire = g({ name: 'tire', layer: L.IRON, tint: [.1, .1, .1], rep: .9, mud: 1.0, rough: 2.4, grime: .1 });
+  M.fender = g({ name: 'fender', layer: L.PAINT, tint: [.95, .82, .5], rep: .5, base: [.60, .315, .018], keep: .22, lum: .42, mud: .9, rough: 1.7, grime: .62, side: THREE.DoubleSide });
   M.green = g({ name: 'green', layer: L.GREEN, tint: [.95, .95, .95], rep: .42, base: [.075, .115, .085], keep: .34, lum: .13, mud: .8, rough: 1.6, grime: .6 });
   M.rust = g({ name: 'rust', layer: L.RUST, tint: [1.2, 1.15, 1.1], rep: .5, metal: .35 });
   M.fence = g({ name: 'fence', layer: L.FENCE, tint: [.86, .86, .83], rep: .5, mud: .7, rough: 1.3, grime: .7 });
@@ -233,6 +235,8 @@ export function makeMaterials() {
   M.red = m({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 1.8, roughness: .3 });
   M.seat = m({ color: 0x1c1c1e, roughness: .9 }); M.vest = m({ color: 0xc8501a, roughness: .9 }); M.helm = m({ color: 0xe9e9e4, roughness: .35 });
   M.hazard = skyLit(m({ map: hazard(), roughness: .75 })); M.decal = skyLit(m({ map: label('解体 07', 512, 150, '#24262a', null, '900 118px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .6, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }));
+  M.skin = m({ color: 0xa9785a, roughness: .8 });
+  M.decal2 = skyLit(m({ map: label('積込 02', 512, 150, '#24262a', null, '900 118px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .6, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }));
   M.warn = skyLit(m({ map: label('旋回範囲内\n立入禁止', 256, 256, '#1b1b1b', '#e8b91c', '900 46px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .6, polygonOffset: true, polygonOffsetFactor: -2 }));
   return M;
 }
@@ -269,23 +273,27 @@ class Mesh { constructor() { this.P = []; this.N = []; this.T = []; this.U = [];
   done() { const g = new THREE.BufferGeometry(), F = (n, a, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); F('position', this.P, 3); F('normal', this.N, 3); F('aT', this.T, 3); F('uv', this.U, 2); F('aLay', this.A, 2); return g; }
 }
 export const SHAPES = { CHUNK: 0, BLOCK: 1, SLAB: 2, BRICK: 3, REBAR: 4, BEAM: 5, CLUSTER: 6, SPLIT: 7, PLATE: 8, CHIP: 9, BIT: 10 };
+const stack = (a, b) => { const g = new THREE.BufferGeometry(); for (const k in a.attributes) { const x = a.attributes[k], y = b.attributes[k], f = new Float32Array(x.array.length + y.array.length); f.set(x.array); f.set(y.array, x.array.length); g.setAttribute(k, new THREE.BufferAttribute(f, x.itemSize)); } return g; };
 export function debrisShapes() {
-  const bar = (pts, r, seg = 7) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => V(...p))), seg, r, 5), box = (x, y, z, w, h, d, ry = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.rotateY(ry); g.translate(x, y, z); return g; };
+  const make = lo => {
+  const bar = (pts, r, seg = 7) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => V(...p))), lo ? Math.ceil(seg / 2) : seg, r, lo ? 3 : 5), box = (x, y, z, w, h, d, ry = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.rotateY(ry); g.translate(x, y, z); return g; };
   const M = () => new Mesh(), F = L.FRAC;
-  const chunk = M().poly(shard(2.5, 1.7, 1.9, 11, 4417, .72), F, L.WALL, .2, true).done();
-  const block = M().poly(shard(2.9, 1.15, 1.8, 7, 911, .6), F, L.PEEL, .17, true).done();
-  const split = M().poly(shard(2.9, 1.3, 1.35, 9, 60013, .75), F, L.SLAB, .2, true).geo(bar([[-.3, .1, .1], [.9, .25, .15], [1.7, .7, .3]], .055), L.RUST).done();
-  const slab = M().poly(shard(3.2, .62, 2.5, 5, 77, .5), F, L.WALL, .12, true); for (const z of [-.7, 0, .65]) slab.geo(bar([[.6, .02, z], [1.6, .05, z], [2.1, .25 + z * .25, z * 1.15], [2.35, .6 + z * .2, z * 1.3]], .055), L.RUST); for (const x of [-.6, .3]) slab.geo(bar([[x, 0, -.8], [x + .05, .04, -1.4], [x + .2, -.12, -1.8]], .05), L.RUST);
+  const chunk = M().poly(shard(2.5, 1.7, 1.9, 11, 4417, .72), F, L.WALL, .2, !lo).done();
+  const block = M().poly(shard(2.9, 1.15, 1.8, 7, 911, .6), F, L.PEEL, .17, !lo).done();
+  const split = M().poly(shard(2.9, 1.3, 1.35, 9, 60013, .75), F, L.SLAB, .2, !lo).geo(bar([[-.3, .1, .1], [.9, .25, .15], [1.7, .7, .3]], .055), L.RUST).done();
+  const slab = M().poly(shard(3.2, .62, 2.5, 5, 77, .5), F, L.WALL, .12, !lo); for (const z of [-.7, 0, .65]) slab.geo(bar([[.6, .02, z], [1.6, .05, z], [2.1, .25 + z * .25, z * 1.15], [2.35, .6 + z * .2, z * 1.3]], .055), L.RUST); for (const x of [-.6, .3]) slab.geo(bar([[x, 0, -.8], [x + .05, .04, -1.4], [x + .2, -.12, -1.8]], .05), L.RUST);
   const plate = M().poly(shard(2.6, .34, 1.8, 5, 31337, .55), F, L.INNER, .06, false).done();
   const chip = M().poly(shard(2.7, 1.5, 1.8, 7, 7717, .74), F, L.WALL, .1, false).done(), bit = M().poly(shard(2.8, .95, 1.7, 6, 515, .7), F, L.PEEL, .1, false).done();
-  const brick = M().poly(shard(2.05, .95, 1.05, 2, 5, .25), L.CLAY, L.CLAY, .035, true).done();
-  const cl = M(); { let k = 0; for (let y = 0; y < 3; y++) for (let x = 0; x < 2; x++) { if (y === 2 && x) continue; const f = shard(.95, .42, 1.0, 2, 40 + k * 97, .3), o = V(-.5 + x * 1.0 + (y % 2 ? .28 : -.1), -.5 + y * .49, (y % 2) * .12 + (rnd() - .5) * .1); for (const q of f) for (const p of q.pts) p.multiplyScalar(1); const seen = new Set(); for (const q of f) for (const p of q.pts) if (!seen.has(p)) { seen.add(p); p.add(o); } cl.poly(f, L.CLAY, L.CLAY, .03, false); k++; } cl.poly(shard(1.75, 1.2, .84, 3, 9001, .3), L.FRAC, L.FRAC, .06, true); }
+  const brick = M().poly(shard(2.05, .95, 1.05, 2, 5, .25), L.CLAY, L.CLAY, .035, !lo).done();
+  const cl = M(); { let k = 0; for (let y = 0; y < 3; y++) for (let x = 0; x < 2; x++) { if (y === 2 && x) continue; const f = shard(.95, .42, 1.0, 2, 40 + k * 97, .3), o = V(-.5 + x * 1.0 + (y % 2 ? .28 : -.1), -.5 + y * .49, (y % 2) * .12 + (rnd() - .5) * .1); for (const q of f) for (const p of q.pts) p.multiplyScalar(1); const seen = new Set(); for (const q of f) for (const p of q.pts) if (!seen.has(p)) { seen.add(p); p.add(o); } cl.poly(f, L.CLAY, L.CLAY, .03, false); k++; } cl.poly(shard(1.75, 1.2, .84, 3, 9001, .3), L.FRAC, L.FRAC, .06, !lo); }
   const reb = M().geo(bar([[-3.6, 0, .1], [-1.4, .5, -.2], [.4, -.05, .5], [2.2, .7, -.1], [3.5, .1, .4]], .1, 11), L.RUST).geo(bar([[-2.8, .1, -.5], [-.6, .4, -.1], [1.2, .02, -.7], [3.1, .8, -.3]], .09, 10), L.RUST).geo(bar([[-1.9, .05, 1.0], [0, .8, .2], [1.4, .1, -.6], [2.0, .5, -1.4]], .08, 9), L.RUST).done();
   const hb = M(); { const s = [[-.1, 0], [.12, .05], [.3, .22]]; for (let i = 0; i < 3; i++) { const x = -1.6 + i * 1.6, y = s[i][1], r = s[i][0]; const add = (dy, h, d) => { const g = new THREE.BoxGeometry(1.75, h, d); g.translate(0, dy, 0); g.rotateZ(r); g.translate(x, y, 0); hb.geo(g, L.RUST); }; add(.5, .1, 1.05); add(-.5, .1, 1.05); add(0, .95, .1); } }
+    return [chunk, block, slab.done(), brick, reb, hb.done(), cl.done(), split, plate, chip, bit];
+  }, HI = make(false), LO = make(true);
   const mat = photo({ vertexColors: false }, {
-    key: 'debris', off: '.3', vcommon: 'attribute vec3 aT; attribute vec2 aLay; varying vec3 vT; varying vec3 vB; varying vec2 vQ; varying vec2 vLay; varying float vI;',
+    key: 'debris', off: '.3', vcommon: 'attribute float aSeed; attribute vec3 aT; attribute vec2 aLay; varying vec3 vT; varying vec3 vB; varying vec2 vQ; varying vec2 vLay; varying float vI;',
     vert: `#include <begin_vertex>
-      { mat3 iq=mat3(instanceMatrix); float s=length(iq[0]); vT=normalMatrix*(iq*aT)/s; vB=normalMatrix*(iq*cross(normal,aT))/s; float id=float(gl_InstanceID); vI=fract(sin(id*12.9898)*43758.5453); vQ=uv*s+vec2(vI*7.3,fract(vI*31.7)*5.1); vLay=aLay; }`,
+      { mat3 iq=mat3(instanceMatrix); float s=length(iq[0]); vT=normalMatrix*(iq*aT)/s; vB=normalMatrix*(iq*cross(normal,aT))/s; vI=aSeed; vQ=uv*s+vec2(vI*7.3,fract(vI*31.7)*5.1); vLay=aLay; }`,
     fcommon: 'varying vec3 vT; varying vec3 vB; varying vec2 vQ; varying vec2 vLay; varying float vI;',
     frag: `float l=floor(vLay.x+.5); vec2 q=vQ; pT=normalize(vT); pB=normalize(vB); vec4 n; float dst=vn(vWp.xz*.7)*.5+vn(q*4.)*.5;
       if(l<2.5){ l=vI<.4?0.:vI<.7?1.:2.; pCol=pc(q*.55,l)*.95; n=pn(q*.55,l); }
@@ -295,7 +303,7 @@ export function debrisShapes() {
       else { pCol=pc(q*1.3,16.)*(.7+.75*fract(vI*17.))*mix(vec3(1.),vec3(1.2,1.0,.86),fract(vI*53.)); n=pn(q*1.3,16.); }
       vec3 gn2=normalize(cross(dFdx(vWp),dFdy(vWp))); pCol=mix(pCol,pc(vWp.xz*.6,7.)*1.35,clamp(smoothstep(.1,1.,gn2.y)*(.1+.7*dst)-(l>8.5&&l<9.5?.25:0.),0.,.6));   // 上を向いた面には粉塵が積もる
       pNor=n.xyz; pRough=n.w;` });
-  return [chunk, block, slab.done(), brick, reb, hb.done(), cl.done(), split, plate, chip, bit].map(geo => ({ geo, mat }));
+  return HI.map((hi, i) => ({ geo: stack(hi, LO[i]), hi: hi.attributes.position.count, lo: LO[i].attributes.position.count, mat }));
 }
 
 // 動かない部品を素材ごとに1つにまとめる（描画の呼び出し回数を減らす）。skip に入れた物と、その中身は残す

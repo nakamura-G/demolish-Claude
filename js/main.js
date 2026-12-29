@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Debris, S, LIMIT, BUCKET, NX } from './physics.js';
 import { Cells, SITES, T as CT } from './building.js';
 import { Excavator, HALF, chamfer } from './excavator.js';
-import { loadAssets, makeMaterials, cellMaterial, detailGeometry, groundMaterial, gearMaterial, debrisShapes, windowGeometry, windowMaterial, machineShadow, Sky, SHAPES, label } from './looks.js';
+import { loadAssets, makeMaterials, cellMaterial, detailGeometry, groundMaterial, gearMaterial, mergeStatic, debrisShapes, windowGeometry, windowMaterial, machineShadow, Sky, SHAPES, label } from './looks.js';
 import { Dust, Chips, Sound } from './effects.js';
 
 const $ = id => document.getElementById(id);
@@ -128,6 +128,7 @@ const HM = {};
   HM.light = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .18, 14), M.red.clone()); HM.light.position.set(-.95, 2.2, 2.7); g.add(HM.light);
   const sign = m => { const o = new THREE.Mesh(new THREE.PlaneGeometry(1.7, .4), m); g.add(o); return o; }, sm = new THREE.MeshStandardMaterial({ map: label('自走式破砕機', 512, 120, '#e9e4d2', '#27483a', '900 74px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .7 });
   { const o = sign(sm); o.position.set(0, 1.4, 5.35); } for (const s of [-1, 1]) { const o = sign(sm); o.position.set(s * (O + .135), H - .5, .02); o.rotation.y = s * Math.PI / 2; }
+  mergeStatic(g, [...HM.rolls, HM.fill, HM.light]);
 }
 const hopper = crusher;
 
@@ -142,7 +143,7 @@ const cellMeshes = [0, 1, 2, 3].map(k => {   // 0,1=無傷 2,3=割れ口のあ�
 const winMesh = new THREE.InstancedMesh(windowGeometry(), windowMaterial(), 900); winMesh.geometry.setAttribute('iInfo', new THREE.InstancedBufferAttribute(new Float32Array(3600), 4)); winMesh.castShadow = winMesh.receiveShadow = true; winMesh.frustumCulled = false; scene.add(winMesh);
 const WIN = 4, cellMesh = new Uint8Array(MAXC), cellSlot = new Int32Array(MAXC), allCellMeshes = [...cellMeshes, winMesh];
 // 割れ口から突き出す鉄筋
-const NB = 520, rods = new THREE.InstancedMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [.4, .01, .02], [.75, -.06, .05], [1, -.2, .02]].map(p => new THREE.Vector3(...p))), 6, .017, 5), M.rust, NB); rods.castShadow = rods.receiveShadow = true; rods.frustumCulled = false; rods.count = NB; scene.add(rods);
+const NB = 520, rods = new THREE.InstancedMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [.4, .01, .02], [.75, -.06, .05], [1, -.2, .02]].map(p => new THREE.Vector3(...p))), 6, .017, 5), M.rust, NB); rods.receiveShadow = true; rods.frustumCulled = false; rods.count = NB; scene.add(rods);
 const rodOf = new Map(); let rodFree = [];
 
 const CAP = [900, 900, 620, 1500, 320, 140, 900, 620, 620, 1700, 1700];
@@ -523,10 +524,10 @@ function sync(dt, time) {
 }
 
 // ---------- 画質の自動調整とループ ----------
-const Q = { pr: Math.min(2, devicePixelRatio || 1), sh: 1, acc: 0, n: 0 };
+const Q = { pr: Math.min(2, devicePixelRatio || 1), sh: 2, acc: 0, n: 0 };
 function quality(ms) {
-  if (ms > 120) return; Q.acc += ms; if (++Q.n < 80) return; const a = Q.acc / Q.n; Q.acc = Q.n = 0;
-  if (a > 20.5) { if (Q.pr > 1.45) { Q.pr = Math.max(1.4, Q.pr - .3); resize(); } else if (Q.sh < 2) Q.sh = 2; else if (sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; } else if (Q.pr > .85) { Q.pr -= .15; resize(); } }
+  if (ms > 120) return; Q.acc += ms; if (++Q.n < 45) return; const a = Q.acc / Q.n; Q.acc = Q.n = 0;
+  if (a > 20.5) { if (Q.pr > 1.45) { Q.pr = Math.max(1.4, Q.pr - .3); resize(); } else if (Q.sh < 3) Q.sh = 3; else if (sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; } else if (Q.pr > .85) { Q.pr -= .15; resize(); } }
 }
 let last = 0, acc = 0, rf = 0, manual = false; const perf = { phys: 0, sync: 0, draw: 0 };
 function loop(now) { requestAnimationFrame(loop); const ms = Math.min(100, now - last || 16); last = now; tick(ms); if (!manual) quality(ms); }
@@ -536,7 +537,7 @@ function tick(ms) {
   placeCamera(dt); trackAim();
   const t0 = performance.now(); let n = 0; while (acc >= 1 / 60 - .0008 && n < 3) { step(); acc -= 1 / 60; n++; } if (n === 3) acc = 0;
   const t1 = performance.now(); sync(dt, performance.now() / 1000); const t2 = performance.now();
-  if (rf++ % Q.sh === 0) renderer.shadowMap.needsUpdate = true; if (!manual) renderer.render(scene, camera); const t3 = performance.now();
+  if (rf++ % Q.sh === 0 && (rf < 9 || D.na > 0 || ex.speed > .02 || ex.moving || crusher.moving || C.islands.length || input.target)) renderer.shadowMap.needsUpdate = true; if (!manual) renderer.render(scene, camera); const t3 = performance.now();
   perf.phys = t1 - t0; perf.sync = t2 - t1; perf.draw = t3 - t2;
 }
 addEventListener('resize', resize); resize();

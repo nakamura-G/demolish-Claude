@@ -1,5 +1,6 @@
 // ショベルカー。見た目のモデル、関節(IK)、足回り、バケットの動きをまとめる。
 import * as THREE from 'three';
+import { mergeStatic } from './looks.js';
 import { BUCKET, makePose, finishPose, copyPose, S, LIMIT } from './physics.js';
 
 const L1 = 5.35, L2 = 3.05;                 // ブームとアームの長さ
@@ -276,6 +277,8 @@ export class Excavator {
     };
     this.cBoom = [cyl(.105), cyl(.105)]; this.cArm = cyl(.115); this.cBucket = cyl(.095);
     this.link1 = V(1, .09, .07, dark, 0, 0, 0, H, .01); this.link2 = V(1, .12, .34, dark, 0, 0, 0, H, .012);
+    const cy = [...this.cBoom, this.cArm, this.cBucket].map(c => c.g); this.root.updateMatrixWorld(true);
+    this.root.attach(this.beacon); mergeStatic(U, [this.shoes]); mergeStatic(A); mergeStatic(B); mergeStatic(K); mergeStatic(H, [B, A, K, ...cy, this.link1, this.link2]); H.attach(this.beacon);
   }
 
   setCyl(c, x1, y1, x2, y2, z, blen) {

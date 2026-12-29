@@ -1,12 +1,19 @@
 // 質感。実物を撮影した素材(assets/)を1つの配列テクスチャにまとめ、全部の物に同じ仕組みで貼る。
 import * as THREE from 'three';
 import { GLTFLoader } from '../lib/GLTFLoader.js';
+import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 
 // 素材の番号（assets/cNN.webp = 色, nNN.jpg = 凹凸(RG)+ざらつき(B)）
 export const L = { WALL: 0, PEEL: 1, SLAB: 2, FRAC: 3, BRICK: 4, BRICKP: 5, SOIL: 6, DUSTY: 7, RUBBLE: 8, RUST: 9, PAINT: 10, STEEL: 11, FENCE: 12, GREEN: 13, INNER: 14, IRON: 15, CLAY: 16 };
 const N = 17;
-const U = { tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: new THREE.Vector4(0, 0, 1, 0) } };
+const U = { tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: new THREE.Vector4(0, 0, 1, 0) }, tNo: { value: noiseTex() } };
+// むら模様（R=なめらかな1段, G=3段重ね）。毎画素で計算すると重いので先に作っておく
+function noiseTex() {
+  const n = 256, d = new Uint8Array(n * n * 2), lat = (k, s) => { const a = new Float32Array(k * k); let v = s; for (let i = 0; i < k * k; i++) { v = v * 16807 % 2147483647; a[i] = v / 2147483647; } return (x, y) => { x *= k; y *= k; const X = Math.floor(x), Y = Math.floor(y); let f = x - X, g = y - Y; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g); const q = (i, j) => a[(i % k) + (j % k) * k]; return (q(X, Y) * (1 - f) + q(X + 1, Y) * f) * (1 - g) + (q(X, Y + 1) * (1 - f) + q(X + 1, Y + 1) * f) * g; }; };
+  const a = lat(16, 77), b = lat(37, 991), c = lat(82, 4711); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n, v = y / n, i = (x + y * n) * 2, p = a(u, v); d[i] = p * 255; d[i + 1] = (p * .55 + b(u, v) * .3 + c(u, v) * .15) * 255; }
+  const t = new THREE.DataTexture(d, n, n, THREE.RGFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+}
 
 export async function loadAssets(renderer, progress) {
   const gl = renderer.getContext(), base = new URL('../assets/', import.meta.url);
@@ -75,9 +82,9 @@ uniform highp sampler2DArray tC; uniform highp sampler2DArray tN; uniform highp 
 varying vec3 vWp;
 vec3 pc(vec2 u,float l){ vec3 c=texture(tC,vec3(u,l)).rgb; return c*c*(c*.3053+.6822)+c*.01252; }
 vec4 pn(vec2 u,float l){ vec3 n=texture(tN,vec3(u,l)).rgb; vec2 q=n.xy*2.-1.; return vec4(q,sqrt(max(.05,1.-dot(q,q))),n.z); }
-float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-float fb(vec2 p){ return vn(p)*.55+vn(p*2.3+7.)*.3+vn(p*5.1+3.)*.15; }
+uniform sampler2D tNo;
+float vn(vec2 p){ return texture(tNo,p*.0625).r; }
+float fb(vec2 p){ return texture(tNo,p*.0625).g; }
 float skyAt(vec3 p){ vec3 q=(p-vec3(${OX}.,0.,${OZ}.))/vec3(${(NX * S).toFixed(1)},${(NY * S).toFixed(1)},${(NZ * S).toFixed(1)}); if(q.x<0.||q.z<0.||q.x>1.||q.z>1.||q.y>1.) return 1.; float s=texture(tSky,vec3(q.x,q.z,max(q.y,.018))).r; return s*s; }
 vec3 pCol; vec3 pNor; float pRough; float pMetal=0.; float pAO=1.;`;
 const VERTW = `{ vec4 wq=vec4(transformed,1.);
@@ -92,7 +99,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach }, m.userData.uniforms || {});
+    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo }, m.userData.uniforms || {});
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;\n' + vcommon).replace('#include <begin_vertex>', vert || '#include <begin_vertex>').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN + fcommon)
       .replace('#include <map_fragment>', `pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n diffuseColor.rgb*=pCol;`)
@@ -104,7 +111,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
 }
 export function skyLit(m) {
   m.customProgramCacheKey = () => 'skylit'; m.envMapIntensity = 1;
-  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
   return m;
 }
 export const machineShadow = (x, z, c, s) => U.uMach.value.set(x, z, c, s);
@@ -289,4 +296,12 @@ export function debrisShapes() {
       vec3 gn2=normalize(cross(dFdx(vWp),dFdy(vWp))); pCol=mix(pCol,pc(vWp.xz*.6,7.)*1.35,clamp(smoothstep(.1,1.,gn2.y)*(.1+.7*dst)-(l>8.5&&l<9.5?.25:0.),0.,.6));   // 上を向いた面には粉塵が積もる
       pNor=n.xyz; pRough=n.w;` });
   return [chunk, block, slab.done(), brick, reb, hb.done(), cl.done(), split, plate, chip, bit].map(geo => ({ geo, mat }));
+}
+
+// 動かない部品を素材ごとに1つにまとめる（描画の呼び出し回数を減らす）。skip に入れた物と、その中身は残す
+export function mergeStatic(root, skip = []) {
+  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), by = new Map(), gone = [];
+  const walk = o => { for (const c of o.children.slice()) { if (skip.includes(c)) continue; if (c.isMesh && !c.isInstancedMesh && !Array.isArray(c.material) && c.visible) { const g = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); const m = inv.clone().multiply(c.matrixWorld); g.applyMatrix4(m); if (m.determinant() < 0) { const p = g.attributes; for (const k in p) { const a = p[k]; for (let i = 0; i < a.count; i += 3) for (let j = 0; j < a.itemSize; j++) { const x = a.getComponent(i + 1, j); a.setComponent(i + 1, j, a.getComponent(i + 2, j)); a.setComponent(i + 2, j, x); } } } const key = c.material.uuid + c.castShadow; if (!by.has(key)) by.set(key, { m: c.material, s: c.castShadow, L: [] }); by.get(key).L.push(g); gone.push(c); } else walk(c); } };
+  walk(root); for (const c of gone) { const kids = c.children.slice(); for (const k of kids) c.parent.attach(k); c.parent.remove(c); }
+  for (const { m, s, L } of by.values()) { const o = new THREE.Mesh(mergeGeometries(L), m); o.castShadow = s; o.receiveShadow = true; root.add(o); }
 }

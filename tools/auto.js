@@ -13,15 +13,15 @@
     let k = 0; while (k++ < max && !done()) { let c = id(cl(e.x), cl(e.z)); for (let i = 0; i < 2; i++) if (from[c] >= 0) c = from[c]; const near = Math.hypot(x - e.x, z - e.z) < 2.6; stick(near ? x - e.x : c % N - 20 - e.x, near ? z - e.z : (c / N | 0) - 20 - e.z); run(1); }
     stick(0, 0); return k < max;
   };
-  g.demolish = max => {   // いま付いている道具で壊せる物を、届く範囲から順に壊す。手が出なくなったら戻る
+  g.demolish = max => {   // 届く範囲から順に壊す。手が出なくなったら戻る
     g.ride(g.exc); const e = g.exc, tried = new Map(); let f = 0, idle = 0;
     while (C.standing && f < max && idle < 60) {
-      const L = []; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && (e.tool === 'jaw' || C.type[i] !== 2) && C.y[i] < 8.6 && !tried.has(i)) L.push([Math.hypot(C.x[i] - e.x, C.z[i] - e.z) + Math.abs(C.y[i] - 1.5) * .8, i]);
+      const L = []; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.y[i] < 9.6 && !tried.has(i)) L.push([Math.hypot(C.x[i] - e.x, C.z[i] - e.z) + Math.abs(C.y[i] - 1.5) * .8, i]);
       L.sort((p, q) => p[0] - q[0]); let b = -1; for (const [, i] of L.slice(0, 400)) { const dx = C.x[i] - e.x, dy = C.y[i] - 3.6, dz = C.z[i] - e.z, l = Math.hypot(dx, dy, dz), t = C.raycast({ x: e.x, y: 3.6, z: e.z }, { x: dx / l, y: dy / l, z: dz / l }, l + 1); if (t < 0 || t > l - .75) { b = i; break; } }   // 外から見えている物だけを狙う
-      if (b < 0) break; const d = Math.hypot(C.x[b] - e.x, C.z[b] - e.z), n0 = C.standing, lim = C.y[b] > 6 ? 5.2 : 6.6;
-      if (d > lim) { g.setAim(null); go(C.x[b], C.z[b], () => Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < lim - .3 || C.state[b] !== 1, 60); f += 40; }
-      if (d < 4.2) { g.setAim(null); for (let k = 0; k < 40 && Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < 4.8; k++) { stick(e.x - C.x[b], e.z - C.z[b]); run(2); f += 2; } stick(0, 0); }
-      g.setAim({ raw: true, p: { x: C.x[b], y: C.y[b], z: C.z[b], kind: 'cell' } }); for (let k = 0; k < 14 && C.state[b] === 1; k++) { run(10); f += 10; }
+      if (b < 0) break; const d = Math.hypot(C.x[b] - e.x, C.z[b] - e.z), n0 = C.standing, lim = 7.2;
+      if (d > lim) { g.setAim(null); go(C.x[b], C.z[b], () => Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < lim - .3 || C.state[b] !== 1, 300); f += 40; }
+      if (d < 5) { g.setAim(null); for (let k = 0; k < 40 && Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < 5.6; k++) { stick(e.x - C.x[b], e.z - C.z[b]); run(2); f += 2; } stick(0, 0); }
+      g.setAim({ raw: true, p: { x: C.x[b], y: C.y[b], z: C.z[b], kind: 'cell' } }); for (let k = 0; k < 40 && C.state[b] === 1; k++) { run(10); f += 10; }
       if (C.state[b] === 1) tried.set(b, 1); if (C.standing === n0) idle++; else idle = 0;
     }
     stick(0, 0); g.setAim(null); run(200); return f;

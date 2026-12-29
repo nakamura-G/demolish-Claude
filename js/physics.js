@@ -58,7 +58,7 @@ export class Debris {
     this.r = f(); this.im = f(); this.mass = f(); this.value = f();
     this.shape = new Uint8Array(max); this.seed = f();
     this.alive = new Uint8Array(max); this.awake = new Uint8Array(max);
-    this.still = new Uint8Array(max); this.inB = new Uint8Array(max);
+    this.still = new Uint8Array(max); this.inB = new Uint8Array(max); this.pass = new Uint8Array(max);
     this.touch = new Uint8Array(max); this.fresh = new Uint8Array(max);
     this.dirty = new Uint8Array(max);
     // held: 抱えて落ち着いた荷。バケットに固定して運び、1個ずつの計算はしない（あけるときに元へ戻す）
@@ -79,7 +79,7 @@ export class Debris {
   }
 
   clear() {
-    this.alive.fill(0); this.awake.fill(0); this.held.fill(0); this.inB.fill(0); this.nHeld = 0; this.hi = 0; this.count = 0; this.free.length = 0;
+    this.alive.fill(0); this.awake.fill(0); this.held.fill(0); this.inB.fill(0); this.pass.fill(0); this.nHeld = 0; this.hi = 0; this.count = 0; this.free.length = 0;
     this.eaten.length = 0; this.height.fill(0); this.np = 0; this.na = 0;
   }
 
@@ -88,7 +88,7 @@ export class Debris {
     if (this.free.length) i = this.free.pop();
     else if (this.hi < this.max) i = this.hi++;
     else return -1;
-    this.alive[i] = 1; this.awake[i] = 1; this.held[i] = 0; this.loose[i] = 0; this.seed[i] = Math.random(); this.still[i] = 0; this.inB[i] = 0; this.touch[i] = 0; this.fresh[i] = 40;
+    this.alive[i] = 1; this.awake[i] = 1; this.held[i] = 0; this.loose[i] = 0; this.seed[i] = Math.random(); this.still[i] = 0; this.inB[i] = 0; this.pass[i] = 0; this.touch[i] = 0; this.fresh[i] = 40;
     this.shape[i] = shape; this.r[i] = r; this.im[i] = 0.04 / (r * r);
     this.x[i] = this.ox[i] = x; this.y[i] = this.oy[i] = Math.max(r, y); this.z[i] = this.oz[i] = z;
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
@@ -234,6 +234,7 @@ export class Debris {
 
   // バケット(凹形の容器)との衝突。中に入った瓦礫は inB で記憶し、壁を通り抜けないようにする。
   bucket(i, P, Q, B, id) {
+    if (this.pass[i] === id) return;   // あけ終わりにつかえていた分。バケットには当てずに落とす
     const r = this.r[i], C = P.c * B.sg, mine = this.inB[i] === id;
     const rx = this.x[i] - P.x, ry = this.y[i] - P.y, rz = this.z[i] - P.z;
     const a = rx * P.dx + rz * P.dz, w = rx * P.sx + rz * P.sz;
@@ -372,6 +373,8 @@ export class Debris {
       this.dirty[i] = 1;
     }
   }
+  // あけ終わりにまだ中でつかえている瓦礫を、残さず落とす
+  purge(id) { for (let i = 0; i < this.hi; i++) if (this.alive[i] && this.inB[i] === id && !this.held[i]) { this.inB[i] = 0; this.pass[i] = id; this.awake[i] = 1; this.still[i] = 0; } }
   release(id, vx = 0, vy = 0, vz = 0) {
     for (let i = 0; i < this.hi; i++) if (this.held[i] === id) { this.held[i] = 0; this.nHeld--; this.awake[i] = 1; this.still[i] = 0; this.fresh[i] = 0; this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz; this.wx[i] = this.wy[i] = this.wz[i] = 0; }
   }
@@ -381,7 +384,7 @@ export class Debris {
     const { x, y, z, ox, oy, oz, vx, vy, vz, r, act, awake, touch, still, fresh } = this;
     const st = this.stat;
     st.bucketTouch = 0; st.bucketMove = 0; st.impact = 0; st.impactMass = 0; st.moving = 0;
-    const SUB = 2, h = 1 / 60 / SUB, BK = env.buckets.filter(b => !b.m || b.m.tool !== 'jaw');
+    const SUB = 2, h = 1 / 60 / SUB, BK = env.buckets;
 
     // 動くバケットと車体のすぐそばだけを起こす（離れた山は眠ったまま）
     for (const b of BK) {
@@ -427,7 +430,7 @@ export class Debris {
         if (env.cells.standing) env.cells.collide(this, i);
         env.hopper.collide(this, i);
         for (const c of env.bodies) c.collide(this, i);
-        for (const b of BK) { const dx = x[i] - b.mx, dy = y[i] - b.my, dz = z[i] - b.mz; if (dx * dx + dy * dy + dz * dz < b.B.reach2 + .9) this.bucket(i, b.p, b.q, b.B, b.id); else if (this.inB[i] === b.id) this.inB[i] = 0; }
+        for (const b of BK) { const dx = x[i] - b.mx, dy = y[i] - b.my, dz = z[i] - b.mz; if (dx * dx + dy * dy + dz * dz < b.B.reach2 + .9) this.bucket(i, b.p, b.q, b.B, b.id); else { if (this.inB[i] === b.id) this.inB[i] = 0; if (this.pass[i] === b.id) this.pass[i] = 0; } }
         // 地面
         let bounce = 0;
         if (y[i] < ri) {

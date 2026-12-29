@@ -3,8 +3,8 @@
 import { S, NX, NY, NZ, OX, OZ, BUCKET } from './physics.js';
 
 export const T = { WALL: 1, COL: 2, SLAB: 3, BRICK: 4, WIN: 5, ROOF: 6 };
-// 壊れにくさ。柱と梁(COL)は鉄筋コンクリートの骨組みで、バケットではほぼ壊せない。圧砕機が要る
-const HP = [0, 4, 40, 4, 1.6, 0.05, 0.4];
+// 壊れにくさ。どれもバケットで削れるが、柱と梁(COL)は鉄筋コンクリートなので何度も当てる必要がある
+const HP = [0, 3, 9, 3, 2, 0.05, 0.4];
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const idx = (a, b, c) => a + NX * (c + NZ * b);
 
@@ -220,7 +220,7 @@ export class Cells {
       if (m < 6) break;
       mx /= m; mz /= m;
       const b = bb[g], r = sup[g] / B.layers[g];
-      const rc = B.kind !== T.BRICK, out = !rc && (mx < b[0] + .1 || mx > b[1] - .1 || mz < b[2] + .1 || mz > b[3] - .1);   // 骨組みのある建物は、まとめて倒れない
+      const rc = !B.tall, out = !rc && (mx < b[0] + .1 || mx > b[1] - .1 || mz < b[2] + .1 || mz > b[3] - .1);   // 建物はまとめて倒れない。倒れるのは煙突と塀だけ
       if ((rc ? sup[g] < 2 : r < B.ratio) || out) {
         cut = g;
         if (sup[g]) { lean = [mx - sx[g] / sup[g], mz - sz[g] / sup[g]]; }
@@ -416,14 +416,14 @@ function block(C, o) {
   return bi;
 }
 function chimney(C, x0, z0, h) {
-  const bi = C.blds.length; C.blds.push({ limit: 4, ratio: .3, kind: T.BRICK });
+  const bi = C.blds.length; C.blds.push({ limit: 4, ratio: .3, tall: true, kind: T.BRICK });
   for (let b = 0; b < h; b++) for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) {
     if (a === 1 && c === 1) continue;
     C.add(x0 + a, b, z0 + c, T.BRICK, bi, (a === 0 ? 2 : 0) | (a === 2 ? 1 : 0) | (c === 0 ? 32 : 0) | (c === 2 ? 16 : 0));
   }
 }
 function wallRun(C, x0, z0, len, h, alongZ) {
-  const bi = C.blds.length; C.blds.push({ limit: 4, ratio: .1, kind: T.BRICK });
+  const bi = C.blds.length; C.blds.push({ limit: 4, ratio: .1, tall: true, kind: T.BRICK });
   for (let k = 0; k < len; k++) {
     const hh = h - ((k * 5 + 1) % 7 === 0 ? 1 : 0);
     for (let b = 0; b < hh; b++) C.add(x0 + (alongZ ? 0 : k), b, z0 + (alongZ ? k : 0), T.BRICK, bi, alongZ ? 3 : 48, alongZ ? [0, 0, 0, .16, .3, .3] : [0, 0, 0, .3, .3, .16]);

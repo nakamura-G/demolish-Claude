@@ -1,5 +1,6 @@
 // 重機や設備の見た目を組み立てる道具
 import * as THREE from 'three';
+import { mergeStatic } from './looks.js';
 
 // 角を45度に落とした箱
 export function chamfer(w, h, d, r) {
@@ -42,9 +43,10 @@ export function kit(M, root) {
   return { add, V, CY, EX, tube, bolt, tag, cyl };
 }
 export function setCyl(c, x1, y1, x2, y2, z, blen) {
+  if (!c.done) { c.done = true; c.barrel.scale.x = blen; c.pipe.scale.x = blen * .8; c.pipe.position.x = blen * .5; c.cap.position.x = blen; const at = c.g.position.clone(), ry = c.g.rotation.z; mergeStatic(c.g, [c.rod, c.e2]); c.g.position.copy(at); c.g.rotation.z = ry; }   // 筒の側は長さが変わらないので1つにまとめる
   const l = Math.hypot(x2 - x1, y2 - y1);
   c.g.position.set(x1, y1, z); c.g.rotation.z = Math.atan2(y2 - y1, x2 - x1);
-  c.barrel.scale.x = blen; c.pipe.scale.y = 1; c.pipe.scale.x = blen * .8; c.pipe.position.x = blen * .5; c.cap.position.x = blen; c.rod.position.x = blen - .1; c.rod.scale.x = Math.max(.05, l - blen + .1); c.e2.position.x = l;
+  c.rod.position.x = blen - .1; c.rod.scale.x = Math.max(.05, l - blen + .1); c.e2.position.x = l;
 }
 export function circ(x1, y1, r1, x2, y2, r2) {
   const dx = x2 - x1, dy = y2 - y1; let d = Math.hypot(dx, dy) || .001; const dd = Math.min(d, r1 + r2 - .001);

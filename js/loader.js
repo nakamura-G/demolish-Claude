@@ -31,7 +31,7 @@ export class Loader {
 
   update(dt, input, env) {
     copyPose(this.prev, this.pose); this.modeT += dt;
-    if (this.mode === 'dump' && this.modeT > 1.6) { this.mode = 'open'; this.modeT = 0; this.up = true; }
+    if (this.mode === 'dump' && this.modeT > 1.8) { this.mode = 'open'; this.modeT = 0; this.up = true; }
     // --- 走る。倒した向きへすぐ動きながら車体を向ける。真後ろへ倒したら、向きはそのままバックする ---
     const m = Math.hypot(input.move.x, input.move.z), down = this.mode === 'open' && this.y < .8;
     let w = 0, f = 1; if (m < .12) this.revT = 0; this.swing = false;
@@ -60,7 +60,7 @@ export class Loader {
     else if (this.up) { if (near > 1.9) this.up = false; ty = HIGH; tc = -.1; }
     else if (!this.on) { ty = 1.1; tc = -.35; }                                   // 乗っていない間は少し上げておく
     if (this.swing && this.mode === 'open') { ty = Math.max(ty, 1.05); if (this.loadN > 5) tc = -.42; }               // 大きく向きを変える間は刃を浮かせる
-    if (this.mode !== 'dump') { this.lift += (input.lift - this.lift) * Math.min(1, dt * 12); ty = clamp(ty + this.lift, LOW, HIGH); }
+    if (this.mode !== 'dump') { this.lift += (input.lift - this.lift) * Math.min(1, dt * 12); ty = clamp(ty + this.lift, LOW, HIGH); if (this.mode === 'open' && env.overHopper(this)) { ty = HIGH; tc = -.1; } }   // 箱の上にある間は下げない
     this.vy += clamp(clamp((ty - this.y) * 9, -3.4, 3.6) - this.vy, -26 * dt, 26 * dt);
     const cw = this.mode === 'dump' ? 2.7 : this.mode === 'closed' ? 2.4 : 3; this.vc += clamp(clamp((tc - this.c) * 9, -cw, cw) - this.vc, -26 * dt, 26 * dt);
     this.y += this.vy * dt; this.c += this.vc * dt;

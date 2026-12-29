@@ -1,7 +1,7 @@
 // 質感。実物を撮影した素材(assets/)を1つの配列テクスチャにまとめ、全部の物に同じ仕組みで貼る。
 import * as THREE from 'three';
 import { GLTFLoader } from '../lib/GLTFLoader.js';
-import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from '../lib/BufferGeometryUtils.js';
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 
 // 素材の番号（assets/cNN.webp = 色, nNN.jpg = 凹凸(RG)+ざらつき(B)）
@@ -33,7 +33,7 @@ export async function loadAssets(renderer, progress) {
     }));
     renderer.state.bindTexture(T, g); gl.generateMipmap(T);
     gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(T, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(T, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(T, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(T, an.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(T, an.TEXTURE_MAX_ANISOTROPY_EXT, 2);
     const t = new THREE.DataArrayTexture(null, 1, 1, 1); renderer.properties.get(t).__webglTexture = g; renderer.properties.get(t).__webglInit = true; return t;
   };
   U.tC.value = await array('c', 'webp', 1024); U.tN.value = await array('n', 'jpg', 512);
@@ -188,9 +188,9 @@ export function groundMaterial(mask) {
     frag: `vec2 q=vWp.xz; vec2 mu=q/48.+.5; bool in_=mu.x>0.&&mu.x<1.&&mu.y>0.&&mu.y<1.; vec4 mk=in_?texture2D(tMask,mu):vec4(.62,0.,0.,1.);
       float b1=fb(q*.11+2.), b2=fb(q*.45);
       vec3 s=mix(pc(q*.37,6.),pc(q.yx*.21+.4,6.),.45)*(1.0+.75*b1); vec3 d=pc(q*.4,7.)*(.8+.55*b2), r=pc(q*.42+.3,8.)*.72;
-      vec4 ns=pn(q*.37,6.), nd=pn(q*.4,7.), nr=pn(q*.42+.3,8.); ns.xy*=1.3;
+      vec4 ns=pn(q*.37,6.), nd=pn(q*.4,7.); ns.xy*=1.3;
       float hd=dot(d,vec3(.33)), k=smoothstep(.12,.5,mk.r+(hd-.16)*.9+(b2-.5)*.35), k2=smoothstep(.62,.86,mk.r+(b1-.5)*.5);
-      pCol=mix(s,d,k); vec4 n=mix(ns,nd,k); pCol=mix(pCol,r,k2*.8); n=mix(n,nr,k2*.8);
+      pCol=mix(s,d,k); vec4 n=mix(ns,nd,k); pCol=mix(pCol,r,k2*.8); n.xy*=1.+.5*k2;
       pCol*=1.-.45*mk.g; n.xy*=1.-.5*mk.g;
       pT=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz); pB=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);
       pNor=n.xyz; pRough=n.w; float bx=9.; for(int k=0;k<2;k++){ vec4 mc=uMach[k]; vec2 e=vWp.xz-mc.xy; vec2 lm=abs(vec2(e.x*mc.z-e.y*mc.w,e.x*mc.w+e.y*mc.z)); bx=min(bx,length(max(lm-vec2(2.,1.3),0.))); } pAO=mix(.25,1.,smoothstep(0.,1.3,bx));` });
@@ -200,22 +200,36 @@ export function groundMaterial(mask) {
 // ---- 機械や塀。物体の座標でまっすぐ貼る ----
 // layer: 素材, tint: 色味, rep: 1mあたりの繰り返し, mud: 下の方の泥汚れ
 export function gearMaterial(o) {
-  const { layer, tint = [1, 1, 1], rep = .5, mud = 0, metal = 0, rough = 1, grime = .5, flat = false, bump = 1, name, base = null, keep = 1, see = false } = o;
+  const { layer, tint = [1, 1, 1], rep = .5, mud = 0, metal = 0, rough = 1, grime = .5, flat = false, bump = 1, name, base = null, keep = 1, lum = .3, see = false } = o;
   const f = v => Number(v).toFixed(3);
-  return photo({ flatShading: flat, side: o.side || THREE.FrontSide, roughness: rough }, {
-    see, key: 'gear' + name, vcommon: BOXV,
-    vert: `vec3 transformed=position; vRest=position; vFace=normal;
+  const m = gearShader({ side: o.side, flat, see, name, rough }, { layer: f(layer), tint: `vec3(${tint.map(f)})`, rep: f(rep), mud: f(mud), metal: f(metal), grime: f(grime), bump: f(bump), lum: f(lum), base: base && `vec3(${base.map(f)})`, keep: f(keep) });
+  // まとめて描く時(GEAR_ALL)に使う値。素材ごとに4組
+  if (!flat && !see) { m.userData.gear = GEARS.length / 16; GEARS.push(layer, rep, mud, metal, ...tint, grime, ...(base || [0, 0, 0]), base ? keep : 1, bump, lum, rough, 0); }
+  return m;
+}
+const GEARS = [], GMAX = 28;
+function gearShader({ side, flat, see, name, rough }, p, all = false) {
+  const flats = 'flat varying vec4 vG0; flat varying vec4 vG1; flat varying vec4 vG2; flat varying vec4 vG3;';
+  return photo({ flatShading: flat, side: side || THREE.FrontSide, roughness: rough }, {
+    see, key: 'gear' + name, vcommon: BOXV + (all ? flats + `attribute float aMat; uniform vec4 uG[${GMAX * 4}];` : ''),
+    vert: `vec3 transformed=position; vRest=position; vFace=normal; ${all ? 'int gk=int(aMat+.5)*4; vG0=uG[gk]; vG1=uG[gk+1]; vG2=uG[gk+2]; vG3=uG[gk+3];' : ''}
       #ifdef USE_INSTANCING
       vRest=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz))+vec3(instanceMatrix[3].x*.37,0.,instanceMatrix[3].z*.37); mat3 iq=mat3(instanceMatrix); vAx=normalMatrix*iq[0]; vAy=normalMatrix*iq[1]; vAz=normalMatrix*iq[2];
       #else
       vAx=normalMatrix[0]; vAy=normalMatrix[1]; vAz=normalMatrix[2];
       #endif`,
-    fcommon: BOXV,
+    fcommon: BOXV + (all ? flats : ''),
     frag: BOXF + `
-      vec4 n=pn(q*${f(rep)},${f(layer)}); pCol=pc(q*${f(rep)},${f(layer)})*vec3(${tint.map(f)}); n.xy*=${f(bump)}; ${base ? `{ float l0=dot(pCol,vec3(.33)); pCol=mix(vec3(${base.map(f)})*(.82+.36*l0/${f(o.lum || .3)}),pCol,${f(keep)}); }` : ''}
-      float ph=dot(pc(q*.8+.3,0.),vec3(.33)), g=fb(q*1.7+vRest.yz*.6)+(.22-ph)*.9, wet=vn(vec2(q.x*5.,q.y*.7)); pCol*=1.-${f(grime)}*smoothstep(.45,.8,g*.7+wet*.4);
-      float upf=normalize(cross(dFdx(vWp),dFdy(vWp))).y; float md=${f(mud)}*(smoothstep(1.5+g*1.1,.1,vWp.y)*(.55+.6*g)+.42*smoothstep(.5,1.,upf)*smoothstep(.35,.8,g)); vec3 mu2=pc(q*.8,6.)*1.55; pCol=mix(pCol,mu2,clamp(md,0.,.92)); pMetal=${f(metal)}*(1.-md); n.w=mix(n.w,.95,clamp(md+${f(grime)}*.35*g,0.,1.));
-      pNor=n.xyz; pRough=n.w;` });
+      vec4 n=pn(q*${p.rep},${p.layer}); pCol=pc(q*${p.rep},${p.layer})*${p.tint}; n.xy*=${p.bump}; ${p.base ? `{ float l0=dot(pCol,vec3(.33)); pCol=mix(${p.base}*(.82+.36*l0/${p.lum}),pCol,${p.keep}); }` : ''}
+      float ph=dot(pc(q*.8+.3,0.),vec3(.33)), g=fb(q*1.7+vRest.yz*.6)+(.22-ph)*.9, wet=vn(vec2(q.x*5.,q.y*.7)); pCol*=1.-${p.grime}*smoothstep(.45,.8,g*.7+wet*.4);
+      float upf=normalize(cross(dFdx(vWp),dFdy(vWp))).y; float md=${p.mud}*(smoothstep(1.5+g*1.1,.1,vWp.y)*(.55+.6*g)+.42*smoothstep(.5,1.,upf)*smoothstep(.35,.8,g)); vec3 mu2=pc(q*.8,6.)*1.55; pCol=mix(pCol,mu2,clamp(md,0.,.92)); pMetal=${p.metal}*(1.-md); n.w=mix(n.w,.95,clamp(md+${p.grime}*.35*g,0.,1.));
+      pNor=n.xyz; pRough=n.w${all ? '*vG3.z' : ''};` });
+}
+// 機械の部品は、素材の違いを頂点に持たせて1回で描く（描画命令を減らす）。[片面, 両面]
+let GEAR_ALL = null;
+function gearAll(double) {
+  if (!GEAR_ALL) { const u = { uG: { value: new Float32Array(GMAX * 16) } }; GEAR_ALL = [0, 1].map(k => { const m = gearShader({ side: k ? THREE.DoubleSide : THREE.FrontSide, flat: false, see: false, name: 'ALL' + k, rough: 1 }, { layer: 'vG0.x', rep: 'vG0.y', mud: 'vG0.z', metal: 'vG0.w', tint: 'vG1.rgb', grime: 'vG1.w', base: 'vG2.rgb', keep: 'vG2.w', bump: 'vG3.x', lum: 'vG3.y' }, true); m.userData.uniforms = u; return m; }); }
+  if (GEARS.length > GMAX * 16) throw new Error('GMAX'); GEAR_ALL[0].userData.uniforms.uG.value.set(GEARS); return GEAR_ALL[double ? 1 : 0];
 }
 export function makeMaterials() {
   const g = gearMaterial, M = {};
@@ -234,13 +248,13 @@ export function makeMaterials() {
   M.fence = g({ name: 'fence', layer: L.FENCE, tint: [.86, .86, .83], rep: .5, mud: .7, rough: 1.3, grime: .7 });
   M.conc = g({ name: 'conc', layer: L.WALL, tint: [1, 1, .97], rep: .35, mud: .6, grime: .6 });
   const m = o => new THREE.MeshStandardMaterial(o);
-  M.chrome = skyLit(m({ color: 0xdfe3e6, roughness: .14, metalness: 1 }));
+  M.chrome = g({ name: 'chrome', layer: L.IRON, base: [.74, .76, .79], keep: 0, lum: .3, metal: .95, rough: .3, grime: 0, bump: 0 });
   M.glass = skyLit(m({ color: 0x141b1c, roughness: .1, metalness: .35, transparent: true, opacity: .72 }));
   M.lamp = m({ color: 0xfff6df, emissive: 0xffe2a0, emissiveIntensity: .5, roughness: .3 });
   M.red = m({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 1.8, roughness: .3 });
-  M.seat = m({ color: 0x1c1c1e, roughness: .9 }); M.vest = m({ color: 0xc8501a, roughness: .9 }); M.helm = m({ color: 0xe9e9e4, roughness: .35 });
+  M.seat = g({ name: 'seat', layer: L.IRON, base: [.012, .012, .013], keep: 0, rough: 1.8, grime: 0, bump: .3 }); M.vest = g({ name: 'vest', layer: L.IRON, base: [.58, .08, .01], keep: 0, rough: 1.8, grime: 0, bump: .3 }); M.helm = g({ name: 'helm', layer: L.IRON, base: [.81, .81, .77], keep: 0, rough: .7, grime: 0, bump: 0 });
   M.hazard = skyLit(m({ map: hazard(), roughness: .75 })); M.decal = skyLit(m({ map: label('解体 07', 512, 150, '#24262a', null, '900 118px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .6, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }));
-  M.skin = m({ color: 0xa9785a, roughness: .8 });
+  M.skin = g({ name: 'skin', layer: L.IRON, base: [.4, .19, .1], keep: 0, rough: 1.6, grime: 0, bump: .2 });
   M.decal2 = skyLit(m({ map: label('積込 02', 512, 150, '#24262a', null, '900 118px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .6, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }));
   M.warn = skyLit(m({ map: label('旋回範囲内\n立入禁止', 256, 256, '#1b1b1b', '#e8b91c', '900 46px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .6, polygonOffset: true, polygonOffsetFactor: -2 }));
   return M;
@@ -320,11 +334,23 @@ export function debrisShapes() {
 const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 // 動かない部品を素材ごとに1つにまとめる（描画の呼び出し回数を減らす）。skip に入れた物と、その中身は残す
 export function mergeStatic(root, skip = []) {
-  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), by = new Map(), gone = [];
-  const walk = o => { for (const c of o.children.slice()) { if (skip.includes(c)) continue; if (c.isMesh && !c.isInstancedMesh && !Array.isArray(c.material) && c.visible) { const g = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); const m = inv.clone().multiply(c.matrixWorld); g.applyMatrix4(m); if (m.determinant() < 0) { const p = g.attributes; for (const k in p) { const a = p[k]; for (let i = 0; i < a.count; i += 3) for (let j = 0; j < a.itemSize; j++) { const x = a.getComponent(i + 1, j); a.setComponent(i + 1, j, a.getComponent(i + 2, j)); a.setComponent(i + 2, j, x); } } } const key = c.material.uuid + c.castShadow; if (!by.has(key)) by.set(key, { m: c.material, s: c.castShadow, L: [] }); by.get(key).L.push(g); gone.push(c); } else walk(c); } };
+  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), by = new Map(), gone = [], caster = [], box = new THREE.Vector3();
+  const walk = o => {
+    for (const c of o.children.slice()) {
+      if (skip.includes(c)) continue; if (!c.isMesh || c.isInstancedMesh || Array.isArray(c.material) || !c.visible) { walk(c); continue; }
+      const gear = c.material.userData.gear, all = gear !== undefined; let g = c.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (!(k === 'position' || k === 'normal' || (k === 'uv' && !all))) g.deleteAttribute(k);
+      if (!all && !g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      if (!g.index) g = mergeVertices(g, 1e-4);   // 同じ頂点は1つにまとめる
+      const m = inv.clone().multiply(c.matrixWorld); g.applyMatrix4(m); if (m.determinant() < 0) { const I = g.index; for (let i = 0; i < I.count; i += 3) { const x = I.getX(i + 1); I.setX(i + 1, I.getX(i + 2)); I.setX(i + 2, x); } }
+      g.clearGroups(); g.computeBoundingSphere();
+      if (c.castShadow && g.boundingSphere.radius > .11) { let q = new THREE.BufferGeometry(); q.setAttribute('position', g.attributes.position); q.setIndex(g.index); q = mergeVertices(q, 1e-3); caster.push(q); }   // ボルトのような小さい物は影を落とさない
+      if (all) g.setAttribute('aMat', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(gear), 1));
+      const m2 = all ? gearAll(c.material.side === THREE.DoubleSide) : c.material; if (!by.has(m2)) by.set(m2, []); by.get(m2).push(g); gone.push(c); walk(c);
+    }
+  };
   walk(root); for (const c of gone) { const kids = c.children.slice(); for (const k of kids) c.parent.attach(k); c.parent.remove(c); }
-  const caster = [];
-  for (const { m, s, L } of by.values()) { const o = new THREE.Mesh(mergeGeometries(L), m); o.receiveShadow = true; root.add(o); if (s) for (const g of L) { const q = new THREE.BufferGeometry(); q.setAttribute('position', g.attributes.position); caster.push(q); } }
-  // 影は素材に関係ないので、全部まとめた1つの形で落とす（ふだんの描画では0枚として何も描かない）
-  if (caster.length) { const g = mergeGeometries(caster), o = new THREE.Mesh(g, SHADOW_ONLY), n = g.attributes.position.count; g.setDrawRange(0, 0); o.castShadow = true; o.onBeforeShadow = () => g.setDrawRange(0, n); o.onAfterShadow = () => g.setDrawRange(0, 0); root.add(o); }
+  for (const [m, G] of by) { const o = new THREE.Mesh(mergeGeometries(G), m); o.receiveShadow = true; root.add(o); }
+  // 影は素材に関係ないので、全部まとめた1つの形で落とす（ふだんの描画では何も描かない）
+  if (caster.length) { const g = mergeGeometries(caster), o = new THREE.Mesh(g, SHADOW_ONLY), n = g.index.count; g.setDrawRange(0, 0); o.castShadow = true; o.onBeforeShadow = () => g.setDrawRange(0, n); o.onAfterShadow = () => g.setDrawRange(0, 0); root.add(o); }
 }

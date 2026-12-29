@@ -32,8 +32,8 @@ export const PLAN = [
 
 // ---------- 1つの工場 ----------
 class Plant {
-  constructor(id) {
-    this.id = id; const k = SV.gen + ':' + id, S = this.S = SV.fac[k] || (SV.fac[k] = { tier: 0, e: [], earned: 0, kg: 0, rate: 0, kr: 0 }); this.grid = new Array(N * N).fill(null); this.ents = []; this.rev = 0; this.acc = 0; this.win = [0, 0, 0]; for (const e of S.e) this.put(e[0], e[1], e[2], e[3], true);
+  constructor(id, k = SV.gen + ':' + id) {
+    this.id = id; const S = this.S = SV.fac[k] || (SV.fac[k] = { tier: 0, e: [], earned: 0, kg: 0, rate: 0, kr: 0 }); this.grid = new Array(N * N).fill(null); this.ents = []; this.rev = 0; this.acc = 0; this.win = [0, 0, 0]; for (const e of S.e) this.put(e[0], e[1], e[2], e[3], true);
   }
   at(x, z) { return x < 0 || z < 0 || x >= N || z >= N ? null : this.grid[x + z * N]; }
   can(t, x, z, r) { const s = FAC[t].s; for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) { if (x + a < 0 || z + b < 0 || x + a >= N || z + b >= N || this.at(x + a, z + b)) return false; } return !FAC[t].edge || this.side(x, z) >= 0; void r; }
@@ -76,10 +76,10 @@ class Plant {
 function draw_(kg) {   // たまっている瓦礫から、種類の割合に応じて1つ取り出す
   const P = SV.pool, s = P.reduce((a, b) => a + b, 0); if (s < 5) return null; let r = Math.random() * s, m = 0; for (; m < 4 && (r -= P[m]) > 0; m++); if (P[m] < 1) m = P.indexOf(Math.max(...P)); const q = Math.min(kg, P[m]); P[m] -= q; touch(); return { m, k: 0, kg: q, p: 0, s: Math.random() };
 }
-const plants = new Map(); const plant = id => { if (!plants.has(id)) plants.set(id, new Plant(id)); return plants.get(id); };
+const plants = new Map(); const plant = (id, gen = SV.gen) => { const k = gen + ':' + id; if (!plants.has(k)) plants.set(k, new Plant(id, k)); return plants.get(k); };
 let bgT = 0; export function background(dt) { bgT += dt; if (bgT < .1) return; const d = Math.min(.25, bgT); bgT = 0; for (const p of plants.values()) if (p !== cur) p.step(d); }
 export const total = () => { let r = 0; for (const p of plants.values()) r += p.S.rate; return r; };
-export function boot() { for (const k in SV.fac) { const [g, id] = k.split(':'); if (+g === SV.gen && SV.fac[k].e.length) plant(+id); } }
+export function boot() { for (const k in SV.fac) { const [g, id] = k.split(':'); if (SV.fac[k].e.length) plant(+id, +g); } }
 // 留守の間の分: 直前の流れる速さで、たまっていた瓦礫を処理したことにする（4時間まで）
 export function catchUp() {
   boot(); const sec = clamp((Date.now() - (SV.last || Date.now())) / 1000, 0, 14400); if (sec < 90) return; let got = 0; for (const p of plants.values()) { const S = p.S; if (!(S.kr > 0) || !(S.rate > 0)) continue; const have = SV.pool.reduce((a, b) => a + b, 0), kg = Math.min(have, S.kr * sec); if (kg < 1) continue; const f = 1 - kg / have; for (let i = 0; i < 5; i++) SV.pool[i] *= f; const v = kg * S.rate / S.kr; got += v; S.earned += v; S.kg += kg; } SV.last = Date.now(); if (got > 1) { earn(got, 0, 0, 'fac'); setTimeout(() => say(`留守のあいだに、工場が <b>${yenS(got)}</b> を売り上げました`, 7), 1500); }

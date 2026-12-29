@@ -350,14 +350,15 @@ const env = {
     return n;
   },
   // なぞった点を中心に、スプーンですくうように丸くえぐる（幅2.9m・高さ2.2m・奥行き約1m）。素材の区別はない
-  scoop(e, x, y, z) {
-    const P = e.pose; let n = 0; near2.length = 0;
-    for (const k of C.near(x, y, z, 1.7, near2)) {
+  // big: 手前に引いた時。幅3.6m・高さ2.9m・奥行き約2mを、がっつり削り取る
+  scoop(e, x, y, z, big) {
+    const P = e.pose, W = big ? 1.8 : 1.5, H = big ? 1.45 : 1.05, L = big ? 1.55 : .95, S = big ? .5 : 0; let n = 0; near2.length = 0;
+    for (const k of C.near(x, y, z, big ? 2.3 : 1.7, near2)) {
       if (C.state[k] !== 1) continue; const dx = C.x[k] - x, dy = C.y[k] - y, dz = C.z[k] - z, f = dx * P.dx + dz * P.dz, a = dx * P.sx + dz * P.sz;
-      if ((a / 1.5) ** 2 + (dy / 1.12) ** 2 + (f / 1.02) ** 2 < rand(.85, 1.1)) { C.break(k, -P.dx * 1.1, -.8, -P.dz * 1.1, 2); n++; }
+      if ((a / W) ** 2 + (dy / H) ** 2 + ((f - S) / L) ** 2 < rand(.85, 1.1)) { C.break(k, -P.dx * 1.1, -.8, -P.dz * 1.1, 2); n++; }
     }
     if (!n) return 0; if (G.t - scoopT > .11) { scoopT = G.t; snd.clank(); buzz(14); } fx.smash += 1 + n * .5; fx.sx += x * (1 + n * .5); fx.sy += y * (1 + n * .5); fx.sz += z * (1 + n * .5);
-    if (n > 2) dust.add(x + rand(-.5, .5), y + rand(-.4, .4), z + rand(-.5, .5), rand(1.2, 1.9), .45, 1.2, -P.dx * .8, .3, -P.dz * .8); G.trauma = Math.min(1, G.trauma + .02 + Math.min(.12, n * .01));
+    if (n > 2) dust.add(x + rand(-.5, .5), y + rand(-.4, .4), z + rand(-.5, .5), rand(1.2, 1.9), .45, 1.2, -P.dx * .8, .3, -P.dz * .8); G.trauma = Math.min(1, G.trauma + .02 + Math.min(big ? .2 : .12, n * .01));
     for (let k = 0; k < 4; k++) { const v = rand(.35, .75); chips.add(x - P.dx * .3 + rand(-.7, .7), y + rand(-.5, .4), z - P.dz * .3 + rand(-.7, .7), rand(-1, 1) - P.dx * .8, rand(0, 1), rand(-1, 1) - P.dz * .8, v, v * .97, v * .9); }
     return n;
   },
@@ -417,15 +418,27 @@ function setCursor(sx, sy) {   // 画面の点を通る視線が地面に当た�
   v2.set(clamp(sx, 6, vw - 6) / vw * 2 - 1, 1 - clamp(sy, 60, vh - 6) / vh * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction, t = d.y < -.05 ? -o.y / d.y : 90; cur.x = o.x + d.x * t - ex.x; cur.z = o.z + d.z * t - ex.z;
 }
 function moveCursor(dx, dy) {
+  if (!aim) return;
   let [x, y] = toScreen(ex.x + cur.x, 0, ex.z + cur.z); if (cur.p && cur.p.far) [x, y] = toScreen(cur.p.x, cur.p.y, cur.p.z);   // 届かない先まで行っていたら、見えている輪の所から動かす
   const [a] = toScreen(ex.x, 0, ex.z), [b] = toScreen(ex.x + Math.cos(view.yaw) * REACHR, 0, ex.z - Math.sin(view.yaw) * REACHR), g = clamp(Math.abs(b - a) / 80, 1, 2.6);   // 親指を少し動かせば届く範囲の端まで行く
-  // なぞった道すじを細かくたどり、建物の面に沿って 45cm ごとに「ここをすくう」点を置く
-  const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) * g / 3)), open = aim && ex.mode === 'open'; if (open && !aim.last) aim.last = cur.p || aimAt(x, y);
+  // 指を手前に引いたら、輪は（画面の真下でなく）重機のほうへ寄る。斜めの所からでも真っすぐ引ける
+  { const [mx, my] = toScreen(ex.x, 0, ex.z), ux = (mx - x) * .8, uy = (my - y) * .8 + Math.hypot(mx - x, my - y) * .2, l = Math.hypot(ux, uy); if (l > 1 && uy > 0) { const a = ux / l, b = uy / l; [dx, dy] = [dx * b + dy * a, dy * b - dx * a]; } }
+  // 向き: 重機のほうへ引く=pull(大きく削る・掻き集める) / 横=side(浅く削る) / 押し出す=push(壊さずに構え直す)
+  aim.ax = (aim.ax || 0) * .7 + dx; aim.ay = (aim.ay || 0) * .7 + dy; const [mx, my] = toScreen(ex.x, 0, ex.z), al = Math.hypot(aim.ax, aim.ay) || 1, ml = Math.hypot(mx - x, my - y) || 1;
+  const pl = Math.max(aim.ay / al, (aim.ax * (mx - x) + aim.ay * (my - y)) / al / ml); cur.m = pl > .35 ? 'pull' : pl > -.35 ? 'side' : 'push'; aim.mv = G.t;
+  // なぞった道すじを細かくたどり、建物の面に沿って 45cm ごとに「ここを削る」点を置く
+  // 足元まで来たら止める（通り過ぎて腕がぐるっと回らないように）
+  const near = q => Math.hypot(q.x - ex.x, q.z - ex.z) < (ex.mode === 'open' ? 4.7 : 3.7);   // 4.7: 最後に「すくう」で引き込む分を残す
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) * g / 3)), open = ex.mode === 'open'; if (!aim.last) aim.last = cur.p || aimAt(x, y);
   for (let i = 1; i <= n; i++) {
-    const X = clamp(x + dx * g * i / n, 6, vw - 6), Y = clamp(y + dy * g * i / n, 60, vh - 6); if (i === n) setCursor(X, Y); if (!open) continue;
-    const q = aimAt(X, Y, aim.dig), l = aim.last; if (q.kind === 'cell' && !q.far) aim.dig = true; if (!aim.dig || Math.hypot(q.x - l.x, q.y - l.y, q.z - l.z) < .45) continue;
-    aim.last = q; exc.path.push({ x: q.x, y: q.y, z: q.z, kind: 'cell', t: 0 }); if (exc.path.length > 40) exc.path.shift();
+    const X = clamp(x + dx * g * i / n, 6, vw - 6), Y = clamp(y + dy * g * i / n, 60, vh - 6); const q = aimAt(X, Y, aim.dig), l = aim.last; if (cur.m === 'pull' && near(q)) break; setCursor(X, Y); if (!open) continue; if (q.kind === 'cell' && !q.far) aim.dig = true; if (Math.hypot(q.x - l.x, q.y - l.y, q.z - l.z) < .45) continue;
+    aim.last = q; if (aim.dig && cur.m !== 'push') { exc.path.push({ x: q.x, y: q.y, z: q.z, kind: 'cell', t: 0, m: cur.m }); if (exc.path.length > 40) exc.path.shift(); }
   }
+}
+// 触れていない間は、輪をいつもバケットの所に置く。だから触れても腕は動かず、動かした分だけ動く
+function syncCursor() {
+  const P = exc.pose, T = exc.tip(), S = exc.mode === 'open' && T[1] > 1.6 ? toScreen(...T) : toScreen(P.x, 0, P.z);   // 高い所では刃先そのもの、低い所では真下の地面
+  if (cur.p) { const q = toScreen(cur.p.x, cur.p.y, cur.p.z); if (Math.hypot(q[0] - S[0], q[1] - S[1]) < 26) return; } setCursor(S[0], S[1]); cur.p = aimAt(clamp(S[0], 4, vw - 4), clamp(S[1], 4, vh - 4));
 }
 let curN = 0, farN = 0;
 function trackAim() {   // アームを輪の所へ動かす。壊すのは、なぞった時だけ（moveCursor）
@@ -434,15 +447,16 @@ function trackAim() {   // アームを輪の所へ動かす。壊すのは、�
   if (ex === ldr) { input.target = null; return; }
   if (aim && aim.raw) cur.p = aim.p;   // raw は自動テスト用
   else if (aim || !cur.p || curN++ % 4 === 0) { const q = toScreen(ex.x + cur.x, 0, ex.z + cur.z); cur.p = aimAt(clamp(q[0], 4, vw - 4), clamp(q[1], 4, vh - 4), aim && aim.dig); }
-  cur.on = true; if (!aim) { input.target = null; return; }
+  cur.on = true; const live = aim && (aim.raw || G.t - aim.mv < .13);   // 指が動いている間だけ
+  if (!live) { input.target = null; exc.path.length = 0; if (!aim) syncCursor(); return; }
   if (cur.p.far && !aim.raw) { if (++farN === 50 && G.t - farT > 15) { farT = G.t; say('ここからは届きません。<b>左の走行</b>で近づいてください', 3); } } else farN = 0;
-  input.target = cur.p.kind === 'hopper' && ex.mode !== 'open' ? crusher.spot(ex.x, ex.z) : { ...cur.p };
+  input.target = cur.p.kind === 'hopper' && ex.mode !== 'open' ? crusher.spot(ex.x, ex.z) : aim.raw ? { ...cur.p } : { ...cur.p, m: cur.m };
 }
 const pad = $('pad'), padAt = (x, y) => { pad.style.transform = `translate(${x}px,${y}px)`; };
 canvas.addEventListener('pointerdown', e => {
   e.preventDefault(); snd.start(); begin(); try { canvas.setPointerCapture(e.pointerId); } catch (_) { }
   ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptr.size === 1) { aim = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), far: 0 }; exc.planted = false; if (ex === exc) { G.auto = false; const r = pad.parentElement.getBoundingClientRect(); padAt(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); pad.parentElement.classList.add('on'); } }
+  if (ptr.size === 1) { aim = { id: e.pointerId, x: e.clientX, y: e.clientY, mv: -9 }; exc.planted = false; if (ex === exc) { G.auto = false; const r = pad.parentElement.getBoundingClientRect(); padAt(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); pad.parentElement.classList.add('on'); } }
   else { aim = null; input.lift = 0; }
 });
 canvas.addEventListener('pointermove', e => {
@@ -452,11 +466,10 @@ canvas.addEventListener('pointermove', e => {
     const a0 = Math.atan2(p.y - o.y, p.x - o.x), l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY;
     const da = wrap(Math.atan2(p.y - o.y, p.x - o.x) - a0); view.yaw += da; view.zoom = clamp(view.zoom * l0 / Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)), .25, 1.35); store.set('kaitai.zoom', view.zoom.toFixed(2)); return;
   }
-  p.x = e.clientX; p.y = e.clientY; if (aim && aim.id === e.pointerId) { aim.far = Math.max(aim.far, Math.hypot(e.clientX - aim.x, e.clientY - aim.y)); if (ex === exc) moveCursor(dx, dy); if (ex === ldr) input.lift = clamp(input.lift - dy * .016, -1, 3.5); }   // ローダーは指の上下でバケットを上げ下げ
+  p.x = e.clientX; p.y = e.clientY; if (aim && aim.id === e.pointerId) { if (ex === exc) moveCursor(dx, dy); if (ex === ldr) input.lift = clamp(input.lift - dy * .016, -1, 3.5); }   // ローダーは指の上下でバケットを上げ下げ
 });
 const up = e => {
   ptr.delete(e.pointerId); if (!aim || aim.id !== e.pointerId) return; input.lift = 0;
-  if (ex === exc && e.type === 'pointerup' && aim.far < 9 && performance.now() - aim.t < 230) { const r = pad.parentElement.getBoundingClientRect(); if (Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) > r.width / 2 + 34) setCursor(e.clientX, e.clientY); }   // 軽くたたいた所へ輪を飛ばす
   aim = null; padAt(0, 0); pad.parentElement.classList.remove('on');
 };
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, up);
@@ -486,7 +499,7 @@ function readStick() { let x = 0, y = 0; if (st0) [x, y] = st0; else { x = (keys
 
 // ---------- 画面の表示 ----------
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP'); let shownYen = 0;
-const HINTS = ['<b>右側をなぞる</b>と、バケットがその通りに動いて削ります', '<b>左下</b>で走行。倒した向きに動きます', '輪を<b>瓦礫</b>に合わせて押さえ、<b>すくう</b>', '<b>回収箱</b>の近くで<b>投入</b>', '<b>乗換</b>でローダーへ。走るだけで瓦礫が集まります', '押してためたら<b>すくう</b>、回収箱の前で<b>投入</b>'];
+const HINTS = ['<b>右側</b>を上へなぞってアームを伸ばし、<b>手前に引く</b>と削れます', '<b>左下</b>で走行。倒した向きに動きます', '瓦礫も<b>手前に引いて</b>掻き集め、<b>すくう</b>', '<b>回収箱</b>の近くで<b>投入</b>', '<b>乗換</b>でローダーへ。走るだけで瓦礫が集まります', '押してためたら<b>すくう</b>、回収箱の前で<b>投入</b>'];
 let hintT = 0; function setHint(i) { G.hint = i; const h = $('hint'); if (i < 0 || i >= HINTS.length) { h.classList.remove('on'); return; } h.innerHTML = HINTS[i]; h.classList.add('on'); hintT = 5; }
 function remain() { let m = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i]) m += D.mass[i]; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 || C.state[i] === 2) m += AVG[C.type[i]]; return m; }
 function hud() {
@@ -495,7 +508,7 @@ function hud() {
   const closed = ex.mode !== 'open', n = G.load.n; act.classList.toggle('full', closed); const ok = closed && canDump(); act.classList.toggle('far', closed && !ok); $('actT').textContent = closed ? (ok ? '投入' : 'おろす') : 'すくう'; $('actN').textContent = n ? n + '個' : '';
   act.style.setProperty('--f', clamp(n / ex.B.cap, 0, 1)); act.classList.toggle('hot', !closed && n > ex.B.cap * .5);
 }
-function begin() { if (G.started) return; G.started = true; setHint(store.get('kaitai.taught9') ? -1 : 0); }
+function begin() { if (G.started) return; G.started = true; setHint(store.get('kaitai.taught91') ? -1 : 0); }
 const pop = $('pop');
 function finishSite() {
   G.done = true; hud(); snd.fanfare(); const s = Math.round(G.t); $('dT').textContent = `${s / 60 | 0}分${String(s % 60).padStart(2, '0')}秒`; $('dP').textContent = Math.floor(G.prog * 100) + '%'; $('dM').textContent = (G.siteMass / 1000).toFixed(1) + ' t'; $('dY').textContent = yen(G.siteYen); G.wave = .01; setHint(-1); setTimeout(() => { if (G.done) $('done').hidden = false; }, 2200);
@@ -569,8 +582,8 @@ function step() {
   if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on');
   if (frame % 6 === 0) {
     if (!ex.held || frame % 60 === 0) G.load = D.load(P, ex.B, ex.id); if (ex.vel > .5) G.run = (G.run || 0) + .1;
-    if (G.started && !store.get('kaitai.taught9')) {
-      const h = G.hint, done = () => { store.set('kaitai.taught9', '1'); setHint(-1); };
+    if (G.started && !store.get('kaitai.taught91')) {
+      const h = G.hint, done = () => { store.set('kaitai.taught91', '1'); setHint(-1); };
       if (ex === ldr && h < 5) { setHint(5); G.hintT = G.t; } else if (h === 0 && G.brokeN > 60) { setHint(1); G.run = 0; } else if (h === 1 && G.run > 1.2) setHint(2); else if ((h === 1 || h === 2) && ex.mode === 'closed' && G.load.n > 6) setHint(3);
       else if (h === 3 && ex.mode === 'dump' && G.popN > 4) setHint(4); else if (h === 5 && (ex.mode === 'dump' || G.t - G.hintT > 25)) done();
     }
@@ -705,5 +718,5 @@ setInterval(() => { if (innerWidth !== vw || innerHeight !== vh) resize(); }, 50
 start(0, true); shownYen = G.yen; placeCamera(1); setSee(true); renderer.compile(scene, camera); setSee(false); sync(1 / 60, 0);   // 透かす素材も先に用意しておき、途中で引っかからないようにする
  renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); $('load').classList.add('off');
 // 動作確認用（自動テストから操作する）
-window.__g = { dig: (x, y, z) => exc.path.push({ x, y, z, kind: 'cell', t: 0 }), cursor: setCursor, cur, env, get ex() { return ex; }, exc, ldr, ride, canDump, shapes, G, C, D, hopper: crusher, view, perf, Q, renderer, scene, camera, sky, start, action, input, setAim: p => { aim = p; }, project: (x, y, z) => { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * vw, (1 - v3.y) / 2 * vh]; }, manual(v) { manual = v; }, draw() { sync(1 / 60, G.t); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); }, run(n, draw) { const t = performance.now(); let mx = 0; for (let i = 0; i < n; i++) { const a = performance.now(); placeCamera(1 / 60); trackAim(); step(); if (i % 3 === 0) sky.step(C, D); mx = Math.max(mx, performance.now() - a); } if (draw) this.draw(); return [(performance.now() - t) / n, mx]; } };
+window.__g = { dig: (x, y, z) => exc.path.push({ x, y, z, kind: 'cell', t: 0, m: 'pull' }), cursor: setCursor, cur, env, get ex() { return ex; }, exc, ldr, ride, canDump, shapes, G, C, D, hopper: crusher, view, perf, Q, renderer, scene, camera, sky, start, action, input, setAim: p => { aim = p; }, project: (x, y, z) => { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * vw, (1 - v3.y) / 2 * vh]; }, manual(v) { manual = v; }, draw() { sync(1 / 60, G.t); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); }, run(n, draw) { const t = performance.now(); let mx = 0; for (let i = 0; i < n; i++) { const a = performance.now(); placeCamera(1 / 60); trackAim(); step(); if (i % 3 === 0) sky.step(C, D); mx = Math.max(mx, performance.now() - a); } if (draw) this.draw(); return [(performance.now() - t) / n, mx]; } };
 requestAnimationFrame(loop);

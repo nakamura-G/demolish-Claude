@@ -20,7 +20,8 @@ export class Dozer {
     const px = this.x, pz = this.z; this.x += this.vx * dt; this.z += this.vz * dt; this.syncPose(); const hit = env.blockChassis(this); if (hit > .012 && this.vel > 1.5 * K) this.blocked = 1; else this.blocked *= .85;
     const gx = (this.x - px) / dt, gz = (this.z - pz) / dt; this.vel = Math.hypot(gx, gz); if (this.vel < Math.hypot(this.vx, this.vz) * .5) { this.vx = gx; this.vz = gz; } this.moving = this.vel > .05 || Math.abs(this.turn) > .02;
     const go = gx * Math.cos(this.yaw) - gz * Math.sin(this.yaw); this.trackPos[0] += (go / K - this.turn * 1.15) * dt; this.trackPos[1] += (go / K + this.turn * 1.15) * dt;
-    const ty = this.rev || !this.on ? .55 : .02; this.vy += clamp(clamp((ty - this.y) * 9, -2.6, 2.2) - this.vy, -20 * dt, 20 * dt); this.y += this.vy * dt; if (this.y < .02) { this.y = .02; this.vy = 0; }
+    const ty = this.rev && this.loadN < 4 ? .55 : .02;   // 瓦礫を抱えている時は板を下げたまま下がる（塀ぎわの瓦礫を引き出せる）
+    this.vy += clamp(clamp((ty - this.y) * 9, -2.6, 2.2) - this.vy, -20 * dt, 20 * dt); this.y += this.vy * dt; if (this.y < .02) { this.y = .02; this.vy = 0; }
     this.syncPose(); this.speed = Math.hypot(this.pose.x - this.prev.x, this.pose.z - this.prev.z) / dt / Math.sqrt(K);
   }
   buildModel(M) {
@@ -42,7 +43,7 @@ export class Dozer {
     const B = this.blade = new THREE.Group(); G.add(B); const W = BLADE.hw * 2, P = [[.1, .0], [-.12, .45], [-.05, 1.05], [.22, 1.5]];
     { const s = new THREE.Shape([...P, ...P.slice().reverse().map(p => [p[0] - .09, p[1]])].map(q => new THREE.Vector2(...q))), g = new THREE.ExtrudeGeometry(s, { depth: W, bevelEnabled: false }); g.translate(0, 0, -W / 2); add(g, worn, 0, 0, 0, B); }
     for (const s of [-1, 1]) { EX([[.06, .0], [.98, .0], [.86, .3], [.5, 1.1], [.26, 1.5], [-.08, 1.1], [-.16, .45]], .08, paint, B, .012, s * (W / 2 + .02)); V(.95, .16, .1, steel, .54, .08, s * (W / 2 + .05), B, .015); } { const e = V(.26, .06, W + .1, steel, .14, .03, 0, B, .015); e.rotation.z = -.5; }
-    for (let k = -2; k <= 2; k++) V(.1, 1.2, .1, paint, -.24, .75, k * .78, B, .02); V(.12, .14, W - .1, paint, -.24, 1.32, 0, B, .02); V(.12, .14, W - .1, paint, -.26, .3, 0, B, .02); for (const s of [-1, 1]) { const o = V(2.7, .24, .2, paint, -1.45, .32, s * 1.52, B, .04); o.rotation.z = .02; CY(.12, .12, .26, steel, -2.75, .34, s * 1.5, B, 'z', 14); }
+    for (let k = -2; k <= 2; k++) V(.1, 1.2, .1, paint, -.24, .75, k * .96, B, .02); V(.12, .14, W - .1, paint, -.24, 1.32, 0, B, .02); V(.12, .14, W - .1, paint, -.26, .3, 0, B, .02); for (const s of [-1, 1]) { const o = V(2.7, .24, .2, paint, -1.45, .32, s * 1.52, B, .04); o.rotation.z = .02; CY(.12, .12, .26, steel, -2.75, .34, s * 1.5, B, 'z', 14); }
     this.cy = [cyl(.1, G), cyl(.1, G)]; const c = this.cy.map(q => q.g); this.root.updateMatrixWorld(true); this.root.attach(this.beacon); mergeStatic(B); mergeStatic(G, [B, this.shoes, ...c]); G.attach(this.beacon); void rubber; void bolt;
   }
   updateModel(time) {

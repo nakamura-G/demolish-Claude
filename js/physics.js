@@ -4,7 +4,8 @@
 export const S = 0.6;                       // 建物セルの一辺(m)
 export const NX = 80, NY = 40, NZ = 80;     // セル格子
 export const OX = -24, OZ = -24;            // 格子の原点
-export const LIMIT = 18.9;                  // 瓦礫が転がる範囲。柵から離し、隅までバケットが届くようにする
+export const LIMIT = 18.9, CORNER = 32.6;   // 隅は斜めに切る（押し込んだ瓦礫がたまって取れなくなるのを防ぐ）
+//                // 瓦礫が転がる範囲。柵から離し、隅までバケットが届くようにする
 
 const G = 0.72, GX = 68, GZ = 68, GY = 22;  // 近傍探索用の格子
 const GO = -24.5;
@@ -33,7 +34,7 @@ export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18]
 export const scaleBucket = (B, k, kw = 1) => makeBucket({ ...B, base: B, pts: B.pts.map(p => [p[0] * k, p[1] * k]), hw: B.hw * k * kw, cx: B.cx * k, cy: B.cy * k, up: Math.max(.45, B.up * k), cap: Math.max(8, Math.round(B.cap * k ** 2.7 * kw)) });
 // 押し板（底板がないので、穴の上まで押せば落ちる）。人が押す集積板と、ブルドーザー
 export const CART = makeBucket({ pts: [[1.12, 0], [.05, 0], [-.04, .22], [0, .62], [.12, .78]], hw: .95, cx: .48, cy: .34, sg: -1, carry: 9, heap: 9, dump: -9, cap: 26, up: .4, grip: true, bare: true });
-export const BLADE = makeBucket({ pts: [[1.25, -.0], [.1, 0], [-.12, .45], [-.05, 1.05], [.22, 1.5]], hw: 1.95, cx: .5, cy: .7, sg: -1, carry: 9, heap: 9, dump: -9, cap: 240, up: .6, grip: true, bare: true });
+export const BLADE = makeBucket({ pts: [[1.25, -.0], [.1, 0], [-.12, .45], [-.05, 1.05], [.22, 1.5]], hw: 2.4, cx: .5, cy: .7, sg: -1, carry: 9, heap: 9, dump: -9, cap: 240, up: .6, grip: true, bare: true });
 
 export function makePose() {
   return { x: 0, y: 5, z: 0, yaw: 0, c: 0, dx: 1, dz: 0, sx: 0, sz: 1, cc: 1, sc: 0 };
@@ -456,6 +457,7 @@ export class Debris {
         }
         if (x[i] > LIMIT) x[i] = LIMIT; else if (x[i] < -LIMIT) x[i] = -LIMIT;
         if (z[i] > LIMIT) z[i] = LIMIT; else if (z[i] < -LIMIT) z[i] = -LIMIT;
+        { const over = Math.abs(x[i]) + Math.abs(z[i]) - CORNER; if (over > 0) { x[i] -= Math.sign(x[i]) * over * .5; z[i] -= Math.sign(z[i]) * over * .5; } }
 
         let ddx = x[i] - ox[i], ddy = y[i] - oy[i], ddz = z[i] - oz[i];
         let l2 = ddx * ddx + ddy * ddy + ddz * ddz;

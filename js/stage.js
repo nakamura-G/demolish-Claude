@@ -20,6 +20,8 @@ export class Pit {
   collide(D, i) {
     if (!this.open) return; const dx = D.x[i] - this.x, dz = D.z[i] - this.z, r = D.r[i], ax = Math.abs(dx), az = Math.abs(dz), y = D.y[i]; if (this.guide && this.guide[i]) {   // 回収口の上であけた荷。縁にかかったら中へ寄せる（こぼさない）
       if (ax > this.hx + 3 || az > this.hz + 3) this.guide[i] = 0; else { const mx = this.hx - .45, mz = this.hz - .45; if (y < 1.6) { if (ax > mx) { D.x[i] -= Math.sign(dx) * Math.min(ax - mx, .05); D.ox[i] = D.x[i]; } if (az > mz) { D.z[i] -= Math.sign(dz) * Math.min(az - mz, .05); D.oz[i] = D.z[i]; } } D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; } }
+    // 右手の送り板。塀との間に押し込まれた瓦礫を、揺すりながら口へ送る（ここは重機が入れない）
+    if (dx > this.hx - .2 && az < this.hz + 1.7 && y < r + 1) { const vx = -.03, vz = az > this.hz - .5 ? -Math.sign(dz) * .02 : 0; D.x[i] += vx; D.ox[i] += vx; D.z[i] += vz; D.oz[i] += vz; D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; }
     if (ax > this.hx || az > this.hz || y > r + .25) return;
     D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; if (y >= r) return;
     // 斜めの壁に沿って中央へ寄せる。勢いは与えない
@@ -66,6 +68,7 @@ export class Stage {
     inst(rib, M.fence, N * 4, (d, i) => { put(d, i, 0, 1.42); d.rotation.z = (r() - .5) * .04; d.rotation.x = (r() - .5) * .03; d.position.y += (r() - .5) * .08; if (gone[i]) { d.scale.setScalar(0); } });
     inst(chamfer(.1, 3.0, .1, .015), M.rust, N * 4, (d, i) => { put(d, i, .12, 1.45); const s = i / N | 0; if (s < 2) d.position.x -= W / 2; else d.position.z -= W / 2; }); inst(chamfer(W, .07, .07, .012), M.rust, N * 8, (d, i) => put(d, i % (N * 4), .12, i < N * 4 ? .7 : 2.3));
     for (let i = 0; i < 6; i++) { const o = AS.models.barrier.clone(); o.scale.setScalar(1.15); const s = i < 3; o.position.set(s ? 20.4 : -20.2, 0, s ? 14.5 + i * 2 : -13 + i * 3.4); o.rotation.y = Math.PI / 2 + (r() - .5) * .3; G.add(o); }
+    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) for (const k of [-1, 1]) { const o = AS.models.barrier.clone(); o.scale.setScalar(1.15); o.position.set(a * (17.4 + k * 1.02), 0, b * (17.4 - k * 1.02)); o.rotation.y = a * b * Math.PI / 4 + (r() - .5) * .1; G.add(o); }   // 隅は斜めにふさぐ
     G = G0;
     // 敷地のまわりの道路
     const road = gearMaterial({ name: 'road', layer: L.ASPHALT, rep: .3, tint: [.62, .62, .62], grime: .4, bump: .8 }), curb = M.conc, R0 = 22.6, R1 = 29.5; const strip = (x0, z0, x1, z1, y, m) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), m); o.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); o.receiveShadow = true; G.add(o); };
@@ -112,6 +115,7 @@ export class Stage {
     this.rolls = [-1, 1].map(s => { const r = new THREE.Group(); r.position.set(s * .62, -1.5, 0); g.add(r); const Lz = Z * 2 - 1.5, c = new THREE.Mesh(new THREE.CylinderGeometry(.42, .42, Lz, 18).rotateX(Math.PI / 2), M.steel); c.receiveShadow = true; r.add(c); const n = 108, t = new THREE.InstancedMesh(chamfer(.18, .3, .18, .04), M.worn, n), d = new THREE.Object3D(); for (let i = 0; i < n; i++) { const a = (i % 6) / 6 * 6.283 + (i / 6 | 0) * .5; d.position.set(Math.sin(a) * .5, Math.cos(a) * .5, -Lz / 2 + .15 + (i / 6 | 0) * (Lz - .3) / 17); d.rotation.set(0, 0, -a); d.updateMatrix(); t.setMatrixAt(i, d.matrix); } t.receiveShadow = true; r.add(t); return r; });
     // 右へ上がる搬出コンベアと、積み込み口
     const x0 = X + .9, y0 = .15, x1 = X + 6.4, y1 = 4.6, a = Math.atan2(y1 - y0, x1 - x0), l = Math.hypot(x1 - x0, y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; this.ramp = { x0, y0, x1, y1, l, a };
+    B(3.5, .05, Z * 2 + 3.2, M.worn, X + 2.2, -.004, 0); for (const s of [-1, 1]) B(3.5, .09, .16, M.green, X + 2.2, .02, s * (Z + 1.6)); for (let k = 0; k < 6; k++) if (Math.abs(-Z - 1 + k * (Z * 2 + 2) / 5) > 1.2) B(3.1, .03, .1, M.dark, X + 2.2, .03, -Z - 1 + k * (Z * 2 + 2) / 5);   // 送り板
     B(1.5, 1.0, 2.0, M.green, X + 1.1, .5, 0); for (const s of [-1, 1]) { const o = B(l, .34, .09, M.green, cx, cy, s * .72, 0, a); void o; B(l, .05, .05, M.hazard, cx - Math.sin(a) * .62, cy + Math.cos(a) * .62, s * .78, 0, a); for (let k = 0; k < 5; k++) { const t = .1 + k * .2; B(.06, .5, .06, M.green, x0 + (x1 - x0) * t - Math.sin(a) * .35, y0 + (y1 - y0) * t + Math.cos(a) * .35, s * .76, 0, a); } B(.16, y1 - .5, .16, M.dark, x1 - 1.0, (y1 - .5) / 2, s * .74); B(.16, y1 * .5, .16, M.dark, cx - .2, y1 * .25, s * .74); } B(l, .07, 1.3, M.rubber, cx, cy + .1, 0, 0, a); B(.1, .1, 1.6, M.dark, x1 - 1, 1.6, 0); B(1.2, .9, 1.5, M.green, x1 + .15, y1 - .1, 0, 0, -.2);
     this.clods = new THREE.InstancedMesh(chamfer(.42, .3, .4, .09), pileMaterial(), 16); this.clods.castShadow = true; this.clods.frustumCulled = false; g.add(this.clods);
     this.light = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .2, 14), M.red.clone()); this.light.position.set(X + 1.1, 1.12, .8); g.add(this.light); const post = B(.1, 2.6, .1, M.dark, -X - .55, 1.3, -Z - .45); void post;

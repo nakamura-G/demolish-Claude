@@ -3,8 +3,8 @@
 import { S, NX, NY, NZ, OX, OZ, BUCKET } from './physics.js';
 
 export const T = { WALL: 1, COL: 2, SLAB: 3, BRICK: 4, WIN: 5, ROOF: 6 };
-// 壊れにくさ。どれもバケットで削れるが、柱と梁(COL)は鉄筋コンクリートなので何度も当てる必要がある
-const HP = [0, 3, 9, 3, 2, 0.05, 0.4];
+// 壊れにくさ。どれもバケットで削れるが、柱と梁(COL)は鉄筋コンクリートなので2回ほど当てる必要がある
+const HP = [0, 3, 8, 3, 2, 0.05, 0.4];
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const idx = (a, b, c) => a + NX * (c + NZ * b);
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-v="0.7">
+<html lang="ja" data-v="0.8">
 <head>
 <meta charset="utf-8">
 <title>重機解体 試作版</title>
@@ -35,6 +35,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 #swap{position:fixed;left:calc(12px + var(--sl));bottom:calc(140px + var(--sb));min-width:84px;height:46px;padding:0 12px;border-radius:23px;background:rgba(28,25,21,.66);border:1.5px solid rgba(255,247,230,.3);font-size:14px;line-height:1.15;touch-action:none}#swap i{display:block;font-style:normal;font-size:11px;font-weight:600;color:#ffd98a}#swap:active{transform:scale(.95)}
 #way{position:fixed;left:0;top:0;display:flex;align-items:center;gap:5px;padding:5px 9px;border-radius:14px;background:rgba(28,25,21,.7);color:#ffd98a;font-size:12px;line-height:1;pointer-events:none}#way i{width:0;height:0;border:5px solid transparent;border-left:13px solid var(--amber);border-right:0}
 #act{position:fixed;right:calc(12px + var(--sr));bottom:calc(18px + var(--sb));width:92px;height:92px;border-radius:50%;background:conic-gradient(var(--amber) calc(var(--f,0)*360deg),rgba(255,247,230,.22) 0);display:grid;place-items:center;touch-action:none}
+#arm{position:fixed;right:calc(12px + var(--sr));bottom:calc(126px + var(--sb));width:92px;height:92px;border-radius:50%;border:1.5px solid rgba(255,247,230,.3);background:rgba(20,18,15,.2);display:grid;place-items:center;pointer-events:none}#arm.on{background:rgba(20,18,15,.05);border-color:transparent}#pad{width:46px;height:46px;border-radius:50%;background:rgba(255,247,230,.62);display:grid;place-items:center;color:#2a251f;font-size:13px;font-weight:700}#arm.on #pad{opacity:.28}
 #act>span{width:80px;height:80px;border-radius:50%;background:rgba(28,25,21,.72);display:grid;place-content:center;text-align:center;pointer-events:none}
 #act b{font-size:18px;line-height:1.15;display:block}#act i{font:800 16px/1.1 var(--num);color:#ffd98a;display:block}#act i:empty{display:none}
 #act.full>span{background:var(--amber);color:#241800}#act.full i{color:#241800}#act.far>span{background:rgba(28,25,21,.72);color:var(--ink)}#act.far i{color:#ffd98a}#act.hot{animation:p .7s infinite alternate}#act:active{transform:scale(.95)}
@@ -48,7 +49,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:baseline}dt{font-weight:500}dd{margin:0;font:800 25px/1 var(--num)}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;gap:6px;background:var(--deep);transition:opacity .4s;font-size:22px}#load.off{opacity:0;pointer-events:none}#load small{font-size:14px;font-weight:500;opacity:.8}
 button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
-@media(max-height:480px){.panel h2{font-size:20px}.panel>div{gap:7px;padding:14px;width:min(520px,100%)}.panel button{min-height:44px}#sites{grid-template-columns:repeat(3,1fr)}#stick{height:170px}#base{left:calc(22px + var(--sl))}#swap{left:calc(146px + var(--sl));bottom:calc(20px + var(--sb))}#act{right:calc(20px + var(--sr))}}
+@media(max-height:480px){.panel h2{font-size:20px}.panel>div{gap:7px;padding:14px;width:min(520px,100%)}.panel button{min-height:44px}#sites{grid-template-columns:repeat(3,1fr)}#stick{height:170px}#base{left:calc(22px + var(--sl))}#swap{left:calc(146px + var(--sl));bottom:calc(20px + var(--sb))}#act{right:calc(20px + var(--sr))}#arm{right:calc(124px + var(--sr));bottom:calc(18px + var(--sb))}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -65,6 +66,7 @@ button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
 <div id="way" hidden><i id="wayA"></i><span id="wayT">回収箱</span></div>
 <div id="stick" aria-label="走行スティック"><div id="base"><div id="knob">走行</div></div></div>
 <button id="swap" aria-label="重機を乗り換える"></button>
+<div id="arm"><div id="pad">アーム</div></div>
 <button id="act"><span><b id="actT">すくう</b><i id="actN"></i></span></button>
 <div class="panel" id="menu" hidden><div>
   <h2>メニュー</h2>

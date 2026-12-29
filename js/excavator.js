@@ -24,7 +24,7 @@ export class Excavator {
     this.x = x; this.z = z; this.track = Math.PI / 2; this.vel = 0; this.turn = 0;
     this.r = 6.2; this.yaw = Math.PI / 2; this.y = 3.2; this.c = 0;
     this.vr = 0; this.vyaw = 0; this.vy = 0; this.vc = 0;
-    this.mode = 'open'; this.modeT = 0;
+    this.mode = 'open'; this.modeT = 0; this.stage = 1; this.bite = 0; this.behind = 1.15; this.loadN = 0; this.biting = false; this.curling = false; this.sided = false; this.home = null;
     this.target = null; this.planted = false; this.load = 0; this.drag = 0; this.hitSlow = 0;
     this.trackPos = [0, 0]; this.bob = 0; this.tilt = [0, 0]; this.speed = 0; this.moving = false; this.blocked = 0;
     this.syncPose(); copyPose(this.prev, this.pose);
@@ -38,41 +38,32 @@ export class Excavator {
     finishPose(P);
   }
 
-  scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; } }
+  scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; this.stage = this.y < LOW + 1.2 ? 0 : 1; this.bite = 0; this.home = wrap(this.yaw - this.track) || .001; } }
   dump() { if (this.mode === 'closed') { this.mode = 'dump'; this.modeT = 0; } }
 
-  // 1/60秒。input: { stick:{x,y}, target:{x,y,z,kind}|null }
+  // 1/60秒。input: { stick:{x,y}（x=右, y=手前）, target:{x,y,z,kind}|null }
   update(dt, input, env) {
     copyPose(this.prev, this.pose);
     this.modeT += dt;
-    if (this.mode === 'dump' && this.modeT > 1.35) { this.mode = 'open'; this.modeT = 0; }
+    if (this.mode === 'dump' && this.modeT > 1.3) { this.mode = 'open'; this.modeT = 0; this.hold = null; }
+    const t = input.target; if (t && this.mode === 'open') this.home = null; const sx = input.stick.x, sy = input.stick.y;
 
-    // --- 走行 ---
-    let dx = input.stick.x, dz = input.stick.y;
-    let want = Math.hypot(dx, dz), manual = want > .08;
-    const t = input.target;
-    let auto = 0;
-    if (!manual && t) {
-      // 届かない所を押さえている間は、自分で近づく／下がる
-      const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez);
-      const off = this.mode === 'open' ? 0 : (t.kind === 'hopper' ? .25 : .8);
-      const far = REACH.max + (t.kind === 'cell' ? .3 : -.1) - off, near = this.mode === 'open' ? 2.7 : 4.15;
-      if (d > far) {
-        const w = env.route(this, t), wx = w[0] - this.x, wz = w[1] - this.z, wl = Math.hypot(wx, wz) || 1; dx = wx / wl; dz = wz / wl; want = clamp((d - far) * 1.2, .25, 1); auto = 1; }
-      else if (d < near && d > .3) { dx = -ex / d; dz = -ez / d; want = clamp((near - d) * 1.3, .2, .7); auto = 1; }
+    // --- 走行。スティックは「上=前進、左右=曲がる、下=後退」---
+    let tv = 0, tw = 0; const manual = Math.hypot(sx, sy) > .12;
+    if (manual) { tv = -sy * 3.9; if (Math.abs(sy) < .25) tv *= .3; tw = -sx * 1.55 * (tv < -.3 ? -1 : 1); }
+    else if (t && t.kind !== 'hopper') {
+      const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez), da = wrap(Math.atan2(-ez, ex) - this.track);
+      const far = REACH.max - (t.kind === 'cell' ? -.3 : this.mode === 'open' ? 1.0 : 1.2), near = this.mode === 'open' ? 3.1 : 4.15;
+      if (d > far) { tw = clamp(da * 2.2, -1.3, 1.3); tv = clamp((d - far) * 1.4, .4, 3.6) * Math.max(0, Math.cos(da)) ** 2; }
+      else if (d < near && d > .3 && Math.abs(da) < 1.2) tv = -clamp((near - d) * 2.2, .3, 2.4);
+      else if (Math.abs(da) > .95) tw = clamp(da * .8, -.8, .8);     // 横のものを狙い続けると、ゆっくり向き直る
     }
-    let tv = 0, tw = 0;
-    if (want > .08) {
-      want = Math.min(1, want);
-      let da = wrap(Math.atan2(-dz, dx) - this.track), sgn = 1;
-      if (Math.abs(da) > (auto ? 1.6 : 2.0)) { da = wrap(da + Math.PI); sgn = -1; }
-      tw = clamp(da * 3.2, -1.9, 1.9);
-      tv = sgn * want * 3.9 * Math.max(0, Math.cos(da)) ** 2;
-    }
-    this.vel += clamp(tv - this.vel, -9 * dt, 9 * dt);
-    this.turn += clamp(tw - this.turn, -9 * dt, 9 * dt);
+    if ((this.biting || this.curling) && this.r < 4.7) tv = -2.8;                       // すくう時に手前が詰まっていたら下がる
+    this.vel += clamp(tv - this.vel, -8 * dt, 8 * dt);
+    this.turn += clamp(tw - this.turn, -6 * dt, 6 * dt);
     const px = this.x, pz = this.z;
     this.track += this.turn * dt;
+    if (manual && !t) this.yaw += this.turn * dt;                     // 走っている間は腕も車体と一緒に回る
     this.x += Math.cos(this.track) * this.vel * dt;
     this.z -= Math.sin(this.track) * this.vel * dt;
     env.blockChassis(this);
@@ -81,38 +72,46 @@ export class Excavator {
 
     // --- 腕の目標 ---
     let tr = this.r, tyaw = this.yaw, ty = this.y, tc = 0, rise = 1;
-    const closed = this.mode !== 'open';
-    if (this.mode === 'closed') tc = CLOSED; else if (this.mode === 'dump') tc = DUMP + (this.modeT > .5 ? Math.sin(this.modeT * 34) * .28 : 0);   // 揺すって落としきる
-    const overHopper = env.hopperDist(this.pose.x, this.pose.z);
-    if (t) {
+    const closed = this.mode !== 'open', hop = env.hopperDist(this.pose.x, this.pose.z);
+    if (this.mode === 'closed') tc = CLOSED; else if (this.mode === 'dump') tc = DUMP + (this.modeT > .5 ? Math.sin(this.modeT * 34) * .28 : 0);
+    this.biting = false; this.curling = false;
+    if (this.mode === 'closed' && this.stage === 0) {
+      // すくう: 刃を寝かせて手前へ引き込み、いっぱいになるか引ききったら手首を返す
+      this.bite += Math.max(0, -this.vr) * dt + Math.max(0, -this.vel) * dt * .8;
+      this.biting = true; tc = 0; ty = LOW - .05;   // 刃先は地面につけたまま（先に寝かせると小さい瓦礫が下を抜ける）
+      tr = this.r - .6; rise = .8;
+      if (this.bite > 2.6 || this.modeT > .95 || (this.loadN > 95 && this.bite > .8)) { this.stage = 1; this.modeT = 0; }
+    } else if (t) {
       const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez);
       if (d > .5) tyaw = this.yaw + wrap(Math.atan2(-ez, ex) - this.yaw);
       if (t.kind === 'cell') { tr = d - .45; ty = t.y + .75; if (closed) { tr = d + .5; ty = t.y + .4; } this.planted = false; }
-      else if (closed) { tr = d + (t.kind === 'hopper' ? .2 : .8); ty = CARRY_Y; }
+      else if (closed) { tr = d + (t.kind === 'hopper' ? .15 : .8); ty = CARRY_Y; }
       else {
-        tr = d + .22; ty = LOW;
-        const e = Math.hypot((tr - this.r), wrap(tyaw - this.yaw) * this.r);
-        if (this.planted && this.sided && e > 1.4) this.planted = false;   // 回収機に引っかかったら持ち上げて越える
+        // 触れた瓦礫の「奥」に刃を下ろす。だから触れた所がそのままバケットに入る
+        tr = d + .3 + this.behind; ty = LOW;
+        const e = Math.hypot((Math.min(tr, REACH.max) - this.r), wrap(tyaw - this.yaw) * this.r);
+        if (this.planted && this.sided && e > 1.4) this.planted = false;
         if (!this.planted) {
           if (e < .4 && this.y < LOW + .5) this.planted = true;
-          else { ty = LOW + clamp((e - .4) * 2.4, 0, 2.3); if (e > 1.1) rise = clamp((this.y - LOW) / 1.3, .12, 1); }   // 持ち上げて運び、真上から突き立てる
+          else { ty = LOW + clamp((e - .4) * 2.4, 0, 2.3); if (e > 1.1) rise = clamp((this.y - LOW) / 1.3, .12, 1); }
         }
         if (t.kind === 'hopper') ty = 4.2;
       }
+    } else if (this.home && this.mode === 'open') {
+      // 投入が済んだら、さっき掻いていた向きへ腕を戻す
+      const e = wrap(this.track + this.home - this.yaw); tyaw = this.yaw + e; tr = 6.6; ty = 3.6; if (Math.abs(e) < .08 && Math.abs(this.vyaw) < .3) this.home = null;
     } else {
       this.planted = this.mode === 'open' && this.y < LOW + .22;
       if (this.mode === 'closed') ty = CARRY_Y;
-      else if (this.mode === 'dump') ty = Math.max(this.y, CARRY_Y);
+      else if (this.mode === 'dump') { ty = Math.max(this.y, CARRY_Y); }
       else if (this.y < LOW + .5) ty = LOW; else ty = Math.max(this.y, 3.2);
     }
-    if (this.mode === 'closed') {
-      // すくい始めは地面を這わせたまま手首を返し、それから持ち上げる
-      if (this.c < 1.0) { ty = Math.min(this.y, LOW + .06); if (!t) tr = this.r - .7; }
-      tr = Math.max(tr, 4.4);
-    }
-    if (this.mode === 'open' && overHopper < 3.6 && this.y > 2.2) ty = Math.max(ty, overHopper < 3.0 ? 4.0 : ty);
+    if (this.sided) this.sideT = .5; else this.sideT = Math.max(0, (this.sideT || 0) - dt);
+    if (this.mode === 'closed' && this.sideT > 0) { this.stage = 1; ty = CARRY_Y; tr = Math.min(tr, this.r); }   // 破砕機の横腹に当たったら、まず真上へ逃がす
+    else if (this.mode === 'closed' && this.stage === 1) { if (this.c < 1.05) { this.curling = true; ty = Math.min(this.y, LOW - .1 - .35 * Math.sin(this.c)); tr = Math.max(this.r - .9, 3.9); } else tr = Math.max(tr, 4.4); }   // 返しながらも手前へ押し込み、口の前の分まで乗せる
+    if (this.mode === 'open' && hop < 3.8 && this.y > 2.2) ty = Math.max(ty, hop < 3.2 ? 4.2 : ty);
     // 抱えて旋回する間は腕をたたみ、こぼれにくくする
-    if (this.mode === 'closed' && Math.abs(tyaw - this.yaw) > .7) tr = Math.min(tr, 5.6);
+    if (this.mode === 'closed' && this.stage === 1 && Math.abs(tyaw - this.yaw) > .7) tr = Math.min(tr, 5.6);
     tr = clamp(tr, REACH.min, REACH.max);
 
     // --- 動かす（目標へ素早く、荷が重いほど少し鈍く）---
@@ -122,7 +121,7 @@ export class Excavator {
     this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? Math.min(2.2, 10.5 / this.r) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow)) * rise, closed ? 6.5 : 13);
     this.vr = spring(this.vr, tr - this.r, (closed ? 5 : 9 * (.5 + .5 * slow)) * rise, closed ? 16 : 60);
     this.vy = spring(this.vy, ty - this.y, 7.5, 50);
-    const cw = this.mode === 'dump' ? 7 : this.mode === 'closed' ? 3.4 * (.7 + .3 * slow) : 4.2;
+    const cw = this.biting ? 1.6 : this.curling ? 4.6 : this.mode === 'dump' ? 7 : this.mode === 'closed' ? 3.4 * (.7 + .3 * slow) : 4.2;
     this.vc += clamp(clamp((tc - this.c) * 9, -cw, cw) - this.vc, -30 * dt, 30 * dt);
 
     const old = [this.yaw, this.r, this.y, this.c];
@@ -134,7 +133,6 @@ export class Excavator {
     const res = env.hitBuilding(this, dt); this.sided = res === 'side';
     if (res === 'side') {
       this.yaw = old[0]; this.r = old[1]; this.vyaw *= .2; this.vr *= .2;
-      if (this.mode !== 'open') this.c = Math.min(this.c, old[3]);
       this.y = Math.max(this.y, old[2]); this.limit(); this.syncPose();
     } else if (res === 'block') {
       this.yaw = old[0]; this.r = old[1]; this.y = old[2]; this.c = old[3];
@@ -174,115 +172,116 @@ export class Excavator {
 
   // ================= 見た目 =================
   buildModel(M) {
-    const V = (w, h, d, m, x = 0, y = 0, z = 0, p = this.root) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
-    const CY = (r1, r2, h, m, x, y, z, p, axis = 'y', seg = 16) => {
-      const g = new THREE.CylinderGeometry(r1, r2, h, seg); if (axis === 'z') g.rotateX(Math.PI / 2); if (axis === 'x') g.rotateZ(Math.PI / 2);
-      const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o;
-    };
-    const EX = (pts, depth, m, p, bevel = .03) => {
-      const s = new THREE.Shape(); pts.forEach((q, i) => i ? s.lineTo(q[0], q[1]) : s.moveTo(q[0], q[1])); s.closePath();
-      const g = new THREE.ExtrudeGeometry(s, { depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 6 });
-      g.translate(0, 0, -(depth - bevel * 2) / 2);
-      const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; p.add(o); return o;
-    };
-    const { paint, dark, steel, chrome, glass, rubber, lamp, red, decal, hazard, worn } = M;
+    const add = (g, m, x, y, z, p) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; p.add(o); return o; };
+    // 角を落とした箱（鉄板の溶接構造らしい縁になる）
+    const V = (w, h, d, m, x = 0, y = 0, z = 0, p = this.root, r) => add(chamfer(w, h, d, r ?? Math.min(.035, w * .2, h * .2, d * .2)), m, x, y, z, p);
+    const CY = (r1, r2, h, m, x, y, z, p, axis = 'y', seg = 18) => { const g = new THREE.CylinderGeometry(r1, r2, h, seg); if (axis === 'z') g.rotateX(Math.PI / 2); if (axis === 'x') g.rotateZ(Math.PI / 2); return add(g, m, x, y, z, p); };
+    const EX = (pts, depth, m, p, bevel = .03, z = 0) => { const s = new THREE.Shape(pts.map(q => new THREE.Vector2(q[0], q[1]))); const g = new THREE.ExtrudeGeometry(s, { depth: depth - bevel * 2, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments: 6 }); g.translate(0, 0, -(depth - bevel * 2) / 2); return add(g, m, 0, 0, z, p); };
+    const tube = (pts, r, m, p, n = 20, tension = .5) => { const o = add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(...q)), false, 'catmullrom', tension), n, r, 6), m, 0, 0, 0, p); return o; };
+    const bolt = (x, y, z, p, axis = 'z', r = .03) => CY(r, r, .03, steel, x, y, z, p, axis, 6);
+    const tag = (w, h, m, x, y, z, ry, p, rz = 0) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(x, y, z); o.rotation.set(0, ry, rz); o.receiveShadow = true; p.add(o); return o; };
+    const { paint, dark, steel, chrome, glass, rubber, lamp, red, decal, hazard, worn, track, warn, seat, vest, helm } = M;
 
-    // 足回り
+    // ---- 足回り ----
     const U = this.under = new THREE.Group(); this.root.add(U);
-    V(2.4, .34, 1.7, dark, 0, .62, 0, U); V(1.5, .3, 2.3, dark, 0, .7, 0, U);
-    CY(.92, .98, .2, dark, 0, .98, 0, U, 'y', 28);
-    this.shoes = new THREE.InstancedMesh(shoeGeo(), rubber, 88); this.shoes.castShadow = this.shoes.receiveShadow = true; U.add(this.shoes);
+    EX([[-1.05, .52], [1.05, .52], [.85, .92], [-.85, .92]], 1.5, dark, U, .05);
+    for (const s of [-1, 1]) for (const t of [-1, 1]) { const o = V(1.3, .26, .5, dark, t * .72, .66, s * .72, U); o.rotation.y = -s * t * .55; }
+    CY(.95, 1.02, .2, dark, 0, .98, 0, U, 'y', 32); CY(1.06, 1.06, .05, steel, 0, .92, 0, U, 'y', 32);
+    this.shoes = new THREE.InstancedMesh(shoeGeo(), track, 88); this.shoes.castShadow = this.shoes.receiveShadow = true; this.shoes.frustumCulled = false; U.add(this.shoes);
     for (const s of [-1, 1]) {
       const z = s * 1.14;
-      EX([[-1.75, .3], [1.75, .3], [1.9, .5], [1.6, .72], [-1.6, .72], [-1.9, .5]], .36, dark, U).position.z = z;
-      CY(.36, .36, .4, steel, 1.72, .47, z, U, 'z', 14); CY(.36, .36, .4, steel, -1.72, .47, z, U, 'z', 14);
-      CY(.15, .15, .46, paint, 1.72, .47, z, U, 'z', 12); CY(.15, .15, .46, paint, -1.72, .47, z, U, 'z', 12);
-      for (let i = 0; i < 6; i++) CY(.13, .13, .44, steel, -1.2 + i * .48, .24, z, U, 'z', 10);
-      for (let i = 0; i < 2; i++) CY(.09, .09, .44, steel, -.6 + i * 1.2, .8, z, U, 'z', 8);
+      EX([[-1.62, .3], [1.62, .3], [1.86, .46], [1.6, .7], [1.0, .76], [-1.0, .76], [-1.6, .7], [-1.86, .46]], .34, dark, U, .03, z); V(2.3, .1, .4, paint, 0, .6, z, U);
+      // 起動輪（歯つき）と遊動輪
+      const sp = CY(.33, .33, .3, steel, -1.72, .47, z, U, 'z', 22); for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283, o = V(.12, .1, .12, steel, Math.cos(a) * .36, Math.sin(a) * .36, 0, sp, .02); o.rotation.z = a; }
+      CY(.17, .17, .42, dark, -1.72, .47, z, U, 'z', 16); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; bolt(-1.72 + Math.cos(a) * .12, .47 + Math.sin(a) * .12, z + s * .215, U); }
+      CY(.35, .35, .24, steel, 1.72, .47, z, U, 'z', 24); CY(.2, .2, .34, dark, 1.72, .47, z, U, 'z', 16);
+      for (let i = 0; i < 7; i++) { CY(.12, .12, .4, steel, -1.23 + i * .41, .22, z, U, 'z', 14); CY(.055, .055, .46, dark, -1.23 + i * .41, .22, z, U, 'z', 8); }
+      for (let i = 0; i < 2; i++) CY(.075, .075, .4, steel, -.6 + i * 1.2, .82, z, U, 'z', 12);
+      V(1.5, .06, .1, dark, 0, .1, z + s * .2, U);
     }
 
-    // 旋回体
+    // ---- 旋回体 ----
     const H = this.house = new THREE.Group(); this.root.add(H);
-    V(3.5, .22, 2.6, dark, -.45, 1.2, 0, H);
-    // カウンターウェイト（丸み）
-    EX([[-2.45, 1.12], [-2.05, 1.12], [-1.55, 1.12], [-1.55, 2.12], [-2.25, 2.12], [-2.5, 1.85], [-2.56, 1.5]], 2.62, paint, H, .08);
-    const d1 = V(.02, .42, 1.7, decal, -2.655, 1.62, 0, H); d1.castShadow = false;
-    d1.rotation.z = .0;
-    V(.03, .14, 2.5, hazard, -2.6, 1.26, 0, H);
-    // エンジンフード
-    EX([[-1.55, 1.3], [.1, 1.3], [.1, 2.02], [-.25, 2.2], [-1.45, 2.2], [-1.55, 2.12]], 1.55, paint, H, .06).position.z = .5;
-    for (let i = 0; i < 6; i++) V(.05, .5, .02, dark, -1.35 + i * .2, 1.72, 1.29, H);
-    V(.9, .05, .8, dark, -.95, 2.28, .55, H);
-    CY(.07, .07, .55, steel, -1.2, 2.5, .95, H); CY(.1, .1, .3, dark, -1.2, 2.42, .95, H);
-    // 右側の燃料タンクと踏み板
-    V(1.25, .62, .62, paint, .72, 1.62, .98, H); V(1.1, .04, .5, dark, .72, 1.95, .98, H);
-    // 手すり
-    const rail = (pts) => { const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), false, 'catmullrom', .05); const m = new THREE.Mesh(new THREE.TubeGeometry(c, 20, .024, 5), dark); m.castShadow = true; H.add(m); };
-    rail([[1.28, 1.95, 1.24], [1.28, 2.42, 1.24], [.2, 2.42, 1.24], [.2, 1.95, 1.24]]);
-    rail([[-.2, 2.2, 1.22], [-.2, 2.55, 1.22], [-1.5, 2.55, 1.22], [-1.5, 2.2, 1.22]]);
-    // 運転室
-    const cab = new THREE.Group(); cab.position.set(.62, 1.3, -.82); H.add(cab);
-    V(1.5, .5, .92, paint, 0, .25, 0, cab);
-    EX([[-.75, .5], [.75, .5], [.62, 1.62], [.45, 1.74], [-.7, 1.74], [-.75, 1.6]], .84, glass, cab, .02);
-    for (const z of [-.44, .44]) { V(.08, 1.2, .06, dark, -.72, 1.1, z, cab); V(.06, 1.2, .06, dark, -.1, 1.1, z, cab); const p = V(.07, 1.2, .06, dark, .69, 1.08, z, cab); p.rotation.z = .11; V(1.4, .07, .06, dark, -.03, 1.72, z, cab); }
-    V(1.42, .07, .98, paint, -.06, 1.79, 0, cab); V(.5, .05, .5, glass, .2, 1.84, 0, cab);
-    V(.4, .55, .45, dark, -.35, .75, 0, cab);                          // 座席
-    CY(.13, .15, .3, paint, -.32, 1.05, 0, cab, 'y', 8); CY(.12, .12, .22, lamp, -.32, 1.36, 0, cab, 'y', 10);  // 運転者（ヘルメット）
-    for (const z of [-.3, .3]) V(.08, .12, .16, lamp, .62, 1.88, z, cab);
-    this.beacon = CY(.08, .09, .16, red, -.5, 1.91, .25, cab, 'y', 10);
+    V(3.55, .2, 2.62, dark, -.45, 1.2, 0, H, .04); V(3.0, .1, 2.3, dark, -.4, 1.07, 0, H);
+    // カウンターウェイト（鋳物の丸み）
+    { const pts = []; for (let i = 0; i <= 12; i++) { const a = Math.PI / 2 + i / 12 * Math.PI; pts.push([-1.75 + Math.cos(a) * .86, Math.sin(a) * 1.31]); } const s = new THREE.Shape([[-1.55, -1.31], [-1.55, 1.31], ...pts].map(q => new THREE.Vector2(q[0], q[1]))); const g = new THREE.ExtrudeGeometry(s, { depth: .8, bevelEnabled: true, bevelThickness: .09, bevelSize: .09, bevelOffset: -.09, bevelSegments: 4, curveSegments: 8 }); g.rotateX(-Math.PI / 2); add(g, paint, 0, 1.24, 0, H); }
+    tag(1.35, .4, decal, -2.625, 1.72, 0, -Math.PI / 2, H); for (const z of [-.55, .55]) { CY(.055, .055, .1, dark, -2.0, 2.26, z, H, 'y', 10); tube([[-2.1, 2.24, z], [-2.0, 2.36, z], [-1.9, 2.24, z]], .025, steel, H, 8); }
+    { const o = V(.03, .11, 1.5, hazard, -2.6, 1.34, 0, H, .004); o.castShadow = false; }
+    for (const z of [-.95, .95]) CY(.05, .05, .02, red, -2.37, 1.95, z, H, 'x', 12);
+    // エンジンフード: 天板、側面の扉、網、取っ手、ちょうつがい
+    EX([[-1.55, 1.3], [.05, 1.3], [.05, 2.0], [-.18, 2.2], [-1.55, 2.2]], 1.72, paint, H, .05, .43);
+    V(1.18, .04, 1.05, paint, -.86, 2.225, .43, H); V(.62, .05, .7, dark, -1.0, 2.25, .5, H); for (let i = 0; i < 9; i++) V(.035, .02, .62, steel, -1.26 + i * .065, 2.285, .5, H, .004);
+    for (let k = 0; k < 2; k++) { const x = -1.17 + k * .74; V(.68, .66, .025, paint, x, 1.72, 1.3, H, .012); V(.4, .3, .02, dark, x, 1.8, 1.315, H, .004); for (let i = 0; i < 7; i++) { const o = V(.38, .025, .03, dark, x, 1.68 + i * .04, 1.325, H, .004); o.rotation.x = .5; } V(.1, .03, .04, steel, x + .24, 1.5, 1.325, H, .008); for (const y of [1.5, 1.95]) CY(.018, .018, .07, dark, x - .33, y, 1.32, H, 'y', 6); }
+    tag(.26, .26, warn, -.16, 1.62, 1.297, 0, H);
+    CY(.075, .075, .42, dark, -.42, 2.42, .95, H, 'y', 14); { const o = CY(.055, .055, .3, steel, -.42, 2.74, .95, H, 'y', 14); o.rotation.z = .25; } CY(.17, .17, .24, dark, -.5, 2.34, .02, H, 'y', 16); CY(.19, .19, .05, dark, -.5, 2.48, .02, H, 'y', 16);
+    // 右前: 燃料タンク、工具箱、踏み段
+    V(1.2, .62, .66, paint, .72, 1.62, .96, H, .05); V(.52, .4, .5, paint, 1.46, 1.42, .98, H, .04); V(1.1, .025, .56, dark, .7, 1.95, .96, H, .006); for (let i = 0; i < 6; i++) V(1.0, .012, .02, steel, .7, 1.968, .74 + i * .09, H, .002); CY(.07, .07, .07, dark, .3, 1.98, .78, H, 'y', 12); V(.3, .04, .34, dark, 1.5, 1.64, .98, H, .008); V(.3, .04, .3, dark, 1.6, 1.24, .98, H, .008);
+    for (const [x, y] of [[.2, 1.42], [1.24, 1.42], [.2, 1.84], [1.24, 1.84]]) bolt(x, y, 1.295, H);
+    const rail = p => tube(p, .021, dark, H, 26, .08);
+    rail([[1.62, 1.5, 1.2], [1.62, 2.3, 1.2], [1.5, 2.46, 1.2], [.3, 2.46, 1.2], [.18, 2.34, 1.2], [.18, 1.98, 1.2]]); rail([[1.62, 1.98, 1.2], [.18, 2.12, 1.2]]); rail([[-.1, 2.2, 1.18], [-.1, 2.6, 1.18], [-1.5, 2.6, 1.18], [-1.5, 2.2, 1.18]]); rail([[-.8, 2.2, 1.18], [-.8, 2.6, 1.18]]);
+    // 旋回モーターと配管の見える中央部
+    V(1.2, .5, .5, dark, .1, 1.52, -.18, H); CY(.16, .16, .45, steel, .15, 1.62, -.12, H, 'y', 14); for (let i = 0; i < 4; i++) tube([[-.2, 1.7, -.3 + i * .1], [.05, 1.95 + i * .03, -.25 + i * .09], [.3, 1.9, -.12 + i * .07]], .02, rubber, H, 10);
 
-    // ブーム
+    // ---- 運転室 ----
+    const cab = this.cab = new THREE.Group(); cab.position.set(.66, 1.3, -.84); H.add(cab);
+    EX([[-.78, 0], [.8, 0], [.8, .42], [.74, .5], [-.78, .5]], .98, paint, cab, .035); EX([[-.8, 1.62], [.42, 1.62], [.5, 1.68], [.44, 1.78], [-.74, 1.78], [-.8, 1.72]], 1.0, paint, cab, .035);
+    EX([[-.72, .5], [.72, .5], [.6, 1.3], [.4, 1.63], [-.72, 1.63]], .86, glass, cab, .01).castShadow = false;
+    for (const s of [-1, 1]) { const z = s * .455; const bar = (x1, y1, x2, y2, w = .075) => { const l = Math.hypot(x2 - x1, y2 - y1), o = V(l, w, .07, paint, (x1 + x2) / 2, (y1 + y2) / 2, z, cab, .012); o.rotation.z = Math.atan2(y2 - y1, x2 - x1); }; bar(.76, .46, .63, 1.32); bar(.63, 1.3, .42, 1.66); bar(-.74, .46, -.74, 1.66, .12); bar(-.08, .5, -.08, 1.63, .06); bar(-.74, .52, .74, .52, .05); }
+    V(.05, .05, .9, paint, .755, .49, 0, cab, .01); V(.05, .05, .9, dark, .63, 1.31, 0, cab, .01);
+    V(.66, .46, .015, paint, -.4, .28, -.497, cab, .008); V(.025, .28, .05, dark, -.12, .72, -.505, cab, .008); tube([[.72, .1, -.52], [.72, .75, -.56], [.6, 1.2, -.54]], .018, dark, cab, 14, .2);   // 扉と手すり
+    tube([[.77, .62, .1], [.7, .95, -.05], [.645, 1.25, -.2]], .012, dark, cab, 8); V(.02, .5, .025, dark, .74, .8, -.18, cab, .004);   // ワイパー
+    V(.42, .1, .46, seat, -.3, .72, 0, cab, .04); { const o = V(.12, .62, .44, seat, -.52, 1.04, 0, cab, .05); o.rotation.z = .12; } for (const z of [-.3, .3]) { V(.36, .16, .12, dark, -.12, .72, z, cab); CY(.015, .02, .2, dark, .03, .88, z, cab, 'y', 8); CY(.028, .022, .07, seat, .03, 1.0, z, cab, 'y', 8); }
+    { V(.24, .4, .36, vest, -.36, 1.0, 0, cab, .08); CY(.085, .09, .16, new THREE.MeshStandardMaterial({ color: 0xa9785a, roughness: .8 }), -.34, 1.28, 0, cab, 'y', 12); const g = new THREE.SphereGeometry(.13, 18, 10, 0, 6.3, 0, 1.7); add(g, helm, -.34, 1.33, 0, cab); CY(.15, .15, .015, helm, -.32, 1.33, 0, cab, 'y', 18); for (const z of [-.24, .24]) { const o = V(.4, .09, .09, vest, -.16, .98, z, cab, .03); o.rotation.z = -.35; } }
+    for (const z of [-.32, .32]) { V(.1, .11, .17, dark, .44, 1.85, z, cab, .02); V(.015, .08, .13, lamp, .495, 1.85, z, cab, .004); } V(.4, .06, .4, dark, -.3, 1.81, 0, cab); this.beacon = CY(.06, .07, .13, red, -.62, 1.86, .3, cab, 'y', 14); CY(.075, .08, .03, dark, -.62, 1.79, .3, cab, 'y', 14);
+    { tube([[.72, .95, -.52], [.86, 1.05, -.72], [.86, 1.22, -.74]], .014, dark, cab, 8); V(.03, .26, .17, dark, .87, 1.2, -.76, cab, .012); }  // ミラー
+
+    // ---- ブーム（箱桁。側板・当て板・ピン・配管）----
     const B = this.boom = new THREE.Group(); H.add(B); B.position.set(FOOT.x, FOOT.y, 0);
-    EX([[-.22, -.16], [.1, -.24], [1.2, .02], [2.3, .42], [3.0, .4], [4.2, .1], [L1 + .1, -.2], [L1 + .24, 0], [L1 + .06, .2], [4.2, .56], [2.95, 1.02], [2.2, 1.0], [1.1, .52], [0, .22], [-.22, .16]], .56, paint, B, .035);
-    const dc = new THREE.PlaneGeometry(1.25, .34);
-    for (const s of [-1, 1]) { const q = new THREE.Mesh(dc, decal); q.position.set(3.65, .52, s * .286); q.rotation.set(0, s < 0 ? Math.PI : 0, s < 0 ? .235 : -.235); B.add(q); CY(.17, .17, .1, dark, 2.45, .68, s * .3, B, 'z', 14); }
-    CY(.2, .2, .74, dark, 0, 0, 0, B, 'z', 14); CY(.19, .19, .74, dark, L1, 0, 0, B, 'z', 14);
-    // 油圧ホース
-    const hose = (pts, p) => { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(...q))), 24, .03, 5), rubber); p.add(m); };
-    for (const z of [-.12, 0, .12]) hose([[.1, .3, z], [1.1, .62, z], [2.2, 1.09, z], [3, 1.09, z], [4.2, .64, z], [5.1, .3, z]], B);
+    EX([[-.22, -.16], [.1, -.24], [1.2, .02], [2.3, .42], [3.0, .4], [4.2, .1], [L1 + .1, -.2], [L1 + .24, 0], [L1 + .06, .2], [4.2, .56], [2.95, 1.02], [2.2, 1.0], [1.1, .52], [0, .22], [-.22, .16]], .54, paint, B, .03);
+    for (const s of [-1, 1]) {
+      EX([[1.95, .42], [2.35, .52], [2.9, .5], [3.0, .8], [2.7, .92], [2.2, .88], [1.9, .66]], .03, paint, B, .006, s * .285); EX([[-.2, -.14], [.35, -.12], [.6, .16], [.0, .2], [-.2, .14]], .05, paint, B, .008, s * .29); EX([[4.75, -.06], [L1 + .12, -.17], [L1 + .2, 0], [L1 + .04, .17], [4.8, .28]], .04, paint, B, .008, s * .285);
+      CY(.17, .17, .06, dark, 2.45, .68, s * .32, B, 'z', 18); CY(.1, .1, .08, steel, 2.45, .68, s * .335, B, 'z', 14); CY(.16, .16, .05, dark, L1, 0, s * .33, B, 'z', 18); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28; bolt(L1 + Math.cos(a) * .1, Math.sin(a) * .1, s * .36, B, 'z', .018); }
+      tag(1.15, .33, decal, 3.72, .5, s * .287, s < 0 ? Math.PI : 0, B, s < 0 ? .235 : -.235);
+      tube([[.2, .1, s * .315], [1.2, .34, s * .315], [2.0, .72, s * .315], [2.4, .84, s * .315]], .024, steel, B, 18);
+    }
+    CY(.18, .18, .78, steel, 0, 0, 0, B, 'z', 18); CY(.1, .1, .5, steel, 2.75, 1.16, 0, B, 'z', 14); for (const s of [-1, 1]) EX([[2.5, .95], [3.0, .95], [2.86, 1.26], [2.64, 1.26]], .06, paint, B, .01, s * .16);
+    for (const z of [-.2, -.14, .14, .2]) tube([[.05, .3, z], [1.1, .58, z], [2.15, 1.04, z], [3.0, 1.05, z], [4.2, .6, z], [4.95, .32, z]], .021, z < 0 ? steel : rubber, B, 34);
+    for (const [x, y, a] of [[.9, .5, .3], [1.8, .87, .4], [3.4, .92, -.33], [4.3, .57, -.33]]) { const o = V(.07, .05, .5, dark, x, y, 0, B, .01); o.rotation.z = a; }
+    for (let i = 0; i < 2; i++) tube([[4.9, .32, -.16 + i * .32], [5.5, .62, -.18 + i * .36], [5.75, .2, -.16 + i * .32], [5.55, -.25, -.14 + i * .28]], .024, rubber, B, 16);
+    { V(.12, .1, .16, dark, 2.3, .34, .2, B); const o = V(.02, .07, .12, lamp, 2.36, .34, .2, B, .004); }
 
-    // アーム
+    // ---- アーム ----
     const A = this.arm = new THREE.Group(); H.add(A);
-    EX([[-.78, .08], [-.6, -.06], [0, -.24], [.6, -.24], [L2 + .02, -.13], [L2 + .15, 0], [L2 + .02, .14], [1.0, .34], [.2, .42], [-.6, .36], [-.8, .26]], .42, paint, A, .03);
-    CY(.15, .15, .58, dark, L2, 0, 0, A, 'z', 12); CY(.12, .12, .5, dark, -.66, .2, 0, A, 'z', 12);
+    EX([[-.78, .1], [-.6, -.04], [0, -.24], [.6, -.24], [L2 + .02, -.13], [L2 + .15, 0], [L2 + .02, .14], [1.0, .34], [.2, .42], [-.6, .36], [-.8, .28]], .4, paint, A, .025);
+    for (const s of [-1, 1]) { EX([[-.3, -.1], [.3, -.2], [.55, .05], [.2, .3], [-.3, .28]], .03, paint, A, .006, s * .212); EX([[L2 - .75, -.12], [L2 + .1, -.1], [L2 + .1, .1], [L2 - .7, .18]], .03, paint, A, .006, s * .21); for (const [x, y] of [[-.66, .21], [L2 - .55, .08]]) { CY(.09, .09, .05, dark, x, y, s * .235, A, 'z', 14); } }
+    CY(.12, .12, .62, steel, L2, 0, 0, A, 'z', 16); CY(.08, .08, .52, steel, -.66, .2, 0, A, 'z', 14); for (const s of [-1, 1]) EX([[.38, .3], [.72, .26], [.62, .62], [.48, .62]], .05, paint, A, .01, s * .12);
+    for (const z of [-.1, .1]) tube([[.1, .46, z], [.9, .4, z], [1.6, .3, z]], .02, steel, A, 12);
 
-    // バケット
+    // ---- バケット（厚板、補強、サイドカッター、爪）----
     const K = this.bucket = new THREE.Group(); H.add(K);
     const P = BUCKET.pts, W = BUCKET.hw * 2;
-    for (let k = 0; k < P.length - 1; k++) {
-      const l = BUCKET.len[k], o = V(l + .05, .07, W, worn, (P[k][0] + P[k + 1][0]) / 2 - BUCKET.nx[k] * .035, (P[k][1] + P[k + 1][1]) / 2 - BUCKET.ny[k] * .035, 0, K);
-      o.rotation.z = Math.atan2(BUCKET.ty[k], BUCKET.tx[k]);
-    }
-    for (const s of [-1, 1]) EX(P, .07, worn, K, .01).position.z = s * (BUCKET.hw + .02);
-    // 補強リブと爪
-    for (const z of [-.9, -.3, .3, .9]) { const o = V(.62, .06, .08, dark, 1.33, -.8, z, K); o.rotation.z = Math.PI / 2 - .14; }
-    const ta = Math.atan2(P[5][1] - P[4][1], P[5][0] - P[4][0]);
-    const edge = V(.22, .1, W + .1, steel, P[5][0] + .06, P[5][1] - .01, 0, K); edge.rotation.z = ta;
-    for (let i = 0; i < 6; i++) {
-      const g = new THREE.ConeGeometry(.1, .36, 4); g.rotateY(Math.PI / 4); g.scale(1, 1, 1.1); g.rotateZ(Math.PI / 2);
-      const o = new THREE.Mesh(g, steel); o.position.set(P[5][0] - .14, P[5][1] - .03, -W / 2 + .1 + i * (W - .2) / 5); o.rotation.z = .2; o.castShadow = true; K.add(o);
-    }
-    for (const s of [-1, 1]) EX([[-.14, -.02], [.62, -.02], [.55, .3], [.38, .34], [.1, .16], [-.14, .14]], .07, dark, K, .01).position.z = s * .27;
-    CY(.11, .11, .72, dark, 0, 0, 0, K, 'z', 12);
+    { const s = new THREE.Shape([...P, ...P.slice().reverse().map((p, i, a) => { const k = P.length - 1 - i, n1 = [BUCKET.nx[Math.max(0, k - 1)], BUCKET.ny[Math.max(0, k - 1)]], n2 = [BUCKET.nx[Math.min(P.length - 2, k)], BUCKET.ny[Math.min(P.length - 2, k)]], m = [n1[0] + n2[0], n1[1] + n2[1]], l = Math.hypot(...m); return [p[0] - m[0] / l * .07, p[1] - m[1] / l * .07]; })].map(q => new THREE.Vector2(q[0], q[1]))); const g = new THREE.ExtrudeGeometry(s, { depth: W, bevelEnabled: false }); g.translate(0, 0, -W / 2); add(g, worn, 0, 0, 0, K); }
+    for (const s of [-1, 1]) { EX(P, .06, worn, K, .008, s * (BUCKET.hw + .02)); EX([[-.45, -1.95], [-.18, -1.9], [.1, -.2], [-.06, -.1], [-.2, -1.1]], .07, steel, K, .012, s * (BUCKET.hw + .06)); }
+    for (let k = 1; k < 4; k++) for (const z of [-1.0, -.35, .35, 1.0]) { const o = V(BUCKET.len[k] * .96, .05, .1, steel, (P[k][0] + P[k + 1][0]) / 2 - BUCKET.nx[k] * .1, (P[k][1] + P[k + 1][1]) / 2 - BUCKET.ny[k] * .1, z, K, .012); o.rotation.z = Math.atan2(BUCKET.ty[k], BUCKET.tx[k]); }
+    const ta = Math.atan2(P[5][1] - P[4][1], P[5][0] - P[4][0]), edge = V(.3, .07, W + .12, steel, P[5][0] + .1, P[5][1] - .0, 0, K, .015); edge.rotation.z = ta;
+    for (let i = 0; i < 7; i++) { const z = -W / 2 + .12 + i * (W - .24) / 6, g = new THREE.Group(); g.position.set(P[5][0] - .02, P[5][1] - .015, z); g.rotation.z = ta; K.add(g); V(.24, .13, .17, dark, .02, 0, 0, g, .025); const c = new THREE.CylinderGeometry(.03, .1, .34, 4, 1); c.rotateY(Math.PI / 4); c.rotateZ(-Math.PI / 2); c.scale(1, .75, 1); add(c, steel, .24, 0, 0, g); }
+    for (const s of [-1, 1]) for (const t of [.22, .33]) EX([[-.15, -.02], [.66, -.02], [.6, .3], [.4, .36], [.1, .16], [-.15, .15]], .05, dark, K, .01, s * t);
+    CY(.09, .09, .86, steel, 0, 0, 0, K, 'z', 16); CY(.08, .08, .86, steel, .46, .24, 0, K, 'z', 14); V(.7, .06, .9, worn, .3, .02, 0, K);
 
-    // 油圧シリンダー: 筒とロッド
+    // ---- 油圧シリンダー ----
     const cyl = (r) => {
-      const g = new THREE.Group(); H.add(g);
-      const bg = new THREE.CylinderGeometry(r, r, 1, 14); bg.rotateZ(Math.PI / 2); bg.translate(.5, 0, 0);
-      const rg = new THREE.CylinderGeometry(r * .55, r * .55, 1, 12); rg.rotateZ(Math.PI / 2); rg.translate(.5, 0, 0);
-      const barrel = new THREE.Mesh(bg, dark), rod = new THREE.Mesh(rg, chrome), cap = CY(r * 1.18, r * 1.18, .1, paint, 0, 0, 0, g, 'x', 14);
-      const e1 = CY(r * 1.05, r * 1.05, r * 2.1, dark, 0, 0, 0, g, 'z', 10), e2 = CY(r * 1.0, r * 1.0, r * 2, dark, 0, 0, 0, g, 'z', 10);
-      barrel.castShadow = rod.castShadow = true; g.add(barrel, rod);
-      return { g, barrel, rod, cap, e1, e2 };
+      const g = new THREE.Group(); H.add(g); const c = (a, h) => { const q = new THREE.CylinderGeometry(a, a, h, 18); q.rotateZ(Math.PI / 2); q.translate(.5 * h, 0, 0); return q; };
+      const barrel = add(c(r, 1), dark, 0, 0, 0, g), rod = add(c(r * .56, 1), chrome, 0, 0, 0, g), cap = CY(r * 1.2, r * 1.2, .11, dark, 0, 0, 0, g, 'x', 18), pipe = CY(.016, .016, 1, steel, .5, r * 1.35, 0, g, 'x', 6); const e1 = CY(r * 1.05, r * 1.05, r * 2.1, steel, 0, 0, 0, g, 'z', 14), e2 = CY(r, r, r * 2, steel, 0, 0, 0, g, 'z', 14);
+      return { g, barrel, rod, cap, e1, e2, pipe };
     };
-    this.cBoom = [cyl(.11), cyl(.11)]; this.cArm = cyl(.115); this.cBucket = cyl(.095);
-    this.link1 = V(1, .09, .09, dark, 0, 0, 0, H); this.link2 = V(1, .1, .3, dark, 0, 0, 0, H);
+    this.cBoom = [cyl(.105), cyl(.105)]; this.cArm = cyl(.115); this.cBucket = cyl(.095);
+    this.link1 = V(1, .09, .07, dark, 0, 0, 0, H, .01); this.link2 = V(1, .12, .34, dark, 0, 0, 0, H, .012);
   }
 
   setCyl(c, x1, y1, x2, y2, z, blen) {
     const l = Math.hypot(x2 - x1, y2 - y1);
     c.g.position.set(x1, y1, z); c.g.rotation.z = Math.atan2(y2 - y1, x2 - x1);
-    c.barrel.scale.x = blen; c.cap.position.x = blen; c.rod.position.x = blen - .1; c.rod.scale.x = Math.max(.05, l - blen + .1); c.e2.position.x = l;
+    c.barrel.scale.x = blen; c.pipe.scale.y = 1; c.pipe.scale.x = blen * .8; c.pipe.position.x = blen * .5; c.cap.position.x = blen; c.rod.position.x = blen - .1; c.rod.scale.x = Math.max(.05, l - blen + .1); c.e2.position.x = l;
   }
 
   updateModel(time) {
@@ -325,11 +324,30 @@ function circ(x1, y1, r1, x2, y2, r2) {
   const ux = dx / d, uy = dy / d;
   return [x1 + ux * a - uy * h, y1 + uy * a + ux * h];   // 外側へ張り出す側
 }
-function shoeGeo() {
-  const g = new THREE.BoxGeometry(.21, .07, .62), h = new THREE.BoxGeometry(.05, .06, .62); h.translate(.05, .055, 0);
-  const pos = [], nor = [], uv = [], ind = [];
-  let base = 0;
-  for (const q of [g, h]) { pos.push(...q.attributes.position.array); nor.push(...q.attributes.normal.array); uv.push(...q.attributes.uv.array); for (const i of q.index.array) ind.push(i + base); base += q.attributes.position.count; }
-  const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); r.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); r.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); r.setIndex(ind);
-  return r;
+// 角を45度に落とした箱
+export function chamfer(w, h, d, r) {
+  const x = w / 2, y = h / 2, z = d / 2, a = x - r, b = y - r, c = z - r, P = [], I = [];
+  const q = (...v) => { const k = P.length / 3; for (const p of v) P.push(...p); I.push(k, k + 1, k + 2); if (v.length > 3) I.push(k, k + 2, k + 3); };
+  q([x, -b, c], [x, -b, -c], [x, b, -c], [x, b, c]); q([-x, -b, -c], [-x, -b, c], [-x, b, c], [-x, b, -c]); q([-a, y, c], [a, y, c], [a, y, -c], [-a, y, -c]); q([-a, -y, -c], [a, -y, -c], [a, -y, c], [-a, -y, c]); q([-a, -b, z], [a, -b, z], [a, b, z], [-a, b, z]); q([a, -b, -z], [-a, -b, -z], [-a, b, -z], [a, b, -z]);
+  for (const s of [1, -1]) for (const t of [1, -1]) {
+    const f = s * t > 0, o = (...v) => q(...(f ? v : v.reverse()));
+    o([s * x, t * b, -c], [s * a, t * y, -c], [s * a, t * y, c], [s * x, t * b, c]); o([s * a, t * b, z], [s * x, t * b, c], [s * a, t * y, c].map((v, i) => v)); 
+    q(...(f ? [[-a, s * y, t * c], [-a, s * b, t * z], [a, s * b, t * z], [a, s * y, t * c]] : [[a, s * y, t * c], [a, s * b, t * z], [-a, s * b, t * z], [-a, s * y, t * c]]));
+    q(...(f ? [[s * a, -b, t * z], [s * x, -b, t * c], [s * x, b, t * c], [s * a, b, t * z]] : [[s * x, -b, t * c], [s * a, -b, t * z], [s * a, b, t * z], [s * x, b, t * c]]));
+    q(...(f ? [[s * a, t * b, -z], [s * a, t * y, -c], [s * x, t * b, -c]] : [[s * a, t * b, -z], [s * x, t * b, -c], [s * a, t * y, -c]]));
+  }
+  for (let i = 0; i < I.length; i += 3) {   // 向きをそろえる（中心から外向き）
+    const [A, B, C] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], e = k => P[B + k] - P[A + k], f = k => P[C + k] - P[A + k];
+    const n = (e(1) * f(2) - e(2) * f(1)) * (P[A] + P[B] + P[C]) + (e(2) * f(0) - e(0) * f(2)) * (P[A + 1] + P[B + 1] + P[C + 1]) + (e(0) * f(1) - e(1) * f(0)) * (P[A + 2] + P[B + 2] + P[C + 2]);
+    if (n < 0) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
+  const n = g.attributes.normal, uv = []; for (let i = 0; i < n.count; i++) { const X = Math.abs(n.getX(i)), Y = Math.abs(n.getY(i)), Z = Math.abs(n.getZ(i)), p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], [a1, a2] = X > Y && X > Z ? [2, 1] : Y > Z ? [0, 2] : [0, 1], sw = [w, h, d][a1] < [w, h, d][a2]; uv.push(p[sw ? a2 : a1] * .55, p[sw ? a1 : a2] / [w, h, d][sw ? a1 : a2] + .5); }
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g;
+}
+function shoeGeo() {   // 三本突起の履板
+  const L = []; const b = (w, h, d, x, y, z) => { const g = chamfer(w, h, d, .008); g.translate(x, y, z); L.push(g); };
+  b(.205, .035, .62, 0, 0, 0); for (const x of [-.07, .0, .07]) b(.022, .045, .62, x, .035, 0); b(.13, .07, .07, 0, -.045, .1); b(.13, .07, .07, 0, -.045, -.1);
+  const P = [], N = [], I = []; let k = 0; for (const g of L) { P.push(...g.attributes.position.array); N.push(...g.attributes.normal.array); for (const i of g.index.array) I.push(i + k); k += g.attributes.position.count; }
+  const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); r.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); r.setIndex(I); return r;
 }

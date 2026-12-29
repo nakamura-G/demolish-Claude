@@ -42,7 +42,7 @@ export class Chips {   // 計算の軽い飾りの小片（ガラスや砂粒）
   constructor(scene, max) {
     this.max = max; this.i = 0; this.p = new Float32Array(max * 3).fill(-50); this.v = new Float32Array(max * 3); this.c = new Float32Array(max * 3); this.t = new Float32Array(max);
     const g = this.g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.c, 3));
-    this.o = new THREE.Points(g, new THREE.PointsMaterial({ size: .11, vertexColors: true })); this.o.frustumCulled = false; scene.add(this.o);
+    this.o = new THREE.Points(g, new THREE.PointsMaterial({ size: .06, vertexColors: true })); this.o.frustumCulled = false; scene.add(this.o);
   }
   add(x, y, z, vx, vy, vz, r, g, b) { const i = this.i = (this.i + 1) % this.max; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.c.set([r, g, b], i * 3); this.t[i] = 1.6 + Math.random(); this.g.attributes.color.needsUpdate = true; }
   update(dt) {

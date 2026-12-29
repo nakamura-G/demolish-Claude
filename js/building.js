@@ -146,7 +146,7 @@ export class Cells {
       const j = this.at(a + DIR[d][0], b + DIR[d][1], c + DIR[d][2]);
       if (j < 0) continue;
       const o = d ^ 1;   // 相手から見た向き
-      this.open[j] |= 1 << o; this.dirtyVis.add(j);
+      this.open[j] |= 1 << o; this.dirtyVis.add(j); if (this.on && this.state[j] === 1) this.on.exposed(j, o, DIR[o]);
       // 接していた窓は割れやすくする
       if (this.type[j] === T.WIN) this.hp[j] = .01;
     }

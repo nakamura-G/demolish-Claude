@@ -3,21 +3,22 @@
 import * as THREE from 'three';
 import { mergeStatic } from './looks.js';
 import { kit, setCyl, circ } from './kit.js';
-import { LOADER, makePose, finishPose, copyPose } from './physics.js';
+import { LOADER, scaleBucket, makePose, finishPose, copyPose } from './physics.js';
 
 const PIV = { x: .5, y: 2.42 }, ARM = 3.2;      // リフトアームの付け根と長さ
-const LOW = .485, CARRY = 1.25, HIGH = 4.2;    // バケットの付け根の高さ: 掻く / 運ぶ / あける
+const LOW = .485, CARRY = 1.25, HIGH = 1.75;    // バケットの付け根の高さ: 掻く / 運ぶ / あける
 const BACK = -.8, DUMP = .92;
 const WR = .92, AX = 1.72;                      // タイヤの半径、車軸の位置
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 export class Loader {
-  constructor(mats) {
-    this.kind = 'ldr'; this.id = 2; this.B = LOADER; this.hx = 2.72; this.hz = 1.45; this.body = [[1.24, 1.46], [-1.5, 1.46]];
-    this.root = new THREE.Group(); this.buildModel(mats);
-    this.pose = makePose(); this.prev = makePose(); this.reset(0, 0);
+  constructor(mats, o = {}) {
+    this.kind = 'ldr'; this.id = o.bid || 1; this.o = { speed: 6.2, ...o };
+    this.root = new THREE.Group(); this.buildModel(o.paint ? { ...mats, paint: o.paint } : mats);
+    this.pose = makePose(); this.prev = makePose(); this.setScale(1); this.reset(0, 0);
   }
+  setScale(K) { this.K = K; this.B = scaleBucket(LOADER, K); this.hx = 2.72 * K; this.hz = 1.45 * K; this.body = [[1.24 * K, 1.46 * K], [-1.5 * K, 1.46 * K]]; this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = 16 + 18 * K; }
   reset(x, z) {
     this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = 0; this.vx = this.vz = 0; this.turn = 0; this.rev = false; this.revT = 0; this.art = 0;
     this.y = 1.1; this.c = -.35; this.vy = 0; this.vc = 0; this.mode = 'open'; this.modeT = 0; this.stage = 1; this.home = null; this.held = false; this.settle = 0; this.up = false;
@@ -25,15 +26,15 @@ export class Loader {
     this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);
   }
   get r() { return PIV.x + Math.sqrt(Math.max(.01, ARM * ARM - (this.y - PIV.y) ** 2)); }
-  syncPose() { const P = this.pose, r = this.r; P.yaw = this.yaw; P.c = this.c; P.x = this.x + Math.cos(this.yaw) * r; P.z = this.z - Math.sin(this.yaw) * r; P.y = this.y; finishPose(P); }
+  syncPose() { const P = this.pose, r = this.r * this.K; P.yaw = this.yaw; P.c = this.c; P.x = this.x + Math.cos(this.yaw) * r; P.z = this.z - Math.sin(this.yaw) * r; P.y = this.y * this.K; finishPose(P); }
   scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; } }
-  dump() { if (this.mode === 'closed') { this.mode = 'dump'; this.modeT = 0; } }
+  dump() { if (this.mode !== 'dump') { this.mode = 'dump'; this.modeT = 0; } }
 
   update(dt, input, env) {
     copyPose(this.prev, this.pose); this.modeT += dt;
     if (this.mode === 'dump' && this.modeT > 1.8) { this.mode = 'open'; this.modeT = 0; this.up = true; }
     // --- 走る。倒した向きへすぐ動きながら車体を向ける。真後ろへ倒したら、向きはそのままバックする ---
-    const m = Math.hypot(input.move.x, input.move.z), down = this.mode === 'open' && this.y < .8;
+    const K = this.K, m = Math.hypot(input.move.x, input.move.z), down = this.mode === 'open' && this.y < .8;
     let w = 0, f = 1; if (m < .12) this.revT = 0; this.swing = false;
     if (m > .12) {
       const a = Math.atan2(-input.move.z, input.move.x); let da = wrap(a - this.yaw);
@@ -42,31 +43,31 @@ export class Loader {
       w = clamp(da * 9, -1, 1) * (down ? 2.3 : 3) * Math.min(1, .35 + m); f = .4 + .6 * Math.max(0, Math.cos(da)) ** 2; this.swing = Math.abs(da) > .9;
     }
     this.turn += clamp(w - this.turn, -22 * dt, 22 * dt); this.yaw = wrap(this.yaw + this.turn * dt); this.track = this.yaw;
-    const top = 6.2 * f / (1 + this.drag * .6), k = 24 * dt;
+    const top = this.top * f / (1 + this.drag * .6), k = 24 * dt;
     this.vx += clamp(input.move.x * top - this.vx, -k, k); this.vz += clamp(input.move.z * top - this.vz, -k, k);
     const px = this.x, pz = this.z; this.x += this.vx * dt; this.z += this.vz * dt; this.syncPose();
     if (this.mode === 'closed' && m > .12 && !this.rev && !this.swing) env.guide(this, dt);     // 回収箱の正面へ少し寄せる
-    const hit = env.blockChassis(this); if (hit > .012 && this.vel > 1.5) this.blocked = 1; else this.blocked *= .85;
+    const hit = env.blockChassis(this); if (hit > .012 && this.vel > 1.5 * K) this.blocked = 1; else this.blocked *= .85;
     const gx = (this.x - px) / dt, gz = (this.z - pz) / dt; this.vel = Math.hypot(gx, gz); if (this.vel < Math.hypot(this.vx, this.vz) * .5) { this.vx = gx; this.vz = gz; }
     this.moving = this.vel > .05 || Math.abs(this.turn) > .02; const go = gx * Math.cos(this.yaw) - gz * Math.sin(this.yaw);
-    this.spin[0] += (go - this.turn * 1.2) * dt / WR; this.spin[1] += (go + this.turn * 1.2) * dt / WR;
+    this.spin[0] += (go / K - this.turn * 1.2) * dt / WR; this.spin[1] += (go / K + this.turn * 1.2) * dt / WR;
     this.art += (clamp(this.turn * .2, -.5, .5) - this.art) * Math.min(1, dt * 9);
 
     // --- バケット ---
-    this.syncPose(); const near = env.hopperDist(this.pose.x, this.pose.z);
+    this.syncPose(); const near = env.hopperDist(this.pose.x, this.pose.z) / K;
     let ty = LOW, tc = 0;
     if (this.mode === 'closed') { tc = BACK; ty = this.c > -.4 ? this.y + .1 : near < 2.6 ? HIGH : CARRY; }
     else if (this.mode === 'dump') { ty = this.y; tc = DUMP + (this.modeT > .75 ? Math.sin(this.modeT * 22) * .06 : 0); }
     else if (this.up) { if (near > 1.9) this.up = false; ty = HIGH; tc = -.1; }
     else if (!this.on) { ty = 1.1; tc = -.35; }                                   // 乗っていない間は少し上げておく
     if (this.swing && this.mode === 'open') { ty = Math.max(ty, 1.05); if (this.loadN > 5) tc = -.42; }               // 大きく向きを変える間は刃を浮かせる
-    if (this.mode !== 'dump') { this.lift += (input.lift - this.lift) * Math.min(1, dt * 12); ty = clamp(ty + this.lift, LOW, HIGH); if (this.mode === 'open' && env.overHopper(this)) { ty = HIGH; tc = -.1; } }   // 箱の上にある間は下げない
+    if (this.mode !== 'dump') { this.lift += (input.lift - this.lift) * Math.min(1, dt * 12); ty = clamp(ty + this.lift, LOW, 4.2); }
     this.vy += clamp(clamp((ty - this.y) * 9, -3.4, 3.6) - this.vy, -26 * dt, 26 * dt);
     const cw = this.mode === 'dump' ? 2.7 : this.mode === 'closed' ? 2.4 : 3; this.vc += clamp(clamp((tc - this.c) * 9, -cw, cw) - this.vc, -26 * dt, 26 * dt);
     this.y += this.vy * dt; this.c += this.vc * dt;
     let low = 1e9; const cc = Math.cos(this.c), s = Math.sin(this.c); for (const p of LOADER.pts) low = Math.min(low, -p[0] * s + p[1] * cc); if (this.y + low < .035) { this.y = .035 - low; if (this.vy < 0) this.vy = 0; }
     this.settle = this.mode === 'closed' ? 1 : 0;                                  // すくった瞬間に載っていた分は、こぼさず抱える
-    this.syncPose(); const P = this.pose, Q = this.prev; this.speed = Math.hypot(P.x - Q.x, P.y - Q.y, P.z - Q.z) / dt + Math.abs(P.c - Q.c) / dt * .7;
+    this.syncPose(); const P = this.pose, Q = this.prev; this.speed = Math.hypot(P.x - Q.x, P.y - Q.y, P.z - Q.z) / dt / Math.sqrt(K) + Math.abs(P.c - Q.c) / dt * .7;
   }
 
   // ================= 見た目 =================

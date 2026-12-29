@@ -2,7 +2,7 @@
 // 止まった瓦礫は眠らせ、動いているものだけを計算する。
 
 export const S = 0.6;                       // 建物セルの一辺(m)
-export const NX = 80, NY = 28, NZ = 80;     // セル格子
+export const NX = 80, NY = 40, NZ = 80;     // セル格子
 export const OX = -24, OZ = -24;            // 格子の原点
 export const LIMIT = 18.9;                  // 瓦礫が転がる範囲。柵から離し、隅までバケットが届くようにする
 
@@ -12,7 +12,7 @@ const MAXPAIR = 90000;
 
 // バケットの断面。右回りの凸多角形で、最後の辺が口。u=前, v=上。
 // sg: 抱える向き（+1=手前へ巻き込む / -1=後ろへ起こす）。sg*c が carry を超えると荷を抱え、dump を下回ると滑り落ちる
-function makeBucket(o) {
+export function makeBucket(o) {
   const p = o.pts, n = p.length, B = { ...o, n, nx: [], ny: [], len: [], tx: [], ty: [] };
   for (let k = 0; k < n; k++) {
     const a = p[k], b = p[(k + 1) % n];
@@ -28,6 +28,12 @@ function makeBucket(o) {
 export const BUCKET = makeBucket({ pts: [[0, 0.11], [0.63, 0.05], [1.21, -0.46], [1.3, -1.12], [0.84, -1.65], [-0.36, -1.87]], hw: 1.32, cx: 0.48, cy: -0.89, sg: 1, carry: .7, heap: .9, dump: -.1, cap: 95, up: 1.5 });
 // ホイールローダー: 口が前(+u)を向く。最初の点が刃先
 export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18], [-.2, .48], [.06, 1.1], [.72, 1.36]], hw: 2.1, cx: .8, cy: .33, sg: -1, carry: .25, heap: .32, dump: -.25, cap: 300, up: .45, grip: true });
+
+// 大きさを変えたバケット（cap は入る個数の目安。破片の大きさは変わらないので体積で増える）
+export const scaleBucket = (B, k, kw = 1) => makeBucket({ ...B, base: B, pts: B.pts.map(p => [p[0] * k, p[1] * k]), hw: B.hw * k * kw, cx: B.cx * k, cy: B.cy * k, up: Math.max(.45, B.up * k), cap: Math.max(8, Math.round(B.cap * k ** 2.7 * kw)) });
+// 押し板（底板がないので、穴の上まで押せば落ちる）。人が押す集積板と、ブルドーザー
+export const CART = makeBucket({ pts: [[.98, 0], [.05, 0], [-.04, .22], [0, .62], [.12, .78]], hw: .78, cx: .42, cy: .34, sg: -1, carry: 9, heap: 9, dump: -9, cap: 26, up: .4, grip: true, bare: true });
+export const BLADE = makeBucket({ pts: [[1.25, -.0], [.1, 0], [-.12, .45], [-.05, 1.05], [.22, 1.5]], hw: 1.95, cx: .5, cy: .7, sg: -1, carry: 9, heap: 9, dump: -9, cap: 240, up: .6, grip: true, bare: true });
 
 export function makePose() {
   return { x: 0, y: 5, z: 0, yaw: 0, c: 0, dx: 1, dz: 0, sx: 0, sz: 1, cc: 1, sc: 0 };
@@ -90,7 +96,7 @@ export class Debris {
     else return -1;
     this.alive[i] = 1; this.awake[i] = 1; this.held[i] = 0; this.loose[i] = 0; this.seed[i] = Math.random(); this.still[i] = 0; this.inB[i] = 0; this.pass[i] = 0; this.touch[i] = 0; this.fresh[i] = 40;
     this.shape[i] = shape; this.r[i] = r; this.im[i] = 0.04 / (r * r);
-    this.x[i] = this.ox[i] = x; this.y[i] = this.oy[i] = Math.max(r, y); this.z[i] = this.oz[i] = z;
+    this.x[i] = this.ox[i] = x; this.y[i] = this.oy[i] = y < -.5 ? y : Math.max(r, y); this.z[i] = this.oz[i] = z;
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
     this.wx[i] = (Math.random() - .5) * 12; this.wy[i] = (Math.random() - .5) * 8; this.wz[i] = (Math.random() - .5) * 12;
     let a = Math.random() * 2 - 1, b = Math.random() * 2 - 1, c = Math.random() * 2 - 1, d = Math.random() * 2 - 1;
@@ -256,7 +262,7 @@ export class Debris {
     if (isIn) {
       if (dm < -0.02) { this.inB[i] = 0; isIn = false; }
       else {
-        for (let k = 0; k < m; k++) {
+        for (let k = B.bare ? 1 : 0; k < m; k++) {
           const p = B.pts[k], d = (u + du - p[0]) * B.nx[k] + (v + dv - p[1]) * B.ny[k];
           if (d < r) { du += B.nx[k] * (r - d); dv += B.ny[k] * (r - d); }
         }
@@ -268,13 +274,13 @@ export class Debris {
       if (inside && dm >= 0 && ds > 0) {
         if (dm <= minW + 0.05 && dm <= ds + 0.05) { this.inB[i] = id; this.stat.bucketTouch++; return; }
         if (ds < minW) dw = Math.sign(w) * (ds + r);
-        else { du = -B.nx[minK] * (minW + r); dv = -B.ny[minK] * (minW + r); }
+        else if (B.bare && !minK) { this.inB[i] = id; this.stat.bucketTouch++; return; } else { du = -B.nx[minK] * (minW + r); dv = -B.ny[minK] * (minW + r); }
       } else {
         // 断面の最近点
         let cu = u, cv = v, best = 1e9, bk = 0, bt = 0;
         const inPoly = inside && dm >= 0;
         if (!inPoly) {
-          for (let k = 0; k < n; k++) {
+          for (let k = B.bare ? 1 : 0; k < n; k++) {
             const p = B.pts[k];
             let t = (u - p[0]) * B.tx[k] + (v - p[1]) * B.ty[k];
             t = t < 0 ? 0 : t > B.len[k] ? B.len[k] : t;
@@ -433,7 +439,7 @@ export class Debris {
         for (const b of BK) { const dx = x[i] - b.mx, dy = y[i] - b.my, dz = z[i] - b.mz; if (dx * dx + dy * dy + dz * dz < b.B.reach2 + .9) this.bucket(i, b.p, b.q, b.B, b.id); else { if (this.inB[i] === b.id) this.inB[i] = 0; if (this.pass[i] === b.id) this.pass[i] = 0; } }
         // 地面
         let bounce = 0;
-        if (y[i] < ri) {
+        if (y[i] < ri && !env.hopper.hole(this, i)) {
           const pen = ri - y[i], pvy = vy[i];
           y[i] = ri; touch[i] = 2;
           const tx = x[i] - ox[i], tz = z[i] - oz[i], tl = Math.sqrt(tx * tx + tz * tz);
@@ -511,6 +517,7 @@ export class Debris {
 
 function lerpPose(o, a, b, t) {
   o.x = a.x + (b.x - a.x) * t; o.y = a.y + (b.y - a.y) * t; o.z = a.z + (b.z - a.z) * t;
-  let d = b.yaw - a.yaw; if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI; o.yaw = a.yaw + d * t;   // 真後ろをまたぐ時に1回転させない（中身をはね飛ばす） o.c = a.c + (b.c - a.c) * t;
+  let d = b.yaw - a.yaw; if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI; o.yaw = a.yaw + d * t;   // 真後ろをまたぐ時に1回転させない（中身をはね飛ばす）
+  o.c = a.c + (b.c - a.c) * t;
   finishPose(o);
 }

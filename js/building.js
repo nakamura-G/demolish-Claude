@@ -1,12 +1,14 @@
 // 建物。0.6m角のセルの集まりで、壊れると瓦礫になる。
 // 支えを失った部分は塊のまま傾いて落ち、地面や瓦礫にぶつかった所から砕けていく。
-import { S, NX, NY, NZ, OX, OZ, BUCKET } from './physics.js';
+import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 
-export const T = { WALL: 1, COL: 2, SLAB: 3, BRICK: 4, WIN: 5, ROOF: 6 };
+export const T = { WALL: 1, COL: 2, SLAB: 3, BRICK: 4, WIN: 5, ROOF: 6, WOOD: 7, STEEL: 8, SHEET: 9 };
 // 硬さ。柱も壁も床もれんがも同じ（作者の希望。素材で差をつけない）
-const HP = [0, 1, 1, 1, 1, 0.05, 0.4];
-const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-const idx = (a, b, c) => a + NX * (c + NZ * b);
+const HP = [0, 1, 1, 1, 1, 0.05, 1, 1, 1, 1];
+// 薄くする面（thin）をどれだけ内側へ寄せるか（セルに対する割合）
+export const INS = [0, .38, 0, .42, .28, 0, .3, .5, .28, .66];
+export const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+export const idx = (a, b, c) => a + NX * (c + NZ * b);
 
 export class Cells {
   constructor(max) {
@@ -16,46 +18,43 @@ export class Cells {
     this.x = F(); this.y = F(); this.z = F();
     this.hx = F(); this.hy = F(); this.hz = F();
     this.type = U(); this.hp = F(); this.state = U(); this.bld = U();
-    this.orig = U(); this.open = U(); this.ext = U(); this.tint = F();
+    this.orig = U(); this.ext = U(); this.thin = U(); this.skin = U();
     this.cost = new Int16Array(max); this.comp = new Int32Array(max);
     this.reset();
   }
   reset() {
-    this.n = 0; this.grid.fill(-1); this.blds = []; this.islands = []; this.dirtyVis = new Set();
+    this.n = 0; this.grid.fill(-1); this.blds = []; this.islands = []; this.gone = [];
     this.decor = new Map(); this.standing = 0; this.t = 0; this.needSolve = new Set(); this.solveT = 0;
   }
   at(a, b, c) { return a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ ? -1 : this.grid[idx(a, b, c)]; }
 
-  add(a, b, c, type, bld, ext = 0, dim = null) {
+  // ext: 外に面した側, thin: 内側へ寄せて薄くする側, skin: 仕上げの種類
+  add(a, b, c, type, bld, ext = 0, thin = 0, skin = 0) {
     const k = idx(a, b, c);
     if (this.grid[k] >= 0 || this.n >= this.max) return this.grid[k];
     const i = this.n++;
     this.grid[k] = i; this.gx[i] = a; this.gy[i] = b; this.gz[i] = c;
     this.type[i] = type; this.hp[i] = HP[type]; this.state[i] = 1; this.bld[i] = bld; this.ext[i] = ext;
-    let x = OX + (a + .5) * S, y = (b + .5) * S, z = OZ + (c + .5) * S, hx = S / 2, hy = S / 2, hz = S / 2;
-    if (dim) { x += dim[0]; y += dim[1]; z += dim[2]; hx = dim[3]; hy = dim[4]; hz = dim[5]; }
-    this.x[i] = x; this.y[i] = y; this.z[i] = z; this.hx[i] = hx; this.hy[i] = hy; this.hz[i] = hz;
-    this.tint[i] = Math.random(); this.open[i] = 0; this.orig[i] = 0;
+    this.thin[i] = thin; this.skin[i] = skin; this.orig[i] = 0;
+    const t = INS[type] * S, v = (p, n) => [(S - (thin & p ? t : 0) - (thin & n ? t : 0)) / 2, ((thin & n ? t : 0) - (thin & p ? t : 0)) / 2];
+    const [hx, dx] = v(1, 2), [hy, dy] = v(4, 8), [hz, dz] = v(16, 32);
+    this.x[i] = OX + (a + .5) * S + dx; this.y[i] = (b + .5) * S + dy; this.z[i] = OZ + (c + .5) * S + dz; this.hx[i] = hx; this.hy[i] = hy; this.hz[i] = hz;
     this.standing++;
     return i;
   }
 
-  finish() {
-    for (let i = 0; i < this.n; i++) {
-      let m = 0;
-      for (let d = 0; d < 6; d++) if (this.at(this.gx[i] + DIR[d][0], this.gy[i] + DIR[d][1], this.gz[i] + DIR[d][2]) >= 0) m |= 1 << d;
-      this.orig[i] = m;
-    }
-    this.total = this.n;
-    this.blds.forEach((b, bi) => {
-      b.cells = []; b.layers = [];
-      for (let i = 0; i < this.n; i++) if (this.bld[i] === bi) {
-        b.cells.push(i);
-        if (this.isVert(i)) { const g = this.gy[i]; b.layers[g] = (b.layers[g] || 0) + 1; }
-      }
-    });
+  // 設計図どおりに並べ終えたら、どの面が隣とつながっていたかを覚える（つながりが切れた面＝割れ口）
+  seal() {
+    for (let i = 0; i < this.n; i++) { let m = 0; if (this.type[i] !== T.WIN) for (let d = 0; d < 6; d++) { const j = this.at(this.gx[i] + DIR[d][0], this.gy[i] + DIR[d][1], this.gz[i] + DIR[d][2]); if (j >= 0 && this.type[j] !== T.WIN) m |= 1 << d; } this.orig[i] = m; }
   }
-  isVert(i) { const t = this.type[i]; return t === T.WALL || t === T.COL || t === T.BRICK; }
+  // 音も瓦礫も出さずに取り除く（最初から崩れている所）
+  drop(i) { if (this.state[i] !== 1) return; this.state[i] = 3; this.standing--; this.grid[idx(this.gx[i], this.gy[i], this.gz[i])] = -1; }
+  finish() {
+    this.total = this.standing; this.gone.length = 0;
+    this.blds.forEach(b => { b.cells = []; b.layers = []; });
+    for (let i = 0; i < this.n; i++) if (this.state[i] === 1) { const b = this.blds[this.bld[i]]; b.cells.push(i); if (this.isVert(i)) { const g = this.gy[i]; b.layers[g] = (b.layers[g] || 0) + 1; } }
+  }
+  isVert(i) { const t = this.type[i]; return t !== T.SLAB && t !== T.WIN && t !== T.ROOF; }
 
   // 瓦礫1個と建物の衝突
   collide(D, i) {
@@ -102,23 +101,6 @@ export class Cells {
     return out;
   }
 
-  // バケットに重なっているセル
-  overlapBucket(P, out) {
-    const B = BUCKET, tmp = [];
-    const a = B.cx * P.cc + B.cy * P.sc, b = -B.cx * P.sc + B.cy * P.cc;
-    this.near(P.x + a * P.dx, P.y + b, P.z + a * P.dz, 1.85, tmp);
-    for (const k of tmp) {
-      const rx = this.x[k] - P.x, ry = this.y[k] - P.y, rz = this.z[k] - P.z;
-      const aa = rx * P.dx + rz * P.dz, w = rx * P.sx + rz * P.sz;
-      if (Math.abs(w) > B.hw + .24) continue;
-      const u = aa * P.cc - ry * P.sc, v = aa * P.sc + ry * P.cc;
-      let ok = true;
-      for (let e = 0; e < B.n && ok; e++) if ((u - B.pts[e][0]) * B.nx[e] + (v - B.pts[e][1]) * B.ny[e] < -.26) ok = false;
-      if (ok) out.push(k);
-    }
-    return out;
-  }
-
   // 視線が最初に当たるセル
   raycast(o, d, maxT) {
     let t = 0;
@@ -137,8 +119,8 @@ export class Cells {
     this.state[i] = 3; this.standing--;
     const a = this.gx[i], b = this.gy[i], c = this.gz[i];
     this.grid[idx(a, b, c)] = -1;
-    this.exposeAround(a, b, c);
-    this.dirtyVis.add(i);
+    this.last = this.bld[i]; this.exposeAround(a, b, c);
+    this.gone.push(i);
     this.needSolve.add(this.bld[i]);
     this.on.broke(i, this.x[i], this.y[i], this.z[i], vx, vy, vz, speed, false);
   }
@@ -146,8 +128,7 @@ export class Cells {
     for (let d = 0; d < 6; d++) {
       const j = this.at(a + DIR[d][0], b + DIR[d][1], c + DIR[d][2]);
       if (j < 0) continue;
-      const o = d ^ 1;   // 相手から見た向き
-      this.open[j] |= 1 << o; this.dirtyVis.add(j); if (this.on && this.state[j] === 1) this.on.exposed(j, o, DIR[o]);
+      if (d === 2 && this.bld[j] !== this.last) this.needSolve.add(this.bld[j]);   // 上に載っていた別の物も支えを見直す
       // 接していた窓は割れやすくする
       if (this.type[j] === T.WIN) this.hp[j] = .01;
     }
@@ -180,29 +161,25 @@ export class Cells {
     return n;
   }
 
-  // 支えの計算。地面から力が伝わらないセルを落とす。
-  solve(bi) {
-    const B = this.blds[bi], { gx, gy, gz, type, state, cost } = this;
-    const lim = B.limit;
-    const buckets = Array.from({ length: lim + 3 }, () => []);
-    let alive = 0;
-    for (const i of B.cells) { cost[i] = 999; if (state[i] === 1) { alive++; if (gy[i] === 0 && type[i] !== T.WIN) { cost[i] = 0; buckets[0].push(i); } } }
-    if (!alive) return;
-    if (alive <= Math.max(6, B.cells.length * .06)) { this.release(B.cells.filter(i => state[i] === 1), null, false); return; }   // 壊し残しがわずかなら、ひとりでに崩れる
+  // 地面（か、下にある別の物）から力が伝わる道のりを数える。999 = 支えがない
+  support(bi) {
+    const B = this.blds[bi], { gx, gy, gz, type, state, cost } = this, lim = B.limit, buckets = Array.from({ length: lim + 3 }, () => []); let alive = 0;
+    for (const i of B.cells) { cost[i] = 999; if (state[i] !== 1) continue; alive++; if (type[i] === T.WIN) continue; const u = gy[i] ? this.at(gx[i], gy[i] - 1, gz[i]) : -1; if (!gy[i] || (u >= 0 && this.bld[u] !== bi)) { cost[i] = 0; buckets[0].push(i); } }
     for (let k = 0; k <= lim; k++) {
       const q = buckets[k];
       for (let m = 0; m < q.length; m++) {
-        const i = q[m];
-        if (cost[i] !== k) continue;
-        if (type[i] === T.WIN) continue;
-        for (let d = 0; d < 6; d++) {
-          const j = this.at(gx[i] + DIR[d][0], gy[i] + DIR[d][1], gz[i] + DIR[d][2]);
-          if (j < 0) continue;
-          const nk = k + (d === 2 ? 0 : d === 3 ? 2 : 1);
-          if (nk < cost[j] && nk <= lim) { cost[j] = nk; buckets[nk].push(j); }
-        }
+        const i = q[m]; if (cost[i] !== k || type[i] === T.WIN) continue;
+        for (let d = 0; d < 6; d++) { const j = this.at(gx[i] + DIR[d][0], gy[i] + DIR[d][1], gz[i] + DIR[d][2]); if (j < 0 || this.bld[j] !== bi) continue; const nk = k + (d === 2 ? 0 : d === 3 ? 2 : 1); if (nk < cost[j] && nk <= lim) { cost[j] = nk; buckets[nk].push(j); } }
       }
     }
+    return alive;
+  }
+  // 組み立てた時に支えのない所を、静かに取り除く
+  prune() { const out = []; for (let r = 0; r < 3; r++) { let n = 0; for (let b = 0; b < this.blds.length; b++) { this.support(b); for (const i of this.blds[b].cells) if (this.state[i] === 1 && this.cost[i] >= 999) { this.drop(i); out.push(i); n++; } } if (!n) break; } return out; }
+  // 支えの計算。地面から力が伝わらないセルを落とす。
+  solve(bi) {
+    const B = this.blds[bi], { gy, state, cost } = this, alive = this.support(bi); if (!alive) return;
+    if (alive <= Math.max(6, B.cells.length * .05)) { this.release(B.cells.filter(i => state[i] === 1), null, false); return; }   // 壊し残しがわずかなら、ひとりでに崩れる
     const fall = [];
     // 骨組みがほとんど残っていない階か、重心が支えの外へ出た時だけ、上ごと崩れる。ふだんは支えを失った所だけが落ちる
     const maxG = B.layers.length, sup = new Int32Array(maxG), sx = new Float32Array(maxG), sz = new Float32Array(maxG);
@@ -233,7 +210,7 @@ export class Cells {
     for (const i of list) {
       this.state[i] = 2; this.standing--; this.grid[idx(this.gx[i], this.gy[i], this.gz[i])] = -1;
     }
-    for (const i of list) this.exposeAround(this.gx[i], this.gy[i], this.gz[i]);
+    for (const i of list) { this.last = this.bld[i]; this.exposeAround(this.gx[i], this.gy[i], this.gz[i]); this.gone.push(i); }
     this.split(list, null, lean, big);
   }
 
@@ -285,7 +262,7 @@ export class Cells {
   }
 
   crush(I, i, dx = 0, dz = 0) {
-    this.state[i] = 3; this.dirtyVis.add(i);
+    this.state[i] = 3; I.dirty = true;
     const p = xf(I, this.x[i], this.y[i], this.z[i]);
     this.on.broke(i, p[0], p[1], p[2], I.v[0] * .4 + dx, Math.min(0, I.v[1]) * .35, I.v[2] * .4 + dz, Math.abs(I.v[1]), true);
   }
@@ -364,103 +341,3 @@ function rot(q, w, dt) {
   const a = X + hx * W + hy * Z - hz * Y, b = Y + hy * W + hz * X - hx * Z, c = Z + hz * W + hx * Y - hy * X, d = W - hx * X - hy * Y - hz * Z;
   const l = 1 / Math.hypot(a, b, c, d); q[0] = a * l; q[1] = b * l; q[2] = c * l; q[3] = d * l;
 }
-
-// ---- 現場の生成 ----
-const EXT = { px: 1, nx: 2, py: 4, ny: 8, pz: 16, nz: 32 };
-const TH = .19;   // 壁の半分の厚み
-
-// 箱形の建物。x0,z0 は格子座標、w,d はセル数、fh は1階あたりのセル数
-function block(C, o) {
-  const bi = C.blds.length;
-  C.blds.push({ limit: o.limit, ratio: o.ratio, kind: o.wall });
-  const { x0, z0, w, d, floors, fh, wall } = o, H = floors * fh;
-  const isDoor = (a, b) => o.door && b < 4 && a >= o.door[0] && a < o.door[1];
-  const win = (s, k, len, b) => {
-    if (k < 2 || k >= len - 2) return false;
-    const f = b % fh; if (f < 1 || f > 2) return false;
-    if (s === 'pz' && b < fh && o.door && k >= o.door[0] - 1 && k <= o.door[1]) return false;
-    return o.win(s, k, len, (b / fh) | 0);
-  };
-  for (let b = 0; b < H; b++) {
-    for (let a = 0; a < w; a++) for (let c = 0; c < d; c++) {
-      const eX = a === 0 || a === w - 1, eZ = c === 0 || c === d - 1;
-      const X = x0 + a, Z = z0 + c;
-      if (eX && eZ) { C.add(X, b, Z, wall === T.BRICK ? T.BRICK : T.COL, bi, (a ? EXT.px : EXT.nx) | (c ? EXT.pz : EXT.nz)); continue; }
-      if (eX || eZ) {
-        const s = eZ ? (c ? 'pz' : 'nz') : (a ? 'px' : 'nx'), k = eZ ? a : c, len = eZ ? w : d;
-        if (s === 'pz' && isDoor(a, b)) continue;
-        if (wall === T.WALL && b % fh === fh - 1) { C.add(X, b, Z, T.COL, bi, EXT[s]); continue; }   // 梁: 柱どうしをつなぐ骨組み
-        const o2 = S / 2 - TH;
-        const dim = eZ ? [0, 0, c ? o2 : -o2, S / 2, S / 2, TH] : [a ? o2 : -o2, 0, 0, TH, S / 2, S / 2];
-        if (win(s, k, len, b)) {
-          if (o.broken && ((k * 7 + b * 13 + a) % 5) < 2) continue;
-          const wd = eZ ? [0, 0, c ? .2 : -.2, S / 2, S / 2, .05] : [a ? .2 : -.2, 0, 0, .05, S / 2, S / 2];
-          C.add(X, b, Z, T.WIN, bi, EXT[s], wd); continue;
-        }
-        // 柱形を等間隔に出す
-        const pil = o.pil && k % o.pil === 0;
-        C.add(X, b, Z, pil ? T.COL : wall, bi, EXT[s], pil ? null : dim); continue;
-      }
-      if (b % fh === fh - 1) { C.add(X, b, Z, T.SLAB, bi, b === H - 1 ? EXT.py : 0, [0, .13, 0, S / 2, .17, S / 2]); continue; }
-      if (o.cols && o.cols.some(p => p[0] === a && p[1] === c)) C.add(X, b, Z, T.COL, bi, 0, [0, 0, 0, .24, S / 2, .24]);
-    }
-  }
-  if (o.parapet) for (let a = 0; a < w; a++) for (let c = 0; c < d; c++) {
-    const eX = a === 0 || a === w - 1, eZ = c === 0 || c === d - 1;
-    if (!eX && !eZ) continue;
-    const o2 = S / 2 - TH;
-    const e = (a === 0 ? EXT.nx : 0) | (a === w - 1 ? EXT.px : 0) | (c === 0 ? EXT.nz : 0) | (c === d - 1 ? EXT.pz : 0);
-    C.add(x0 + a, H, z0 + c, wall, bi, e, eX && eZ ? null : eZ ? [0, 0, c ? o2 : -o2, S / 2, S / 2, TH] : [a ? o2 : -o2, 0, 0, TH, S / 2, S / 2]);
-  }
-  return bi;
-}
-function chimney(C, x0, z0, h) {
-  const bi = C.blds.length; C.blds.push({ limit: 4, ratio: .3, tall: true, kind: T.BRICK });
-  for (let b = 0; b < h; b++) for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) {
-    if (a === 1 && c === 1) continue;
-    C.add(x0 + a, b, z0 + c, T.BRICK, bi, (a === 0 ? 2 : 0) | (a === 2 ? 1 : 0) | (c === 0 ? 32 : 0) | (c === 2 ? 16 : 0));
-  }
-}
-function wallRun(C, x0, z0, len, h, alongZ) {
-  const bi = C.blds.length; C.blds.push({ limit: 4, ratio: .1, tall: true, kind: T.BRICK });
-  for (let k = 0; k < len; k++) {
-    const hh = h - ((k * 5 + 1) % 7 === 0 ? 1 : 0);
-    for (let b = 0; b < hh; b++) C.add(x0 + (alongZ ? 0 : k), b, z0 + (alongZ ? k : 0), T.BRICK, bi, alongZ ? 3 : 48, alongZ ? [0, 0, 0, .16, .3, .3] : [0, 0, 0, .3, .3, .16]);
-  }
-}
-
-export const SITES = [
-  {
-    name: '第1現場　雑居ビル跡',
-    build(C) {
-      block(C, { x0: 31, z0: 23, w: 16, d: 10, floors: 3, fh: 5, wall: T.WALL, limit: 7, ratio: .02, pil: 5, parapet: true, broken: true,
-        door: [7, 9], cols: [[5, 4], [10, 4]], win: (s, k, len) => (s === 'pz' || s === 'nz') ? k % 5 !== 0 : k % 5 > 1 });
-      block(C, { x0: 51, z0: 25, w: 9, d: 8, floors: 2, fh: 5, wall: T.BRICK, limit: 5, ratio: .14, parapet: false,
-        door: [3, 5], win: (s, k) => k % 3 !== 1 });
-      chimney(C, 22, 25, 15);
-      wallRun(C, 21, 35, 7, 4, true);
-    },
-    tank: true,
-  },
-  {
-    name: '第2現場　れんが倉庫と塔屋',
-    build(C) {
-      block(C, { x0: 28, z0: 22, w: 21, d: 11, floors: 2, fh: 5, wall: T.BRICK, limit: 5, ratio: .14, pil: 0, parapet: true, broken: true,
-        door: [9, 12], cols: [[5, 5], [10, 5], [15, 5]], win: (s, k) => k % 4 > 1 });
-      block(C, { x0: 53, z0: 24, w: 7, d: 7, floors: 4, fh: 4, wall: T.WALL, limit: 7, ratio: .02, parapet: true,
-        door: [3, 5], win: (s, k) => k === 3 });
-      chimney(C, 21, 23, 19);
-    },
-    tank: false,
-  },
-  {
-    name: '第3現場　五階建て団地',
-    build(C) {
-      block(C, { x0: 30, z0: 23, w: 19, d: 8, floors: 5, fh: 4, wall: T.WALL, limit: 7, ratio: .02, pil: 5, parapet: true, broken: true,
-        door: [8, 10], cols: [], win: (s, k) => k % 5 > 1 });
-      wallRun(C, 22, 24, 9, 4, true);
-      wallRun(C, 54, 30, 8, 4, false);
-    },
-    tank: true,
-  },
-];

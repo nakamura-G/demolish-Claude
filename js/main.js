@@ -62,7 +62,7 @@ const cellMats = [cellMaterial(false), cellMaterial(true)], unitBox = new THREE.
   for (const [x, z, w, d, h, k] of [[-22, -42, 10, 6, 9, 0], [-4, -44, 8, 6, 12, 0], [11, -41, 9, 5, 8, 1], [-42, -36, 6, 8, 7, 1], [28, -35, 7, 7, 10, 0], [-46, -16, 6, 9, 9, 0], [-44, 4, 6, 7, 6, 1], [-46, 21, 7, 7, 9, 0], [30, -16, 7, 8, 8, 0], [31, 4, 6, 7, 11, 0], [30, 22, 7, 7, 6, 1], [-20, 30, 8, 6, 6, 0], [0, 31, 9, 6, 7, 1], [18, 32, 7, 6, 9, 0], [-20, -66, 12, 6, 14, 0], [12, -68, 11, 7, 12, 0], [52, -30, 7, 9, 12, 0], [-68, -20, 7, 9, 13, 0]]) ruin(x, z, w, d, h, k);
   cells.forEach((L, k) => { const g = unitBox.clone(), info = new Float32Array(L.length * 4), rest = new Float32Array(L.length * 3); const m = inst(g, cellMats[k], L.length, (d, i) => { const c = L[i]; d.position.set(c[0], c[1] + (c[3] ? S2 * .4 : 0), c[2]); d.scale.set(S2, c[3] ? S2 * .22 : S2, S2); info.set([0, c[4], c[5], c[6]], i * 4); rest.set([c[0], c[1], c[2]], i * 3); }, false); g.setAttribute('iInfo', new THREE.InstancedBufferAttribute(info, 4)); g.setAttribute('iRest', new THREE.InstancedBufferAttribute(rest, 3)); });
   // 外に積もった瓦礫の山
-  const hg = new THREE.PlaneGeometry(150, 150, 110, 110).rotateX(-Math.PI / 2), hp = hg.attributes.position; for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), z = hp.getZ(i), e = Math.max(Math.abs(x), Math.abs(z)) - 23.5; hp.setY(i, e < 0 ? -1 : Math.min(1, e / 5) * (Math.max(0, Math.sin(x * .23 + 1) * Math.cos(z * .19) + .2) * 2.2 + r() * .55) - .12); } hg.computeVertexNormals();
+  const hg = new THREE.PlaneGeometry(150, 150, 70, 70).rotateX(-Math.PI / 2), hp = hg.attributes.position; for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), z = hp.getZ(i), e = Math.max(Math.abs(x), Math.abs(z)) - 23.5; hp.setY(i, e < 0 ? -1 : Math.min(1, e / 5) * (Math.max(0, Math.sin(x * .23 + 1) * Math.cos(z * .19) + .2) * 2.2 + r() * .55) - .12); } hg.computeVertexNormals();
   const hill = new THREE.Mesh(hg, gearMaterial({ name: 'hill', layer: 7, rep: .36, bump: 1.4, grime: .12 })); hill.receiveShadow = true; scene.add(hill);
 }
 
@@ -134,7 +134,7 @@ const cellMeshes = [0, 1, 2, 3].map(k => {   // 0,1=無傷 2,3=割れ口のあ�
 const winMesh = new THREE.InstancedMesh(windowGeometry(), windowMaterial(), 900); winMesh.geometry.setAttribute('iInfo', new THREE.InstancedBufferAttribute(new Float32Array(3600), 4)); winMesh.castShadow = winMesh.receiveShadow = true; winMesh.frustumCulled = false; scene.add(winMesh);
 const WIN = 4, cellMesh = new Uint8Array(MAXC), cellSlot = new Int32Array(MAXC), allCellMeshes = [...cellMeshes, winMesh];
 // 割れ口から突き出す鉄筋
-const NB = 520, rods = new THREE.InstancedMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [.4, .01, .02], [.75, -.06, .05], [1, -.2, .02]].map(p => new THREE.Vector3(...p))), 6, .017, 5), M.rod, NB); rods.receiveShadow = true; rods.frustumCulled = false; rods.count = NB; scene.add(rods);
+const NB = 520, rods = new THREE.InstancedMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [.4, .01, .02], [.75, -.06, .05], [1, -.2, .02]].map(p => new THREE.Vector3(...p))), 4, .017, 3), M.rod, NB); rods.receiveShadow = true; rods.frustumCulled = false; rods.count = NB; scene.add(rods);
 const rodOf = new Map(); let rodFree = [];
 
 const CAP = [900, 900, 620, 1500, 320, 140, 900, 620, 620, 1700, 1700];
@@ -543,7 +543,7 @@ function drawRubble() {
   for (let i = 0; i < D.hi; i++) {
     if (!D.alive[i]) continue; const x = D.x[i], y = D.y[i], z = D.z[i], q = shapes[D.shape[i]], m = D.r[i] * q.far;
     const zv = -(v[2] * x + v[6] * y + v[10] * z + v[14]), ox = Math.abs(v[0] * x + v[4] * y + v[8] * z + v[12]) - zv * tx - m * sx, oy = Math.abs(v[1] * x + v[5] * y + v[9] * z + v[13]) - zv * ty - m * sy, o = ox > oy ? ox : oy;
-    if (o < 0) { if (D.r[i] * K / zv > 8) q.a[q.na++] = i; else q.b[q.nb++] = i; } else if (o < 1.2 + y * 1.4) q.c[q.nc++] = i;
+    if (o < 0) { if (D.r[i] * K / zv > 9.5) q.a[q.na++] = i; else q.b[q.nb++] = i; } else if (o < 1.2 + y * 1.4) q.c[q.nc++] = i;
   }
   const put = (M, at, L, n) => { const a = M.instanceMatrix.array, s = M.geometry.attributes.aSeed.array; for (let k = 0; k < n; k++) { const i = L[k], o = i * 16, p = (at + k) * 16; for (let j = 0; j < 16; j++) a[p + j] = PM[o + j]; s[at + k] = D.seed[i]; } };
   const flush = (M, n) => { if (!n) return; const a = M.instanceMatrix, s = M.geometry.attributes.aSeed; a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true; s.clearUpdateRanges(); s.addUpdateRange(0, n); s.needsUpdate = true; };

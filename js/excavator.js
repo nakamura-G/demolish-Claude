@@ -109,11 +109,11 @@ export class Excavator {
     const slow = dig ? 1 : 1 / (1 + this.drag * .9);   // 建物を削る時は、足元の瓦礫で鈍らせない
     const user = !!t && !!t.m, w = dig || user && t.kind === 'cell' ? 24 : user ? 17 : 10.5 * (0.55 + .45 * slow);
     const spring = (v, e, max, acc) => { const wantV = clamp(e * w, -max, max); return v + clamp(wantV - v, -acc * dt, acc * dt); };
-    this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? (this.held ? Math.min(2.9, 16 / this.r) : Math.min(2.2, 10.5 / this.r)) : (dig || user ? Math.min(6.5, 38 / this.r) * (.5 + .5 * slow) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow))) * rise, closed ? (this.held ? 11 : 6.5) : dig || user ? 70 : t ? 13 : 60);
-    this.vr = spring(this.vr, tr - this.r, (closed ? 5 : dig ? 17 : user ? 15 * (.4 + .6 * slow) : 9 * (.5 + .5 * slow)) * rise, closed ? 16 : dig || user ? 160 : 60);
-    this.vy = spring(this.vy, ty - this.y, dig || user ? 22 : 7.5, dig || user ? 220 : 50);
+    this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? (this.held ? Math.min(2.9, 16 / this.r) : Math.min(2.2, 10.5 / this.r)) : (dig || user ? Math.min(6.5, 38 / this.r) * (.5 + .5 * slow) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow))) * rise, closed ? (this.held ? 11 : 6.5) : dig || user ? 70 : t ? 13 : 90);
+    this.vr = spring(this.vr, tr - this.r, (closed ? 5 : dig ? 17 : user ? 15 * (.4 + .6 * slow) : 9 * (.5 + .5 * slow)) * rise, closed ? 16 : dig || user || !t ? 200 : 60);
+    this.vy = spring(this.vy, ty - this.y, dig || user ? 22 : 7.5, dig || user || (!t && this.mode === 'open') ? 220 : 50);
     const cw = this.biting ? 1.6 : this.curling ? 6.5 : this.mode === 'dump' ? 3.4 : this.mode === 'closed' ? 3.4 * (.7 + .3 * slow) : dig ? 8 : 4.2;
-    this.vc += clamp(clamp((tc - this.c) * (dig ? 16 : 9), -cw, cw) - this.vc, -(dig ? 90 : 30) * dt, (dig ? 90 : 30) * dt);
+    this.vc += clamp(clamp((tc - this.c) * (dig ? 16 : 9), -cw, cw) - this.vc, -(dig || (!t && this.mode === 'open') ? 90 : 30) * dt, (dig || (!t && this.mode === 'open') ? 90 : 30) * dt);
 
     // 抱えて落ち着いたら荷を固定してよい、という合図
     this.settle = this.mode === 'closed' && this.stage === 1 && this.c > 1.38 ? this.settle + dt : 0;

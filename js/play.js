@@ -84,7 +84,7 @@ C.on = {
     shed(i, x, y, z, () => vx * rand(.1, .28) + rand(-.4, .4), () => vy * rand(.1, .3) + rand(-.2, .3), () => vz * rand(.1, .28) + rand(-.4, .4), .16);
     if (t !== T.WIN) {
       const a = k0 === 3 ? .25 : k0 === 2 ? .4 : 1; if (Math.random() < (fell ? .4 : .6) * a) dust.add(x, y, z, rand(1.3, 2.7), (fell ? .42 : .6) * a, rand(1.2, 2.5), vx * .2 + rand(-.6, .6), rand(.2, .9), vz * .2 + rand(-.6, .6), k0 === 1 ? 1 : 0);
-      for (let k = 0; k < (fell ? 1 : 3); k++) { const v = rand(.28, .55), c = [[1, .96, .88], [1, .55, .42], [1, .8, .55], [1.2, .7, .4]][k0]; chips.add(x, y, z, vx * .2 + rand(-1.5, 1.5), rand(0, 2), vz * .2 + rand(-1.5, 1.5), v * c[0], v * c[1], v * c[2]); }
+      for (let k = 0; k < (fell ? 1 : 3); k++) { const v = rand(.14, .34), c = [[1, .96, .88], [1, .55, .42], [1, .8, .55], [1.2, .7, .4]][k0]; chips.add(x, y, z, vx * .2 + rand(-1.5, 1.5), rand(0, 2), vz * .2 + rand(-1.5, 1.5), v * c[0], v * c[1], v * c[2]); }
     }
     if (y < 3) stage.stamp(x, z, 1.9, .07); fx.sx += x; fx.sy += y; fx.sz += z; if (fell) fx.drop++; else fx.smash++; if (k0 === 1) fx.brick++; if (k0 === 2) fx.wood++; if (k0 === 3) fx.metal++;
     const d = C.decor.get(i); if (d) { scene.remove(d.o); C.decor.delete(i); for (let k = 0; k < d.n; k++) spawn(k % 3 ? H.SHEET : k ? H.REBAR : H.CABLE, rand(.16, .22), (k ? 24 : 6) * G.u ** 3, x + rand(-.4, .4), y + .5, z + rand(-.4, .4), vx * .2, .2, vz * .2); snd.metal(.6); }
@@ -215,7 +215,7 @@ export const env = {
 };
 let scoopT = -9, farT = -99;
 const COL = [[1, .96, .9], [1, .5, .36], [1, .76, .48], [1.6, .9, .35]];
-function sparks(x, y, z, P, n, sp, kd = 0) { const c = COL[kd]; for (let k = 0; k < n; k++) { const v = rand(.3, .75); chips.add(x + rand(-.4, .4), y + rand(-.4, .4), z + rand(-.4, .4), (rand(-1.2, 1.2) - P.dx * .8) * sp, rand(-.2, 1.5) * sp, (rand(-1.2, 1.2) - P.dz * .8) * sp, v * c[0], v * c[1], v * c[2]); } }
+function sparks(x, y, z, P, n, sp, kd = 0) { const c = COL[kd]; for (let k = 0; k < n; k++) { const v = rand(.13, .4); chips.add(x + rand(-.4, .4), y + rand(-.4, .4), z + rand(-.4, .4), (rand(-1.2, 1.2) - P.dx * .8) * sp, rand(-.2, 1.5) * sp, (rand(-1.2, 1.2) - P.dz * .8) * sp, v * c[0], v * c[1], v * c[2]); } }
 
 // ---------- 敷地に入る ----------
 const SIGN = { shoten: ['喫茶 みどり', '時計・めがね', 'たばこ', '貸店舗', '中華料理'], office: ['テナント募集', '第二中央ビル'], danchi: ['ひばりが丘団地'], jutaku: ['売物件'], kowan: ['第三埠頭'], kogyo: ['安全第一'] };
@@ -235,7 +235,7 @@ export async function enter(id) {
   if (!ok) {   // 崩れ落ちた分の瓦礫を、足元に積もらせる
     const n = Math.min(clamp(fell.length * .5, 90, 330), 900 * G.dens); for (let q = 0; q < n && fell.length; q++) { const i = fell[r() * fell.length | 0]; let x = C.x[i] + (r() - .5) * 2.4, z = C.z[i] + r() * 3.4 - .6; const y = .4 + Math.min(C.y[i], 5) * .5 * r(); if (pit.dist(x, z) < .6) x -= 7; for (const p of pieces(C.type[i], C.skin[i]).slice(0, 1)) spawn(p[0], p[1], p[2] * u ** 3, clamp(x, -17, 17), y, clamp(z, -17, 17), 0, 0, 0); }
   }
-  dress(d, r); C.gone.length = 0; Object.assign(G, { t: 0, brokeN: 0, slow: 0, popYen: 0, popT: 0, popN: 0, load: { n: 0, mass: 0, value: 0 }, wave: 0, auto: false, finish: false, done: false, time: st.time || 0, yen: st.yen || 0 }); G.kg0 = ok ? ok.kg0 : remain(); G.prog = 1 - remain() / G.kg0;
+  dress(d, r); C.gone.length = 0; Object.assign(G, { t: 0, brokeN: 0, slow: 0, popYen: 0, popT: 0, popN: 0, load: { n: 0, mass: 0, value: 0 }, wave: 0, auto: false, finish: false, done: false, time: st.time || 0, yen: st.yen || 0 }); G.kg0 = ok ? ok.kg0 : remain(); G.prog = clamp(1 - remain() / G.kg0, 0, 1);
   if (ex) { scene.remove(ex.root, ...(ex.extra || [])); ex = null; } setTool(SV.own[SV.tool] === undefined ? 'hammer' : SV.tool, true); ex.reset(-1.5, 11.5); roomFor(ex); if (ex.kind === 'crn') ex.reset(ex.x, ex.z); ex.syncPose(); copyPose(ex.prev, ex.pose); syncAutos(); autos.forEach((m, k) => { scene.add(m.root); placeAuto(m, k); }); refit();
   view.yaw = 0; camF.set(1e9, 0, 0); for (const b of bodies) b.sync(); const n0 = ok ? 24 : 110; for (let i = 0; i < n0; i++) { D.step(env); if (i % 20 === 19) await 0; } for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.y[i] < 0) drop(i); D.updateHeight(); sky.y = -1; sky.step(C, D, true); emit('site', id);
   if (st.st !== 'ruin') { G.done = true; }

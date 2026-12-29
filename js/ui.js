@@ -39,10 +39,10 @@ export function hud() {   // 0.2秒ごと
 act.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); Play.action(); hud(); });
 
 // ---------- 道具えらび ----------
-const tray = $('tray'); export function toolView() { const t = TOOL[SV.tool]; $('swapI').src = img(t.id); $('swapN').textContent = t.name; $('arm').hidden = !(t.cls === 'exc' || t.cls === 'crn'); $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud(); }
+let trayT = 0; const tray = $('tray'); export function toolView() { const t = TOOL[SV.tool]; $('swapI').src = img(t.id); $('swapN').textContent = t.name; $('arm').hidden = !(t.cls === 'exc' || t.cls === 'crn'); $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud(); }
 on('tool', toolView); on('push', hud);
-$('swap').addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); snd.tick(); if (!tray.hidden) { tray.hidden = true; return; } tray.innerHTML = TOOLS.filter(t => has(t.id)).map(t => `<button data-t="${t.id}" class="${t.id === SV.tool ? 'sel' : ''}"><img src="${img(t.id)}" alt="">${t.name}</button>`).join(''); tray.hidden = false; const s = tray.querySelector('.sel'); if (s) tray.scrollLeft = s.offsetLeft - 90; });
-tray.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tray.hidden = true; if (b.dataset.t !== SV.tool) Play.setTool(b.dataset.t); });
+$('swap').addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); snd.tick(); if (!tray.hidden) { tray.hidden = true; return; } tray.innerHTML = TOOLS.filter(t => has(t.id)).map(t => `<button data-t="${t.id}" class="${t.id === SV.tool ? 'sel' : ''}"><img src="${img(t.id)}" alt="">${t.name}</button>`).join(''); tray.hidden = false; trayT = performance.now(); const s = tray.querySelector('.sel'); if (s) tray.scrollLeft = s.offsetLeft - 90; });
+tray.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || performance.now() - trayT < 260) return; tray.hidden = true; if (b.dataset.t !== SV.tool) Play.setTool(b.dataset.t); });
 export const closeTray = () => { tray.hidden = true; };
 
 // ---------- 店 ----------

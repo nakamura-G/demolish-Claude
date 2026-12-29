@@ -24,7 +24,7 @@ export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 export const TUNE_MAX = 3, tunePrice = (t, lv) => Math.round((t.price || 60000) * [.35, .6, 1][lv] / 10000) * 10000;   // 改造: 1段ごとに力・速さ・量が上がる
 // 現場の設備（どの敷地にも付いてくる）
 export const GEAR = [
-  { id: 'rolls', name: '破砕ローラー', max: 1, price: [260000], text: '回収口の底で、瓦礫をかみ砕く。買い取り額が25%上がる。' },
+  { id: 'rolls', name: '破砕ローラー', max: 1, price: [650000], text: '回収口の底で、瓦礫をかみ砕く。買い取り額が25%上がる。' },
   { id: 'auto', name: '自動回収車', max: 3, price: [2600000, 14000000, 80000000], text: '人の乗らない小型ローダー。散らばった瓦礫を拾って回収口へ運び続ける。' },
 ];
 // 工場の設備

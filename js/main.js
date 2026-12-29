@@ -75,6 +75,7 @@ const crusher = {
   collide(D, i) {
     const dx = D.x[i] - this.x, dz = D.z[i] - this.z, r = D.r[i], y = D.y[i], ax = Math.abs(dx), az = Math.abs(dz), hx = this.hx, hz = this.hz;
     if (this.inside[i] === 2) {   // 箱の上であけた荷。外へ流れたら内側へ寄せる（こぼさない）
+      D.loose[i] = 4;   // 触れ合ったまま宙で固まらないよう、箱に入るまでは摩擦と静止を切る
       const lx = hx - .35, lz = hz - .35; if (y < this.R - .3 && ax < hx && az < hz) this.inside[i] = 1;
       else { if (ax > lx) { D.x[i] -= Math.sign(dx) * Math.min(ax - lx, .05); if (y < this.R + 1) D.ox[i] = D.x[i]; D.touch[i] = 1; } if (az > lz) { D.z[i] -= Math.sign(dz) * Math.min(az - lz, .05); if (y < this.R + 1) D.oz[i] = D.z[i]; D.touch[i] = 1; } if ((ax > hx - .1 || az > hz - .1) && y < this.R + r + .05) { D.y[i] = this.R + r + .05; D.touch[i] = 1; } D.still[i] = 0; return; }
     }
@@ -82,7 +83,7 @@ const crusher = {
     if (ax < hx + r) {
       // 上から入った物だけを受け取る
       if ((this.inside[i] && ax < hx + .6 && az < hz + .6) || (ax < hx - .12 && az < hz - .12 && y > this.R - .55)) {   // 一度入った物は、押されても壁を抜けない
-        this.inside[i] = 1; const t = clamp((y - .7) / 1.1, 0, 1), lx = (hx - .2) * (.42 + .58 * t) - r * .7, lz = (hz - .2) * (.7 + .3 * t) - r * .7;
+        this.inside[i] = 1; if (y > 1.1) D.loose[i] = 4; const t = clamp((y - .7) / 1.1, 0, 1), lx = (hx - .2) * (.42 + .58 * t) - r * .7, lz = (hz - .2) * (.7 + .3 * t) - r * .7;
         // 斜面に沿って滑り落とす。位置だけ動かして勢いは与えない（弾き飛ばさないため）
         if (ax > lx) { const k = -Math.sign(dx) * Math.min(ax - lx, .09); D.x[i] += k; D.ox[i] = D.x[i]; D.touch[i] = 1; } if (az > lz) { const k = -Math.sign(dz) * Math.min(az - lz, .09); D.z[i] += k; D.oz[i] = D.z[i]; D.touch[i] = 1; }
         if (ax > hx - .25) { D.x[i] = this.x + Math.sign(dx) * (hx - .25); D.ox[i] = D.x[i]; } if (az > hz - .25) { D.z[i] = this.z + Math.sign(dz) * (hz - .25); D.oz[i] = D.z[i]; }

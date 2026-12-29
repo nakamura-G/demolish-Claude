@@ -4,7 +4,7 @@
 export const S = 0.6;                       // 建物セルの一辺(m)
 export const NX = 80, NY = 28, NZ = 80;     // セル格子
 export const OX = -24, OZ = -24;            // 格子の原点
-export const LIMIT = 20.4;                  // 仮囲いの内側
+export const LIMIT = 18.9;                  // 瓦礫が転がる範囲。柵から離し、隅までバケットが届くようにする
 
 const G = 0.72, GX = 68, GZ = 68, GY = 22;  // 近傍探索用の格子
 const GO = -24.5;
@@ -63,6 +63,8 @@ export class Debris {
     this.dirty = new Uint8Array(max);
     // held: 抱えて落ち着いた荷。バケットに固定して運び、1個ずつの計算はしない（あけるときに元へ戻す）
     this.held = new Uint8Array(max); this.hx = f(); this.hy = f(); this.hz = f(); this.hq = new Float32Array(max * 4); this.nHeld = 0; this.top = 0;
+    this.loose = new Uint8Array(max);   // 支えを失って落ちる途中。隣との摩擦で宙に引っかからないようにする
+    this.drive = f();   // この瞬間に重機が押している速さ
     this.hi = 0; this.count = 0; this.free = [];
     this.pa = new Int32Array(MAXPAIR); this.pb = new Int32Array(MAXPAIR); this.np = 0;
     this.cellStart = new Int32Array(GX * GY * GZ + 1);
@@ -86,7 +88,7 @@ export class Debris {
     if (this.free.length) i = this.free.pop();
     else if (this.hi < this.max) i = this.hi++;
     else return -1;
-    this.alive[i] = 1; this.awake[i] = 1; this.held[i] = 0; this.seed[i] = Math.random(); this.still[i] = 0; this.inB[i] = 0; this.touch[i] = 0; this.fresh[i] = 40;
+    this.alive[i] = 1; this.awake[i] = 1; this.held[i] = 0; this.loose[i] = 0; this.seed[i] = Math.random(); this.still[i] = 0; this.inB[i] = 0; this.touch[i] = 0; this.fresh[i] = 40;
     this.shape[i] = shape; this.r[i] = r; this.im[i] = 0.04 / (r * r);
     this.x[i] = this.ox[i] = x; this.y[i] = this.oy[i] = Math.max(r, y); this.z[i] = this.oz[i] = z;
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
@@ -158,7 +160,7 @@ export class Debris {
         const base = GX * (cc + GZ * bb), e = cellStart[base + Math.min(GX - 1, a + 1) + 1];
         for (let m = cellStart[base + Math.max(0, a - 1)]; m < e; m++) { const j = cellItems[m]; if (j === i) continue; const dy = y[j] - yi; if (dy > -.02) continue; const dx = x[j] - xi, dz = z[j] - zi, s = ri + r[j] + .03; if (dx * dx + dy * dy + dz * dz < s * s) { ok = true; break; } }
       }
-      if (!ok && !(cells.standing && cells.near(xi, yi - ri * .5, zi, ri * .8, []).length)) this.wake(i);
+      if (!ok && !(cells.standing && cells.near(xi, yi - ri * .5, zi, ri * .8, []).length)) { this.wake(i); this.loose[i] = 40; }
     }
   }
 
@@ -198,7 +200,7 @@ export class Debris {
   }
 
   solvePairs(mu) {
-    const { x, y, z, ox, oy, oz, r, im, awake, pa, pb, np, touch } = this;
+    const { x, y, z, ox, oy, oz, r, im, awake, pa, pb, np, touch, drive, loose } = this;
     for (let q = 0; q < np; q++) {
       const i = pa[q], j = pb[q];
       let dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
@@ -218,7 +220,7 @@ export class Debris {
       const tn = tx * dx + ty * dy + tz * dz;
       tx -= dx * tn; ty -= dy * tn; tz -= dz * tn;
       const tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
-      if (tl > 1e-7) {
+      if (tl > 1e-7 && !loose[i] && !loose[j]) {
         const lim = mu * (pen + 0.0009);
         const f = (tl <= lim ? 1 : lim / tl) / w;
         const fi = f * wi, fj = f * wj;
@@ -226,6 +228,7 @@ export class Debris {
         x[j] += tx * fj; y[j] += ty * fj; z[j] += tz * fj;
       }
       touch[i] = 1; touch[j] = 1;
+      const di = drive[i], dj = drive[j]; if (di > dj) drive[j] = di * .93; else if (dj > di) drive[i] = dj * .93;   // 押す速さは隣へ伝わる
     }
   }
 
@@ -307,6 +310,7 @@ export class Debris {
       const a0 = u * Q.cc + v * Q.sc, b0 = -u * Q.sc + v * Q.cc;
       const qx = Q.x + a0 * Q.dx + w * Q.sx, qy = Q.y + b0, qz = Q.z + a0 * Q.dz + w * Q.sz;
       const bx = P.x + a * P.dx + w * P.sx - qx, by = P.y + ry - qy, bz = P.z + a * P.dz + w * P.sz - qz;
+      const dv = Math.sqrt(bx * bx + by * by + bz * bz) * 120; if (pen > 0) this.drive[i] = Math.max(this.drive[i], dv > 4 ? 4 : dv);
       let tx = this.x[i] - this.ox[i] - bx, ty = this.y[i] - this.oy[i] - by, tz = this.z[i] - this.oz[i] - bz;
       let k;
       if (isIn && C > B.carry) k = 0.6;      // 抱えている間は一緒に動く（重さで少し遅れる）
@@ -403,7 +407,7 @@ export class Debris {
         vy[i] -= 11.5 * h;
         ox[i] = x[i]; oy[i] = y[i]; oz[i] = z[i];
         x[i] += vx[i] * h; y[i] += vy[i] * h; z[i] += vz[i] * h;
-        touch[i] = 0;
+        touch[i] = 0; this.drive[i] *= .8;
       }
       this.solvePairs(0.8);
       this.solvePairs(0.8);
@@ -437,15 +441,18 @@ export class Debris {
 
         let ddx = x[i] - ox[i], ddy = y[i] - oy[i], ddz = z[i] - oz[i];
         let l2 = ddx * ddx + ddy * ddy + ddz * ddz;
-        if (touch[i] && l2 < 1.7e-6 && !bounce) { x[i] = ox[i]; y[i] = oy[i]; z[i] = oz[i]; ddx = ddy = ddz = 0; l2 = 0; }
+        if (touch[i] && l2 < 1.7e-6 && !bounce && !this.loose[i]) { x[i] = ox[i]; y[i] = oy[i]; z[i] = oz[i]; ddx = ddy = ddz = 0; l2 = 0; }
         let sx = ddx * inv, sy = ddy * inv, sz = ddz * inv;
         const sp = Math.sqrt(l2) * inv;
-        if (sp > 18) { const k = 18 / sp; sx *= k; sy *= k; sz *= k; }
+        // 狭い所から押し出された分を勢いに変えない。速くなれるのは、重力・少しずつの加速・重機に押された速さまで
+        if (touch[i]) { const dr = this.drive[i], hv = Math.sqrt(sx * sx + sz * sz), h0 = Math.sqrt(vx[i] * vx[i] + vz[i] * vz[i]), lim = Math.min((h0 > dr ? h0 : dr) + .06, dr > 2.6 ? dr : 2.6);
+          if (hv > lim) { const k = lim / hv; sx *= k; sz *= k; } const uy = Math.max(this.inB[i] ? 2 : 1, vy[i]); if (sy > uy) sy = uy; if (sy < -14) sy = -14; }
+        else if (sp > 18) { const k = 18 / sp; sx *= k; sy *= k; sz *= k; }
         // 重なりを解いた反動で上へ飛び出すのを抑える
-        if (touch[i] && sy > 1.6 && vy[i] < 0.5) sy = 1.6;
+        if (touch[i] && sy > 1.0 && vy[i] < 0.5) sy = 1.0;
         if (fresh[i]) { const hs = sx * sx + sz * sz; if (hs > 9) { const k = 0.93; sx *= k; sz *= k; } }
         vx[i] = sx * .999; vz[i] = sz * .999; vy[i] = sy;
-        if (bounce) { vy[i] = bounce; vx[i] += (Math.random() - .5) * bounce * .9; vz[i] += (Math.random() - .5) * bounce * .9; }
+        if (bounce) { vy[i] = bounce; vx[i] += (Math.random() - .5) * bounce * .5; vz[i] += (Math.random() - .5) * bounce * .5; }
       }
     }
 
@@ -453,7 +460,7 @@ export class Debris {
     const { qx, qy, qz, qw, wx, wy, wz, shape, dirty } = this, dt = 1 / 60;
     for (let q = 0; q < na; q++) {
       const i = act[q];
-      if (fresh[i]) fresh[i]--;
+      if (fresh[i]) fresh[i]--; if (this.loose[i]) { this.loose[i]--; still[i] = 0; if (y[i] < r[i] + .02) this.loose[i] = 0; }
       dirty[i] = 1;
       const sp2 = vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i];
       if (sp2 > 0.16) st.moving++;

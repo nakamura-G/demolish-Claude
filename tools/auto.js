@@ -2,7 +2,12 @@
 (() => {
   const g = __g, D = g.D, C = g.C, H = g.hopper, st = g.stat2 = { loads: [], mx: 0, ms: 0, n: 0, awake: 0 };
   const run = n => { for (let i = 0; i < n; i++) { const r = g.run(1); st.ms += r[0]; st.n++; st.mx = Math.max(st.mx, r[1]); st.awake = Math.max(st.awake, D.na); } };
-  const stick = (x, z, k = 1) => { const l = Math.hypot(x, z) || 1; g.input.test = x || z ? [x / l * k, z / l * k] : null; };
+  // 地面の向き(x,z)へ走らせる。ローダーが後ろ向きなら、先にレバーで向き直る（back=true ならバック）
+  const stick = (x, z, k = 1, back) => {
+    const l = Math.hypot(x, z) || 1, e = g.ex; g.input.testL = null; if (!x && !z) { g.input.test = null; return; }
+    if (e === g.ldr && !back) { const a = Math.atan2(-z, x) - e.yaw, da = Math.atan2(Math.sin(a), Math.cos(a)); if (Math.abs(da) > 1.5) { g.input.test = null; g.input.testL = [-Math.sign(da), 0]; return; } }
+    g.input.test = [x / l * k, z / l * k];
+  };
   // 1m格子で道を探して (x,z) へ走る。止め時は done() が決める
   const go = (x, z, done, max = 600) => {
     const N = 41, e = g.ex, o = g.exc === e ? g.ldr : g.exc, R = 2.7, id = (a, b) => a + b * N, cl = v => Math.max(3, Math.min(37, Math.round(v + 20)));
@@ -27,10 +32,10 @@
     // 濃い所の6.5m手前に立って、正面から突っ込む
     let S = [0, 4], sd = 1e9; for (let a = 0; a < 16; a++) { const x = T[0] + Math.cos(a / 8 * Math.PI) * 6.5, z = T[1] + Math.sin(a / 8 * Math.PI) * 6.5; if (Math.abs(x) > 17 || Math.abs(z) > 17 || (H.dist(x, z) < 3.4 && x < H.x + 6) || Math.hypot(x - g.exc.x, z - g.exc.z) < 5) continue; const d = Math.hypot(x - e.x, z - e.z); if (d < sd) { sd = d; S = [x, z]; } }
     go(...S, at(...S, 1.2)); const ux = T[0] - e.x, uz = T[1] - e.z, l = Math.hypot(ux, uz); let k = 0; while (k++ < 60 && Math.abs(Math.atan2(Math.sin(Math.atan2(-uz, ux) - e.yaw), Math.cos(Math.atan2(-uz, ux) - e.yaw))) > .2) { stick(ux, uz, .3); run(1); }
-    k = 0; let still = 0; while (k++ < 130 && g.G.load.n < 250 && still < 12) { stick(ux, uz); run(1); still = e.vel < .4 ? still + 1 : 0; if (k > 25 && Math.hypot(T[0] - e.x, T[1] - e.z) < 2) break; }
-    stick(0, 0); const took = g.G.load.n; g.action(); run(45); const L = D.load(e.pose, e.B, 2).n; stick(-ux, -uz); run(35);
+    k = 0; let still = 0; while (k++ < 130 && g.G.load.n < 230 && still < 12) { stick(ux, uz); run(1); still = e.vel < .4 ? still + 1 : 0; if (k > 25 && Math.hypot(T[0] - e.x, T[1] - e.z) < 2) break; }
+    stick(0, 0); const took = g.G.load.n; g.action(); run(45); const L = D.load(e.pose, e.B, 2).n; stick(-ux, -uz, 1, true); run(35);
     const w = H.x - H.hx - 6; go(w, H.z, at(w, H.z, 1)); k = 0; while (k++ < 200 && !g.canDump()) { stick(1, 0); run(1); }
-    const ok = g.canDump(); stick(0, 0); const n0 = g.G.n; g.action(); run(95); stick(-1, 0); run(35); stick(0, 0); st.T = [...T, h[b]];
+    const ok = g.canDump(); stick(0, 0); const n0 = g.G.n; g.action(); run(95); stick(-1, 0, 1, true); run(35); stick(0, 0); st.T = [...T, h[b]];
     if (L < 6) { g.bad = g.bad || {}; g.bad[b] = (g.bad[b] || 0) + 1; } st.loads.push([took, L, ok ? g.G.n - n0 : -1, st.n - t0]); return st.loads.at(-1);
   };
 })();

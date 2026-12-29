@@ -7,7 +7,10 @@ import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 // 素材の番号（assets/cNN.webp = 色, nNN.jpg = 凹凸(RG)+ざらつき(B)）
 export const L = { WALL: 0, PEEL: 1, SLAB: 2, FRAC: 3, BRICK: 4, BRICKP: 5, SOIL: 6, DUSTY: 7, RUBBLE: 8, RUST: 9, PAINT: 10, STEEL: 11, FENCE: 12, GREEN: 13, INNER: 14, IRON: 15, CLAY: 16 };
 const N = 17;
-const U = { tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() } };
+const U = { tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) } };
+// 重機と視点の間をふさぐ建物を、網目状に透かす
+export const seeThrough = (x, y, z) => U.uSee.value.set(x, y, z);
+const SEE = `{ vec3 sd=cameraPosition-uSee; float sl=length(sd); sd/=sl; vec3 sp=vWp-uSee; float st=dot(sp,sd); if(st>2.2){ float sr=length(sp-sd*st), sa=max(smoothstep(3.6,5.6,sr),0.); if(sl-st<10.) sa=min(sa,smoothstep(5.,10.,sl-st)); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
 // むら模様（R=なめらかな1段, G=3段重ね）。毎画素で計算すると重いので先に作っておく
 function noiseTex() {
   const n = 256, d = new Uint8Array(n * n * 2), lat = (k, s) => { const a = new Float32Array(k * k); let v = s; for (let i = 0; i < k * k; i++) { v = v * 16807 % 2147483647; a[i] = v / 2147483647; } return (x, y) => { x *= k; y *= k; const X = Math.floor(x), Y = Math.floor(y); let f = x - X, g = y - Y; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g); const q = (i, j) => a[(i % k) + (j % k) * k]; return (q(X, Y) * (1 - f) + q(X + 1, Y) * f) * (1 - g) + (q(X, Y + 1) * (1 - f) + q(X + 1, Y + 1) * f) * g; }; };
@@ -95,14 +98,14 @@ vWp=(modelMatrix*wq).xyz; }`;
 const AO = (off) => `
 { vec3 gn=normalize(cross(dFdx(vWp),dFdy(vWp))); float s=skyAt(vWp+gn*${off}); s=mix(.06,1.,s)*pAO; reflectedLight.indirectDiffuse*=s; reflectedLight.indirectSpecular*=s*s; reflectedLight.directDiffuse*=mix(.72,1.,min(1.,s*1.6)); }`;
 
-export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.34', key }) {
+export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.34', key, see = false }) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo }, m.userData.uniforms || {});
+    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee }, m.userData.uniforms || {});
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;\n' + vcommon).replace('#include <begin_vertex>', vert || '#include <begin_vertex>').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN + fcommon)
-      .replace('#include <map_fragment>', `pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n diffuseColor.rgb*=pCol;`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN + (see ? 'uniform vec3 uSee;\n' : '') + fcommon)
+      .replace('#include <map_fragment>', `${see ? SEE : ''} pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n diffuseColor.rgb*=pCol;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(roughness*pRough,.05,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=pMetal;')
       .replace('#include <normal_fragment_maps>', 'if(dot(pT,pT)>0.) normal=normalize(pT*pNor.x+pB*pNor.y+normal*pNor.z);')
       .replace('#include <aomap_fragment>', AO(off));
@@ -111,7 +114,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
 }
 export function skyLit(m) {
   m.customProgramCacheKey = () => 'skylit'; m.envMapIntensity = 1;
-  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
   return m;
 }
 export const machineShadow = (x, z, c, s, k = 0) => U.uMach.value[k].set(x, z, c, s);
@@ -123,7 +126,7 @@ const BOXF = `vec3 an=abs(vFace); vec2 q; if(an.x>an.y&&an.x>an.z){ q=vRest.zy; 
 // ---- 建物 ----
 export function cellMaterial(brick) {
   return photo({ flatShading: true }, {
-    key: 'cell' + brick, vcommon: BOXV + `
+    see: true, key: 'cell' + brick, vcommon: BOXV + `
       attribute vec4 iInfo; attribute vec3 iRest; varying vec4 vInfo2;
       float h31(vec3 p){ p=fract(floor(p*12.+.5)*vec3(.1031,.11369,.13787)); p+=dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }`,
     vert: `vec3 transformed=position;
@@ -153,7 +156,7 @@ export function cellMaterial(brick) {
 export function detailGeometry() { const g = mergeGeometries([new THREE.BoxGeometry(1, 1, 1, 4, 4, 4), new THREE.BoxGeometry(1, 1, 1)]); g.userData.split = 576; g.setDrawRange(0, 576); return g; }   // 前半=見た目用、後ろの36点=影用の箱
 export function windowMaterial() {
   return photo({ flatShading: true }, {
-    key: 'win', vcommon: BOXV + 'attribute float aPart; attribute vec4 iInfo; varying float vPart; varying float vId;',
+    see: true, key: 'win', vcommon: BOXV + 'attribute float aPart; attribute vec4 iInfo; varying float vPart; varying float vId;',
     vert: `vec3 transformed=position; vPart=aPart; vId=iInfo.w; int nb=int(iInfo.x+.5);
       if((aPart==1.&&(nb&1)>0)||(aPart==2.&&(nb&2)>0)) transformed.y=0.;                     // 上下に続く窓は桟を消す
       if((aPart==3.&&(nb&4)>0)||(aPart==4.&&(nb&8)>0)) transformed.x=sign(position.x)*.3+(position.x-sign(position.x)*.28)*.5;
@@ -196,10 +199,10 @@ export function groundMaterial(mask) {
 // ---- 機械や塀。物体の座標でまっすぐ貼る ----
 // layer: 素材, tint: 色味, rep: 1mあたりの繰り返し, mud: 下の方の泥汚れ
 export function gearMaterial(o) {
-  const { layer, tint = [1, 1, 1], rep = .5, mud = 0, metal = 0, rough = 1, grime = .5, flat = false, bump = 1, name, base = null, keep = 1 } = o;
+  const { layer, tint = [1, 1, 1], rep = .5, mud = 0, metal = 0, rough = 1, grime = .5, flat = false, bump = 1, name, base = null, keep = 1, see = false } = o;
   const f = v => Number(v).toFixed(3);
   return photo({ flatShading: flat, side: o.side || THREE.FrontSide, roughness: rough }, {
-    key: 'gear' + name, vcommon: BOXV,
+    see, key: 'gear' + name, vcommon: BOXV,
     vert: `vec3 transformed=position; vRest=position; vFace=normal;
       #ifdef USE_INSTANCING
       vRest=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz))+vec3(instanceMatrix[3].x*.37,0.,instanceMatrix[3].z*.37); mat3 iq=mat3(instanceMatrix); vAx=normalMatrix*iq[0]; vAy=normalMatrix*iq[1]; vAz=normalMatrix*iq[2];
@@ -226,6 +229,7 @@ export function makeMaterials() {
   M.fender = g({ name: 'fender', layer: L.PAINT, tint: [.95, .82, .5], rep: .5, base: [.60, .315, .018], keep: .22, lum: .42, mud: .9, rough: 1.7, grime: .62, side: THREE.DoubleSide });
   M.green = g({ name: 'green', layer: L.GREEN, tint: [.95, .95, .95], rep: .42, base: [.075, .115, .085], keep: .34, lum: .13, mud: .8, rough: 1.6, grime: .6 });
   M.rust = g({ name: 'rust', layer: L.RUST, tint: [1.2, 1.15, 1.1], rep: .5, metal: .35 });
+  M.rod = g({ name: 'rod', layer: L.RUST, tint: [1.2, 1.15, 1.1], rep: .5, metal: .35, see: true });
   M.fence = g({ name: 'fence', layer: L.FENCE, tint: [.86, .86, .83], rep: .5, mud: .7, rough: 1.3, grime: .7 });
   M.conc = g({ name: 'conc', layer: L.WALL, tint: [1, 1, .97], rep: .35, mud: .6, grime: .6 });
   const m = o => new THREE.MeshStandardMaterial(o);

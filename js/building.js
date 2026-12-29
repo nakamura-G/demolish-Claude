@@ -152,6 +152,15 @@ export class Cells {
     }
   }
 
+  // 低い残骸か（重機が乗り上げて砕いてよい、壊し残しのかけら）
+  isStub(i) {
+    const seen = new Set([i]), q = [i]; let high = 0;
+    for (let m = 0; m < q.length; m++) {
+      const k = q[m]; if (this.gy[k] > 2) high++; if (high && q.length > 26) return false; if (q.length > 300) return true;
+      for (let d = 0; d < 6; d++) { const j = this.at(this.gx[k] + DIR[d][0], this.gy[k] + DIR[d][1], this.gz[k] + DIR[d][2]); if (j >= 0 && !seen.has(j)) { seen.add(j); q.push(j); } }
+    }
+    return true;
+  }
   damage(i, amount, vx, vy, vz, speed) {
     this.hp[i] -= amount;
     if (this.hp[i] <= 0) { this.break(i, vx, vy, vz, speed); return true; }
@@ -178,6 +187,7 @@ export class Cells {
     let alive = 0;
     for (const i of B.cells) { cost[i] = 999; if (state[i] === 1) { alive++; if (gy[i] === 0 && type[i] !== T.WIN) { cost[i] = 0; buckets[0].push(i); } } }
     if (!alive) return;
+    if (alive <= Math.max(6, B.cells.length * .06)) { this.release(B.cells.filter(i => state[i] === 1), null, false); return; }   // 壊し残しがわずかなら、ひとりでに崩れる
     for (let k = 0; k <= lim; k++) {
       const q = buckets[k];
       for (let m = 0; m < q.length; m++) {

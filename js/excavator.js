@@ -23,7 +23,7 @@ export class Excavator {
   }
 
   reset(x, z) {
-    this.x = x; this.z = z; this.track = Math.PI / 2; this.vel = 0; this.turn = 0; this.vx = 0; this.vz = 0; this.held = false; this.settle = 0;
+    this.x = x; this.z = z; this.track = Math.PI / 2; this.vel = 0; this.turn = 0; this.vx = 0; this.vz = 0; this.held = false; this.settle = 0; this.H = 0;
     this.r = 6.2; this.yaw = Math.PI / 2; this.y = 3.2; this.c = 0;
     this.vr = 0; this.vyaw = 0; this.vy = 0; this.vc = 0;
     this.mode = 'open'; this.modeT = 0; this.stage = 1; this.bite = 0; this.behind = 1.15; this.loadN = 0; this.biting = false; this.curling = false; this.sided = false; this.home = null;
@@ -40,15 +40,16 @@ export class Excavator {
     finishPose(P);
   }
 
-  scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; this.stage = this.y < LOW + 1.2 ? 0 : 1; this.bite = 0; this.home = this.yaw; } }
+  scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; this.stage = this.H < .3 ? 0 : 1; this.H = 0; this.bite = 0; this.home = this.yaw; } }
   dump() { if (this.mode === 'closed') { this.mode = 'dump'; this.modeT = 0; } }
 
   // 1/60秒。input: { stick:{x,y}（x=右, y=手前）, target:{x,y,z,kind}|null }
   update(dt, input, env) {
     copyPose(this.prev, this.pose);
     this.modeT += dt;
-    if (this.mode === 'dump' && this.modeT > 1.3) { this.mode = 'open'; this.modeT = 0; this.hold = null; }
-    const t = input.target; if (t && this.mode === 'open') this.home = null;
+    if (this.mode === 'dump' && this.modeT > 1.5) { this.mode = 'open'; this.modeT = 0; this.hold = null; }
+    const t = input.target, lv = input.lever, lm = Math.hypot(lv.x, lv.y); if ((t || lm > .1 || input.h) && this.mode === 'open') this.home = null;
+    if (this.mode === 'open') this.H = clamp(this.H + input.h * 3.4 * dt, 0, 5.4);   // 高さボタン。0 なら地面を掻く高さ
 
     // --- 走行。倒した向きへ、そのまますぐ動く。履帯の向きは近いほう（前か後ろ）へ追いつかせるだけで、腕は回さない ---
     const m = Math.hypot(input.move.x, input.move.z), top = 4.7 / (1 + this.drag * .5), k = 26 * dt;
@@ -62,15 +63,16 @@ export class Excavator {
     const go = gx * Math.cos(this.track) - gz * Math.sin(this.track); this.trackPos[0] += (go - tn * 1.15) * dt; this.trackPos[1] += (go + tn * 1.15) * dt;
 
     // --- 腕の目標 ---
+    const slow = 1 / (1 + this.drag * .9), w = 10.5 * (0.55 + .45 * slow);
     let tr = this.r, tyaw = this.yaw, ty = this.y, tc = 0, rise = 1;
     const closed = this.mode !== 'open', hop = env.hopperDist(this.pose.x, this.pose.z);
-    if (this.mode === 'closed') tc = CLOSED; else if (this.mode === 'dump') tc = DUMP + (this.modeT > .5 ? Math.sin(this.modeT * 34) * .28 : 0);
+    if (this.mode === 'closed') tc = CLOSED; else if (this.mode === 'dump') tc = DUMP + (this.modeT > 1 ? Math.sin(this.modeT * 22) * .06 : 0);
     this.biting = false; this.curling = false;
     if (this.mode === 'closed' && this.stage === 0) {
       // すくう: 刃を寝かせて手前へ引き込み、いっぱいになるか引ききったら手首を返す
       this.bite += Math.max(0, -this.vr) * dt;
       this.biting = true; tc = 0; ty = LOW - .05;   // 刃先は地面につけたまま（先に寝かせると小さい瓦礫が下を抜ける）
-      tr = this.r - .6; rise = .8;
+      if (this.y > LOW + .35) { tr = this.r; this.modeT = 0; } else tr = this.r - .6; rise = .8;
       if (this.bite > 2.6 || this.modeT > .95 || (this.loadN > 95 && this.bite > .8)) { this.stage = 1; this.modeT = 0; }
     } else if (t) {
       const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez);
@@ -92,27 +94,32 @@ export class Excavator {
       // 投入が済んだら、さっき掻いていた向きへ腕を戻す
       const e = wrap(this.home - this.yaw); tyaw = this.yaw + e; tr = 6.6; ty = 3.6; if (Math.abs(e) < .08 && Math.abs(this.vyaw) < .3) this.home = null;
     } else {
-      this.planted = this.mode === 'open' && this.y < LOW + .22;
+      // レバー: 左右=旋回、前=伸ばす、手前=引く。前へは少し持ち上げて伸び、引くと地面に下ろして掻き寄せる
+      const cv = v => v * (.45 + .55 * Math.abs(v)), dv = input.stick, ds = Math.hypot(dv.x, dv.y); this.planted = this.mode === 'open' && this.y < LOW + .22;
+      let sw = -cv(lv.x) * (closed ? 1.7 : 1.5), re = -cv(lv.y) * 5.6;
+      if (ds > .12 && Math.abs(lv.x) < .15) sw -= dv.x * .85 * (dv.y > 0 ? 1 - dv.y : 1);          // 走る向きへ、腕と視点がゆっくりついていく
       if (this.mode === 'closed') ty = CARRY_Y;
-      else if (this.mode === 'dump') { ty = Math.max(this.y, CARRY_Y); }
-      else if (this.y < LOW + .5) ty = LOW; else ty = Math.max(this.y, 3.2);
+      else if (this.mode === 'dump') { ty = Math.max(this.y, CARRY_Y); sw = re = 0; }
+      else if (this.H > .15) ty = LOW + this.H;
+      else if (lv.y > .15) { ty = LOW; re *= clamp(1.15 - (this.y - LOW), .1, 1); }
+      else ty = lm > .15 || ds > .12 ? LOW + 1.15 : LOW;
+      if (re > 0) re = Math.min(re, (FOOT.x + Math.sqrt(Math.max(1, (L1 + L2 - .1) ** 2 - (Math.max(ty, this.y) - FOOT.y) ** 2)) - this.r) * w);
+      tr = this.r + re / w; tyaw = this.yaw + sw / w;
     }
     if (this.sided) this.sideT = .5; else this.sideT = Math.max(0, (this.sideT || 0) - dt);
     if (this.mode === 'closed' && this.sideT > 0) { this.stage = 1; ty = CARRY_Y; tr = Math.min(tr, this.r); }   // 破砕機の横腹に当たったら、まず真上へ逃がす
     else if (this.mode === 'closed' && this.stage === 1) { if (this.c < 1.05) { this.curling = true; ty = Math.min(this.y, LOW - .1 - .35 * Math.sin(this.c)); tr = Math.max(this.r - .9, 3.9); } else tr = Math.max(tr, 4.4); }   // 返しながらも手前へ押し込み、口の前の分まで乗せる
-    if (this.mode === 'open' && hop < .9 && this.y > 2.2) ty = Math.max(ty, 4.2);
+    if (this.mode === 'open' && hop < 1.5) ty = Math.max(ty, 4.2);                    // 回収箱は上をよける
     // 抱えて旋回する間は腕をたたみ、こぼれにくくする
     if (this.mode === 'closed' && this.stage === 1 && Math.abs(tyaw - this.yaw) > .7) tr = Math.min(tr, 5.6);
     tr = clamp(tr, REACH.min, REACH.max);
 
     // --- 動かす（目標へ素早く、荷が重いほど少し鈍く）---
-    const slow = 1 / (1 + this.drag * .9);
-    const w = 10.5 * (0.55 + .45 * slow);
     const spring = (v, e, max, acc) => { const wantV = clamp(e * w, -max, max); return v + clamp(wantV - v, -acc * dt, acc * dt); };
     this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? (this.held ? Math.min(2.9, 16 / this.r) : Math.min(2.2, 10.5 / this.r)) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow)) * rise, closed ? (this.held ? 11 : 6.5) : 13);
     this.vr = spring(this.vr, tr - this.r, (closed ? 5 : 9 * (.5 + .5 * slow)) * rise, closed ? 16 : 60);
     this.vy = spring(this.vy, ty - this.y, 7.5, 50);
-    const cw = this.biting ? 1.6 : this.curling ? 4.6 : this.mode === 'dump' ? 7 : this.mode === 'closed' ? 3.4 * (.7 + .3 * slow) : 4.2;
+    const cw = this.biting ? 1.6 : this.curling ? 4.6 : this.mode === 'dump' ? 3.4 : this.mode === 'closed' ? 3.4 * (.7 + .3 * slow) : 4.2;
     this.vc += clamp(clamp((tc - this.c) * 9, -cw, cw) - this.vc, -30 * dt, 30 * dt);
 
     // 抱えて落ち着いたら荷を固定してよい、という合図

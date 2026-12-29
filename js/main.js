@@ -13,9 +13,9 @@ function photo(w = 360) { render(true); const c = document.createElement('canvas
 const render = sh => { if (sh) renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); };
 
 async function goSite(id, quick) {
-  if (busy) return; busy = true; const l = LOTS[id]; if (!quick) { UI.card(l.d.name, l.name, l.d.note); await wait(420); } await paint(); if (mode === 'fac') Fac.leave(); else if (mode === 'site') Play.leave(); await Play.enter(id); mode = 'site'; $('play').hidden = false; $('fac').hidden = true; UI.toolView(); acc = 0; Play.camera_(1); Play.draw(1 / 60, 0); if (lotOf(id).st === 'ruin') UI.setBefore(null); await paint(); if (lotOf(id).st === 'ruin') { render(true); if (Play.G.prog < .02) UI.setBefore(null); } touch(); flush(); UI.hud(); if (!quick) { UI.cardOff(); teach(); } busy = false;
+  if (busy) return; busy = true; const l = LOTS[id]; if (!quick) { UI.card(l.d.name, l.name, l.d.note); await wait(420); } await paint(); if (mode === 'fac') Fac.leave(); else if (mode === 'site') Play.leave(); await Play.enter(id); mode = 'site'; document.body.className = ''; $('play').hidden = false; $('fac').hidden = true; UI.toolView(); acc = 0; Play.camera_(1); Play.draw(1 / 60, 0); if (lotOf(id).st === 'ruin') UI.setBefore(null); await paint(); if (lotOf(id).st === 'ruin') { render(true); if (Play.G.prog < .02) UI.setBefore(null); } touch(); flush(); UI.hud(); if (!quick) { UI.cardOff(); teach(); } busy = false;
 }
-async function goFac(id) { if (busy) return; busy = true; const l = LOTS[id]; UI.card(l.name, '工場用地', '設備を置いて、瓦礫を資材に変える'); await wait(420); await paint(); if (mode === 'site') Play.leave(); else if (mode === 'fac') Fac.leave(); Fac.enter(id); mode = 'fac'; $('play').hidden = true; $('fac').hidden = false; $('siteN').textContent = `${l.d.name}　${l.name}`; acc = 0; await paint(); UI.cardOff(); busy = false; flush(true); }
+async function goFac(id) { if (busy) return; busy = true; const l = LOTS[id]; UI.card(l.name, '工場用地', '設備を置いて、瓦礫を資材に変える'); await wait(420); await paint(); if (mode === 'site') Play.leave(); else if (mode === 'fac') Fac.leave(); Fac.enter(id); mode = 'fac'; document.body.className = 'fac'; $('play').hidden = $('goal').hidden = true; $('fac').hidden = false; $('siteN').textContent = `${l.d.name}　${l.name}`; acc = 0; await paint(); UI.cardOff(); busy = false; flush(true); }
 on('go', id => { if (mode === 'site' && Play.G.on && Play.G.id === id) return; goSite(id); }); on('fac', goFac); on('redo', async () => { if (mode !== 'site' || busy) return; busy = true; UI.card('', 'もう一度', ''); await wait(300); await Play.redo(); UI.toolView(); UI.cardOff(); busy = false; }); on('nextgen', () => { SV.gen++; SV.lot = 0; SV.fac = {}; touch(); flush(true); goSite(0); });
 on('clear', id => { const bonus = Math.round((lotOf(id).yen || 0) * .15); setTimeout(() => { if (mode !== 'site' || Play.G.id !== id) return; earn(bonus, 0, 0, 'bonus'); UI.cleared(id, photo(), bonus); flush(true); }, 2600); });
 
@@ -55,12 +55,12 @@ function loop(now) {
 }
 function tick(ms) {
   const dt = ms / 1000, time = performance.now() / 1000, paused = UI.open_() || busy, t0 = performance.now(); let n = 0;
-  if (mode === 'site') {
+  if (busy) { /* 場面の入れ替え中 */ } else if (mode === 'site') {
     keyStick(); const G = Play.G; if (!paused) { let k = 1; if (G.slow > 0) { G.slow -= dt; k = .5; } acc += dt * k; } Play.camera_(dt); Play.track(); while (acc >= 1 / 60 - .0008 && n < 3) { Play.step(); acc -= 1 / 60; n++; } if (n === 3) acc = 0; teaching(dt);
   } else if (mode === 'fac') Fac.update(paused ? 0 : dt, time); else title(dt);
   if (mode !== 'fac' && !paused) Fac.background(dt);
   const t1 = performance.now(); if (mode === 'site' && !busy) Play.draw(dt, time); dust.update(dt); chips.update(dt); UI.frame(dt); const t2 = performance.now();
-  if ((uiT += dt) > .2) { uiT = 0; if (!$('hud').hidden) { if (mode === 'site') UI.hud(); else { UI.goal(); Fac.hud(); } } } if ((saveT += dt) > 12) { saveT = 0; if (mode === 'site') Play.keep(); flush(); }
+  if ((uiT += dt) > .2) { uiT = 0; if (!$('hud').hidden) { if (busy) { } else if (mode === 'site') UI.hud(); else Fac.hud(); } } if ((saveT += dt) > 12) { saveT = 0; if (mode === 'site') Play.keep(); flush(); }
   if (rf++ % Q.sh === 0 && (rf < 9 || mode !== 'site' || Play.shadowBusy() || view.glide)) renderer.shadowMap.needsUpdate = true; if (!manual) renderer.render(scene, camera); const t3 = performance.now();
   Q.cpu += (t3 - t0 - Q.cpu) * .05; Q.gap += (Math.min(100, ms) - Q.gap) * .05; perf.phys = t1 - t0; perf.sync = t2 - t1; perf.draw = t3 - t2;
 }

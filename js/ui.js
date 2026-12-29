@@ -47,7 +47,7 @@ export const closeTray = () => { tray.hidden = true; };
 
 // ---------- 店 ----------
 let tab = 'tool'; const X = `<button class="ic" data-x aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-function bars(s) { const n = ['壊す力', '運ぶ量', '速さ']; return `<p>${n.map((t, i) => `${t} <span class="num">${'▮'.repeat(Math.max(1, Math.round(s[i] / 2)))}</span>`).join('　')}</p>`; }
+function bars(s) { const n = ['壊す力', '運ぶ量', '速さ']; return `<div class="stat">${n.map((t, i) => `<span>${t}<i><u style="width:${s[i] * 10}%"></u></i></span>`).join('')}</div>`; }
 const price = (p, label, cls) => `<button class="btn ${SV.yen >= p ? 'go' : 'no'}" ${cls}>${label}<span class="num">${yenS(p)}</span></button>`;
 export function shop(t) {
   if (t) tab = t; closeTray(); sheet.hidden = false; const list = tab === 'tool' ? TOOLS.map(q => {

@@ -24,7 +24,8 @@ export const G = { on: false, id: 0, t: 0, u: 1, slow: 0, brokeN: 0, kg0: 1, kg:
 // ---------- 瓦礫の描画 ----------
 const CAP = [900, 900, 700, 900, 340, 220, 900, 700, 500, 1500, 1500, 1100, 700, 900, 700, 120], obj = new THREE.Object3D(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), v2 = new THREE.Vector2(), v3 = new THREE.Vector3(), vv = new THREE.Vector3();
 // 1種類につき A=近くの大きな破片（細かい形）と B=小さく映る破片（簡単な形）。画面に入る物だけを毎回詰めて描く
-const shapes = debrisShapes().map((s, i) => {
+export const SG = debrisShapes();
+const shapes = SG.map((s, i) => {
   const mk = (a, n) => { const g = new THREE.BufferGeometry(); for (const k in s.geo.attributes) g.setAttribute(k, s.geo.attributes[k]); g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(CAP[i]), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(a, n); const m = new THREE.InstancedMesh(g, s.mat, CAP[i]); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); return m; };
   const A = mk(0, s.hi), B = mk(s.hi, s.lo), q = { A, B, n: 0, cap: CAP[i], far: i === 4 ? 3.8 : 2.1, a: new Int16Array(CAP[i]), b: new Int16Array(CAP[i]), c: new Int16Array(CAP[i]), na: 0, nb: 0, nc: 0 };
   A.onBeforeShadow = () => A.geometry.setDrawRange(s.hi, s.lo); A.onAfterShadow = () => A.geometry.setDrawRange(0, s.hi); B.onBeforeShadow = () => { B.count = q.nb + q.nc; }; B.onAfterShadow = () => { B.count = q.nb; };   // 画面のすぐ外の物は影だけ落とす
@@ -99,7 +100,7 @@ C.on = {
 const CLS = { exc: Excavator, ldr: Loader, doz: Dozer, crn: Crane }, made = {}; let man = null; const paints = {};
 import { gearMaterial, L } from './looks.js';
 const paintOf = id => paints[id] || (paints[id] = { mini: [.62, .27, .02], loader: null, mid: null, dozer: null, ball: [.42, .07, .045], long: [.07, .17, .28], bigldr: null, titan: [.5, .52, .5] }[id] && gearMaterial({ name: 'pt' + id, layer: L.PAINT, tint: [.95, .82, .5], rep: .5, base: { mini: [.62, .24, .02], ball: [.40, .06, .04], long: [.06, .155, .26], titan: [.46, .47, .45] }[id], keep: id === 'titan' ? .2 : .07, lum: .42, mud: .85, rough: 1.6, grime: .62 }));
-const machine = id => { const t = TOOL[id]; if (t.cls === 'man') return man || (man = new Worker(M)); return made[id] || (made[id] = new CLS[t.cls](M, { ...t, paint: paintOf(id) })); };
+export const machine = id => { const t = TOOL[id]; if (t.cls === 'man') return man || (man = new Worker(M)); return made[id] || (made[id] = new CLS[t.cls](M, { ...t, paint: paintOf(id) })); };
 const scaleOf = (id, u) => { const t = TOOL[id]; if (t.cls === 'man') return clamp(1 / u, .72, 1.7); return clamp(t.size * (1 + tune(id) * .06) / u, t.cls === 'exc' ? .42 : .4, t.max); };
 export let ex = null, tool = 'hammer'; const autos = [], bodies = [];
 const input = { stick: { x: 0, y: 0 }, move: { x: 0, z: 0 }, lift: 0, target: null }, idle = { move: { x: 0, z: 0 }, lift: 0, target: null }; export { input };
@@ -359,7 +360,7 @@ function collect(dt) {   // 回収口に落ちた分をお金にする
   if (!pit.queue.length) return; const seen = new Set(); let q = 0, big = 0; void dt;
   for (const i of pit.queue) {
     if (seen.has(i) || !D.alive[i]) continue; seen.add(i); if (++q > 9) break; const kg = D.mass[i], mat = MAT_OF[D.shape[i]], y = rawYen(mat, kg); earn(y, kg, mat, 'raw'); SV.pool[mat] += kg; G.yen += y; G.n++; G.popYen += y; G.popN++; G.popT = 1.1; pit.active = Math.min(1.4, pit.active + .25); pit.eaten += kg; big += D.r[i];
-    if (Math.random() < .35) dust.add(D.x[i], .1, D.z[i], rand(.9, 1.7), .3, rand(.8, 1.6), rand(-.4, .4), rand(.5, 1.3), rand(-.4, .4)); if (Math.random() < .5) { const v = rand(.35, .55); chips.add(D.x[i], .1, D.z[i], rand(-.6, .6), rand(1, 2.6), rand(-.6, .6), v, v * .94, v * .86); } if (mat === 3) snd.metal(.4); if (mat === 4) { snd.coin(8); emit('copper', y); } drop(i);
+    if (Math.random() < .35) dust.add(D.x[i], .1, D.z[i], rand(.9, 1.7), .3, rand(.8, 1.6), rand(-.4, .4), rand(.5, 1.3), rand(-.4, .4)); if (Math.random() < .4) { const v = rand(.14, .3); chips.add(D.x[i], -.4, D.z[i], rand(-.8, .8), rand(1.5, 3.4), rand(-.8, .8), v, v * .92, v * .82); } if (mat === 3) snd.metal(.4); if (mat === 4) { snd.coin(8); emit('copper', y); } drop(i);
   }
   if (q) { snd.gulp(clamp(q / 9, .15, 1)); if (G.popN % 4 < q) snd.coin(G.popN / 6 | 0); if (q > 6) view.trauma = Math.min(.45, view.trauma + .04); } void big;
 }
@@ -385,7 +386,7 @@ function effects(dt) {
 function check() {
   if (!ex.held || frame % 60 === 0) G.load = ex.B.hw ? D.load(ex.pose, ex.B, ex.id) : { n: 0, mass: 0, value: 0 }; if (G.done) return; G.prog = clamp(1 - remain() / G.kg0, 0, 1); const clear = !C.standing && !C.islands.length && G.brokeN + G.n > 5;
   if (clear && !G.finish && D.count < 240) { G.finish = true; snd.register(); emit('say', '<b>仕上げ</b>：押し板やバケットが、周りの破片も寄せます', 7); }
-  if (clear && D.count <= 14) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); SV.pool[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.time = Math.round(G.time); st.yen = Math.round(G.yen); touch(); delLot(SV.gen + ':' + G.id); snd.fanfare(); emit('clear', G.id); }   // 最後の数個は自動で片付ける
+  if (clear && D.count <= 18) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); SV.pool[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.time = Math.round(G.time); st.yen = Math.round(G.yen); touch(); delLot(SV.gen + ':' + G.id); snd.fanfare(); emit('clear', G.id); }   // 最後の数個は自動で片付ける
 }
 pit.guide = new Uint8Array(MAXD);
 

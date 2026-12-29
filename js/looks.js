@@ -196,7 +196,7 @@ export function groundMaterial(mask) {
   const m = photo({}, {
     key: 'ground', off: '.2', fcommon: 'uniform sampler2D tMask;',
     vert: '#include <begin_vertex>',
-    frag: `vec2 mu=vWp.xz/48.+.5; vec2 q=vWp.xz*uU; bool in_=mu.x>0.&&mu.x<1.&&mu.y>0.&&mu.y<1.; vec4 mk=in_?texture2D(tMask,mu):vec4(.62,0.,0.,1.);
+    frag: `vec2 mu=vWp.xz/48.+.5; vec2 q=vWp.xz*pow(uU,.55); bool in_=mu.x>0.&&mu.x<1.&&mu.y>0.&&mu.y<1.; vec4 mk=in_?texture2D(tMask,mu):vec4(.62,0.,0.,1.);
       float b1=fb(q*.11+2.), b2=fb(q*.45);
       vec3 s=mix(pc(q*.37,6.),pc(q.yx*.21+.4,6.),.45)*(1.0+.75*b1); vec3 d=pc(q*.4,7.)*(.8+.55*b2), r=pc(q*.42+.3,8.)*.72;
       vec4 ns=pn(q*.37,6.), nd=pn(q*.4,7.); ns.xy*=1.3;
@@ -218,7 +218,7 @@ export function gearMaterial(o) {
   if (!flat && !see) { m.userData.gear = GEARS.length / 16; GEARS.push(layer, rep, mud, metal, ...tint, grime, ...(base || [0, 0, 0]), base ? keep : 1, bump, lum, rough, 0); }
   return m;
 }
-const GEARS = [], GMAX = 44;
+const GEARS = [], GMAX = 64;
 function gearShader({ side, flat, see, name, rough }, p, all = false) {
   const flats = 'flat varying vec4 vG0; flat varying vec4 vG1; flat varying vec4 vG2; flat varying vec4 vG3;';
   return photo({ flatShading: flat, side: side || THREE.FrontSide, roughness: rough }, {

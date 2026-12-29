@@ -108,6 +108,7 @@ function window_(i, a, b, c, lod) {
   const xs = (C.ext[i] & 3) > 0, sg = C.ext[i] & (1 | 16) ? 1 : -1, w = (x, y, z) => { const j = at(x, y, z); return j >= 0 && C.type[j] === T.WIN; }, cx = OX + (a + .5) * S + (xs ? sg * .12 : 0), cy = (b + .5) * S, cz = OZ + (c + .5) * S + (xs ? 0 : sg * .12), H = S / 2;
   const L = xs ? w(a, b, c - 1) : w(a - 1, b, c), R = xs ? w(a, b, c + 1) : w(a + 1, b, c), U = w(a, b + 1, c), D = w(a, b - 1, c), t = .035, st = h1(a * 3 + 1, b * 3, c * 3);
   const box = (u, y, ww, hh, dd) => xs ? bar(cx, cy + y, cz + u, dd, hh, ww) : bar(cx + u, cy + y, cz, ww, hh, dd);
+  if (lod) { pen(SURF.GLASS, GREY); const q = [[-H, -H], [H, -H], [H, H], [-H, H]].map(([u, y]) => xs ? [cx, cy + y, cz + u] : [cx + u, cy + y, cz]); poly((xs ? sg > 0 : sg < 0) ? q.reverse() : q, xs ? [sg, 0, 0] : [0, 0, sg]); return; }   // 遠景の窓は暗い面だけ
   pen(SURF.FRAME, C.blds[C.bld[i]].frame || GREY);
   if (!U) box(0, H - t / 2, S, t, .1); if (!D) box(0, -H + t / 2, S, t, .13); if (!L) box(-H + t / 2, 0, t, S, .09); if (!R) box(H - t / 2, 0, t, S, .09); if (!lod && L && st > .3) box(-H, 0, t, S, .06);
   pen(SURF.GLASS, GREY); const P2 = (u, y) => xs ? [cx, cy + y * H, cz + u * H] : [cx + u * H, cy + y * H, cz], n = xs ? [sg, 0, 0] : [0, 0, sg], flip = xs ? sg > 0 : sg < 0;
@@ -147,8 +148,9 @@ function emit(list, lod) {
     if (t === T.WIN) { window_(i, a, b, c, lod); continue; }
     const lk = li(a, b, c), sk = SKINS[C.skin[i]], ext = C.ext[i], tint = B.tint || GREY, od = C.orig[i];
     for (let d = 0; d < 6; d++) {
-      if (d === 3 && b === 0) continue; if (loc[lk + (d & 1 ? -1 : 1) * STR[d >> 1]] >= 0) continue; const br = (od >> d & 1) === 1;
+      if (d === 3 && b === 0) continue; if (loc[lk + (d & 1 ? -1 : 1) * STR[d >> 1]] >= 0) continue; const br = (od >> d & 1) === 1; if (lod && !br && !(ext >> d & 1) && (d !== 2 || C.at(a, b + 3, c) >= 0 || C.at(a, b + 5, c) >= 0)) continue;
       if (br) pen(sk.cut, GREY); else if (ext >> d & 1) { pen(d === 2 ? sk.top : sk.ext, d === 2 ? B.roofTint || GREY : tint); } else pen(d === 2 ? sk.floor : d === 3 ? sk.under : sk.in, d > 3 || d < 2 ? B.inTint || GREY : GREY);
+      if (lod && (br || !(ext >> d & 1))) col = br ? [120, 118, 112] : [62, 62, 60];   // 遠景は影を計算しないので、中を暗く塗っておく
       face(a, b, c, d, br, lod);
       if (lod) continue;
       if (br && sk.rebar) rebar(a, b, c, d, i); if (br && sk.lath) lath(a, b, c, d, i);

@@ -40,7 +40,7 @@ export class Stage {
       #include <colorspace_fragment>
       }` })); this.sky.frustumCulled = false; this.sky.renderOrder = -10; scene.add(this.sky);
     this.groundMat = groundMaterial(this.maskTex); this.ground = new THREE.Mesh(new THREE.BufferGeometry(), this.groundMat); this.ground.receiveShadow = true; scene.add(this.ground); this.cutGround(true);
-    this.around(AS); this.pitModel(); this.far = new THREE.Group(); scene.add(this.far); this.farMat = buildingMaterial(); this.farCache = new Map(); this.C2 = null;
+    this.around(AS); this.pitModel(); this.far = new THREE.Group(); scene.add(this.far); this.farMat = buildingMaterial(false, THREE.DoubleSide); this.farCache = new Map(); this.C2 = null;
     this.weeds();
   }
   // 地面。回収口の所だけ穴をあける
@@ -58,14 +58,15 @@ export class Stage {
   flush() { if (this.dirty) { this.maskTex.needsUpdate = true; this.dirty = false; } }
 
   around(AS) {
-    const { scene, M } = this, G = this.fenceG = new THREE.Group(); scene.add(G); const r = RND(11);
+    const { scene, M } = this, G0 = this.outer = new THREE.Group(), FG = this.fence = new THREE.Group(); let G = FG; scene.add(G0, FG); const r = RND(11);
     const inst = (g, m, n, f, shadow = true) => { const o = new THREE.InstancedMesh(g, m, n), d = new THREE.Object3D(); for (let i = 0; i < n; i++) { d.scale.set(1, 1, 1); d.rotation.set(0, 0, 0); f(d, i); d.updateMatrix(); o.setMatrixAt(i, d.matrix); } o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = true; G.add(o); return o; };
     const F = 21.2, W = 2.12, N = 20, put = (d, i, off, y) => { const s = i / N | 0, k = (i % N) * W - F + W / 2, e = F + off; d.position.set(s < 2 ? k : (s === 2 ? -e : e), y, s < 2 ? (s ? e : -e) : k); d.rotation.y = s < 2 ? 0 : Math.PI / 2; if (s === 3 && Math.abs(k - this.pit.z) < 6) d.scale.setScalar(0); };   // 右手は搬出口をあける
-    const rib = new THREE.BoxGeometry(W - .02, 2.7, .05, 24, 1, 1), p = rib.attributes.position; for (let i = 0; i < p.count; i++) { const k = Math.round((p.getX(i) / (W - .02) + .5) * 24); p.setZ(i, p.getZ(i) + (k % 4 < 2 ? .035 : -.035)); } rib.computeVertexNormals();
+    const rib = new THREE.BoxGeometry(W - .02, 2.7, .05, 12, 1, 1), p = rib.attributes.position; for (let i = 0; i < p.count; i++) { const k = Math.round((p.getX(i) / (W - .02) + .5) * 12); p.setZ(i, p.getZ(i) + (k % 2 ? .035 : -.035)); } rib.computeVertexNormals();
     const miss = i => r() < .1; const gone = Array.from({ length: N * 4 }, (_, i) => miss(i));
     inst(rib, M.fence, N * 4, (d, i) => { put(d, i, 0, 1.42); d.rotation.z = (r() - .5) * .04; d.rotation.x = (r() - .5) * .03; d.position.y += (r() - .5) * .08; if (gone[i]) { d.scale.setScalar(0); } });
     inst(chamfer(.1, 3.0, .1, .015), M.rust, N * 4, (d, i) => { put(d, i, .12, 1.45); const s = i / N | 0; if (s < 2) d.position.x -= W / 2; else d.position.z -= W / 2; }); inst(chamfer(W, .07, .07, .012), M.rust, N * 8, (d, i) => put(d, i % (N * 4), .12, i < N * 4 ? .7 : 2.3));
     for (let i = 0; i < 6; i++) { const o = AS.models.barrier.clone(); o.scale.setScalar(1.15); const s = i < 3; o.position.set(s ? 20.4 : -20.2, 0, s ? 14.5 + i * 2 : -13 + i * 3.4); o.rotation.y = Math.PI / 2 + (r() - .5) * .3; G.add(o); }
+    G = G0;
     // 敷地のまわりの道路
     const road = gearMaterial({ name: 'road', layer: L.ASPHALT, rep: .3, tint: [.62, .62, .62], grime: .4, bump: .8 }), curb = M.conc, R0 = 22.6, R1 = 29.5; const strip = (x0, z0, x1, z1, y, m) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), m); o.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); o.receiveShadow = true; G.add(o); };
     strip(-170, R0, 170, R1, .03, road); strip(-170, -R1, 170, -R0, .03, road); strip(R0, -170, R1, 170, .035, road); strip(-R1, -170, -R0, 170, .035, road); void curb;
@@ -79,7 +80,7 @@ export class Stage {
 
   // 雑草。はり付けた絵ではなく、細い葉の形
   weeds() {
-    const P = [], N = [], T = [], r = RND(77); for (let i = 0; i < 16; i++) { const a = r() * 6.283, h = .25 + r() * .5, w = .016 + r() * .014, b = .08 + r() * .22, x0 = Math.cos(a) * r() * .1, z0 = Math.sin(a) * r() * .1, px = -Math.sin(a) * w, pz = Math.cos(a) * w, Q = [0, .5, 1].map(t => [x0 + Math.cos(a) * b * t * t, h * t * (1 - t * .15), z0 + Math.sin(a) * b * t * t, 1 - t * .9]); for (let k = 0; k < 2; k++) { const u = Q[k], v = Q[k + 1], A = [u[0] - px * u[3], u[1], u[2] - pz * u[3]], B = [u[0] + px * u[3], u[1], u[2] + pz * u[3]], C = [v[0] + px * v[3], v[1], v[2] + pz * v[3]], D = [v[0] - px * v[3], v[1], v[2] - pz * v[3]]; for (const p of [A, B, C, A, C, D]) { P.push(...p); N.push(Math.cos(a) * .3, .95, Math.sin(a) * .3); T.push(p[1] / .7); } } }
+    const P = [], N = [], T = [], r = RND(77); for (let i = 0; i < 11; i++) { const a = r() * 6.283, h = .25 + r() * .5, w = .016 + r() * .014, b = .08 + r() * .22, x0 = Math.cos(a) * r() * .1, z0 = Math.sin(a) * r() * .1, px = -Math.sin(a) * w, pz = Math.cos(a) * w, Q = [0, .5, 1].map(t => [x0 + Math.cos(a) * b * t * t, h * t * (1 - t * .15), z0 + Math.sin(a) * b * t * t, 1 - t * .9]); for (let k = 0; k < 2; k++) { const u = Q[k], v = Q[k + 1], A = [u[0] - px * u[3], u[1], u[2] - pz * u[3]], B = [u[0] + px * u[3], u[1], u[2] + pz * u[3]], C = [v[0] + px * v[3], v[1], v[2] + pz * v[3]], D = [v[0] - px * v[3], v[1], v[2] - pz * v[3]]; for (const p of [A, B, C, A, C, D]) { P.push(...p); N.push(Math.cos(a) * .3, .95, Math.sin(a) * .3); T.push(p[1] / .7); } } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aH', new THREE.Float32BufferAttribute(T, 1));
     const m = photo({ side: THREE.DoubleSide }, { key: 'weed', vcommon: 'attribute float aH; varying float vH; varying float vS;', vert: 'vec3 transformed=position; vH=aH; vS=fract(instanceMatrix[3].x*3.7+instanceMatrix[3].z*1.9);', fcommon: 'varying float vH; varying float vS;', frag: 'pCol=mix(vec3(.05,.052,.02),mix(vec3(.17,.2,.06),vec3(.34,.29,.13),vS*vS),vH)*(.8+.5*vn(vWp.xz*3.)); pRough=.85;' });
     this.weed = new THREE.InstancedMesh(g, m, 420); this.weed.receiveShadow = true; this.weed.frustumCulled = false; this.weed.count = 0; this.scene.add(this.weed); this.wp = [];

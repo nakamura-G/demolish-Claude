@@ -302,7 +302,7 @@ function outOf(X, Z, R, cx, cz, hx, hz) {
 // 壊し残しの低いかけらは、重機が当たれば砕ける（建物の本体は砕けない）
 function crumble(k, e) { if (C.state[k] !== 1) return true; if (!C.isStub(k)) return false; C.break(k, e.vx * .5, 0, e.vz * .5, 1); return true; }
 const env = {
-  cells: C, hopper: crusher, bodies, buckets: fleet.map(m => ({ P: m.pose, Q: m.prev, B: m.B, id: m.id })),
+  cells: C, hopper: crusher, bodies, buckets: fleet.map(m => ({ m, P: m.pose, Q: m.prev, B: m.B, id: m.id })),
   hopperDist: (x, z) => crusher.dist(x, z),
   blockChassis(e) {
     if (e !== ex) return 0; let moved = 0; const x0 = e.x, z0 = e.z, fx = Math.cos(e.track), fz = -Math.sin(e.track), shift = v => { if (v) { e.x += v[0]; e.z += v[1]; } };
@@ -336,27 +336,64 @@ const env = {
     const P = e.pose, Q = e.prev, B = BUCKET;
     if (P.y < 3.9 && crusher.dist(P.x, P.z) < 5) for (const w of [-B.hw, 0, B.hw]) for (const p of B.pts) { const a = p[0] * P.cc + p[1] * P.sc, y = P.y - p[0] * P.sc + p[1] * P.cc; if (y > crusher.R + .1) continue; const X = P.x + a * P.dx + w * P.sx, Z = P.z + a * P.dz + w * P.sz; for (const q of RECTS) if (Math.abs(X - q[0]) < q[2] + .06 && Math.abs(Z - q[1]) < q[3] + .06) return 'side'; }
     if (!C.standing) return 0;
-    tmp.length = 0; C.overlapBucket(P, tmp);
+    tmp.length = 0; if (e.tool === 'jaw') { const a = e.tip(.45); C.near(a[0], a[1], a[2], .28, tmp); } else C.overlapBucket(P, tmp);
     const nb = tmp.length;
     if (P.y > 1.4) for (const p of e.armPoints([])) { const l = C.near(p[0], p[1], p[2], .25, []); for (const k of l) if (!tmp.includes(k)) tmp.push(k); }
     if (!tmp.length) return 0;
-    const vx = (P.x - Q.x) / dt - e.vx, vy = (P.y - Q.y) / dt, vz = (P.z - Q.z) / dt - e.vz, press = input.target ? .075 : .006, sp = Math.min(11, Math.hypot(vx, vy, vz) + Math.abs(P.c - Q.c) / dt * .8);
-    let n = 0, left = 0, cx = 0, cy = 0, cz = 0;
-    tmp.forEach((k, q) => { if (C.damage(k, (sp * sp * .06 + press) * (q < nb ? 1 : .7), vx, vy, vz, sp)) { n++; cx += C.x[k]; cy += C.y[k]; cz += C.z[k]; } else if (C.state[k] === 1) { left++; if (Math.random() < .12) { const v = rand(.3, .55); chips.add(C.x[k], C.y[k], C.z[k], rand(-1, 1), rand(0, 1), rand(-1, 1), v, v * .97, v * .9); } } });
+    const vx = (P.x - Q.x) / dt - e.vx, vy = (P.y - Q.y) / dt, vz = (P.z - Q.z) / dt - e.vz, press = input.target && e.tool !== 'jaw' ? .05 : .004, sp = Math.min(11, Math.hypot(vx, vy, vz) + Math.abs(P.c - Q.c) / dt * .8);
+    let n = 0, left = 0, cx = 0, cy = 0, cz = 0, hard = 0;
+    tmp.forEach((k, q) => { if (C.type[k] === CT.COL) hard++; if (C.damage(k, (sp * sp * .02 + (q < nb ? press : .05)) * (q < nb ? 1 : .5) * (C.type[k] === CT.COL ? .08 : 1), vx, vy, vz, sp)) { n++; cx += C.x[k]; cy += C.y[k]; cz += C.z[k]; } else if (C.state[k] === 1) { left++; if (Math.random() < .12) { const v = rand(.3, .55); chips.add(C.x[k], C.y[k], C.z[k], rand(-1, 1), rand(0, 1), rand(-1, 1), v, v * .97, v * .9); } } });
+    // 刃先でこじる: 狙った所のまわりの壁や床を、柱の間でも少しずつ剥がす
+    if (nb && input.target && input.target.kind === 'cell' && e.tool !== 'jaw') { const q = input.target; if (Math.hypot(P.x + .5 * P.dx - q.x, P.y - .8 - q.y, P.z + .5 * P.dz - q.z) < 2.3) for (const k of C.near(q.x, q.y, q.z, .75, [])) if (C.type[k] !== CT.COL && !tmp.includes(k) && C.damage(k, .05, vx, vy, vz, 1)) { n++; cx += C.x[k]; cy += C.y[k]; cz += C.z[k]; } }
+    if (hard && input.target && e.tool !== 'jaw') toughHint(hard, P);
     if (n) {
-      n += C.splash(cx / n, cy / n, cz / n, clamp(.5 + sp * .12, .55, 1.6), .35 + sp * .13, vx, vy, vz, sp);
+      n += C.splash(cx / n, cy / n, cz / n, clamp(.5 + sp * .1, .55, 1.2), .5 + sp * .1, vx, vy, vz, sp);
       G.trauma = Math.min(1, G.trauma + Math.min(.12, n * .006)); buzz(12);
-      return left ? 'block' : n;
+      return left ? wedge(e, tmp) : n;
     }
-    return left ? 'block' : 0;
+    return left ? wedge(e, tmp) : 0;
   },
 };
+// 硬い物に当たった時、深く入る動きだけを止める。離れる・沿って滑る動きは通す（引っかかって抜けなくなるのを防ぐ）
+function wedge(e, list) {
+  if (e.away || !input.target) return 'slide';   // 引き抜く時は止めない
+  const jaw = e.tool === 'jaw', B = BUCKET, at = P => { const cx = jaw ? e.jawLen * .45 : B.cx, cy = jaw ? 0 : B.cy, a = cx * P.cc + cy * P.sc, x = P.x + a * P.dx, y = P.y - cx * P.sc + cy * P.cc, z = P.z + a * P.dz, R = jaw ? 1.1 : 2; let m = 0; for (const k of list) if (C.state[k] === 1) { const d = Math.hypot(C.x[k] - x, C.y[k] - y, C.z[k] - z); if (d < R) m += R - d; } return m; };
+  return at(e.pose) > at(e.prev) + .004 ? 'block' : 'slide';
+}
+// 圧砕機がコンクリートに触れているか / 噛み砕く
+env.touching = e => { const a = e.tip(.9); return C.near(a[0], a[1], a[2], .5, []).length > 0; };
+env.bite = e => {
+  const a = e.tip(1), R = e.level > 1 ? 1.08 : .85, pw = e.level > 1 ? 21 : 10.5, P = e.pose; let n = 0, hit = 0;
+  for (const k of C.near(a[0], a[1], a[2], R, [])) {
+    if (C.state[k] !== 1 || Math.hypot(C.x[k] - a[0], C.y[k] - a[1], C.z[k] - a[2]) > R + .15) continue; hit++;
+    if (C.damage(k, pw, -P.dx * .8, -.4, -P.dz * .8, 2)) n++; else for (let q = 0; q < 2; q++) { const v = rand(.4, .7); chips.add(C.x[k], C.y[k], C.z[k], rand(-1, 1), rand(0, 1), rand(-1, 1), v, v * .97, v * .9); }
+  }
+  if (!hit) return; snd.clank(); fx.smash += 2; fx.sx += a[0] * 2; fx.sy += a[1] * 2; fx.sz += a[2] * 2; dust.add(a[0], a[1], a[2], 1.3, .5, 1.3, 0, .4, 0); G.trauma = Math.min(1, G.trauma + .05 + n * .006); buzz(14);
+};
+// 柱や梁にバケットを当て続けたら、道具が足りないことを伝える
+let toughT = 0, toughN = -99;
+function toughHint(n, P) { if (Math.random() < .25) { const a = P.x + P.dx, b = P.z + P.dz; chips.add(a, P.y - .8, b, rand(-1, 1), rand(.4, 1.4), rand(-1, 1), 1, .8, .4); } if (++toughT % 22 === 0) snd.clank(); if (toughT > 70 && Math.abs(G.t - toughN) > 25) { toughN = G.t; toughT = 0; say(UP.jaw ? '柱と梁は<b>圧砕機</b>に付け替えて噛み砕きます' : '柱と梁は鉄筋コンクリート。バケットでは壊せません。<b>圧砕機</b>が要ります（' + yen(SHOP[0].cost) + '）', 6); } }
+const say = (t, s = 5) => { const h = $('hint'); h.innerHTML = t; h.classList.add('on'); hintT = s; };
+
+// ---------- 重機の強化。稼いだお金で、壊せなかった物が壊せるようになる ----------
+const SHOP = [
+  { id: 'jaw', name: '圧砕機', cost: 150000, text: '鋏で柱や梁を噛み砕く。ショベルカーの先端に付け替える' },
+  { id: 'jaw2', name: '大型圧砕機', cost: 600000, text: 'ひと噛みが大きく、柱も2回で砕ける', need: 'jaw' },
+];
+const UP = { jaw: false, jaw2: false };
+function save() { store.set('kaitai.save', JSON.stringify({ yen: Math.round(G.yen), up: UP })); }
+function applyUp() { exc.level = UP.jaw2 ? 2 : UP.jaw ? 1 : 0; if (!UP.jaw && exc.tool === 'jaw') exc.setTool('bucket'); shop(); toolBtn(); }
+function buy(it) { if (UP[it.id] || G.yen < it.cost || (it.need && !UP[it.need])) return; G.yen -= it.cost; UP[it.id] = true; applyUp(); if (exc.mode === 'open') exc.setTool('jaw'); toolBtn(); save(); snd.fanfare(); $('menu').hidden = true; ride(exc); say('<b>' + it.name + '</b>を付けました。柱や梁を押さえて噛み砕きます', 6); hud(); }
+function shop() {
+  const box = $('shop'); box.innerHTML = ''; for (const it of SHOP) { if (it.need && !UP[it.need]) continue; const b = document.createElement('button'), ok = !UP[it.id] && G.yen >= it.cost; b.innerHTML = `<b>${it.name}</b>　${UP[it.id] ? '取り付け済み' : yen(it.cost)}<br><small>${it.text}</small>`; b.disabled = !ok; b.classList.toggle('go2', ok); b.onclick = () => buy(it); box.append(b); }
+}
+function toolBtn() { const b = $('tool'); b.hidden = !(UP.jaw && ex === exc); b.innerHTML = '<i>先端</i>' + (exc.tool === 'jaw' ? 'バケットへ' : '圧砕機へ'); act.hidden = ex === exc && exc.tool === 'jaw'; }
 // いま「投入」できる位置か
 function canDump() {
   if (ex === exc) { const t = crusher.spot(ex.x, ex.z), d = Math.hypot(t.x - ex.x, t.z - ex.z); return d < REACH.max - .05 && d > 3.2; }
   const P = ex.pose; if (P.y < 3.4) return false; for (const w of [-2, 2]) if (crusher.dist(P.x + .5 * P.dx + w * P.sx, P.z + .5 * P.dz + w * P.sz) > .1) return false; return true;
 }
-function ride(m) { if (ex !== m) { ex = m; view.glide = 1; } for (const q of fleet) q.on = q === m; aim = null; G.auto = false; input.lift = 0; $('swap').innerHTML = m === exc ? '<i>乗換</i>ローダー' : '<i>乗換</i>ショベル'; $('stick').classList.toggle('w', m === ldr); }
+function ride(m) { if (ex !== m) { ex = m; view.glide = 1; } setTimeout(toolBtn); for (const q of fleet) q.on = q === m; aim = null; G.auto = false; input.lift = 0; $('swap').innerHTML = m === exc ? '<i>乗換</i>ローダー' : '<i>乗換</i>ショベル'; $('stick').classList.toggle('w', m === ldr); }
 let lastBuzz = 0; const buzz = ms => { const t = performance.now(); if (G.shake && navigator.vibrate && t - lastBuzz > 250) { lastBuzz = t; try { navigator.vibrate(ms); } catch (e) { } } };
 
 // ---------- 視点。向きは勝手に変わらない（2本指で回す）。重機はいつも画面の手前にいる ----------
@@ -423,8 +460,11 @@ for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addE
 $('swap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); snd.start(); begin(); snd.clank(); ride(ex === exc ? ldr : exc); hud(); });
 for (const t of ['touchend', 'click']) document.addEventListener(t, () => { if (G.started) snd.start(); }, { passive: true });   // iPhone は指を離した時にしか音を出せない
 const act = $('act');
+$('tool').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); snd.start(); begin(); if (exc.setTool(exc.tool === 'jaw' ? 'bucket' : 'jaw')) snd.clank(); else say('先に荷をおろしてください', 3); aim = null; toolBtn(); hud(); });
+$('buy').addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); shop(); $('menu').hidden = false; });
 function action() {
   snd.start(); begin();
+  if (ex.tool === 'jaw') return;
   if (ex.mode === 'open') { ex.scoop(); snd.clank(); }
   else if (ex.mode === 'closed') { if (ex === exc && canDump() && crusher.dist(ex.pose.x, ex.pose.z) > -.7) { G.auto = true; aim = null; } else { ex.dump(); snd.clank(); } }   // 投入: ショベルは腕を回収箱の上まで回してからあける。遠ければその場におろす
   hud();
@@ -444,14 +484,15 @@ function hud() {
   const R = remain(), p = G.siteMass ? G.siteMass / (G.siteMass + R) : 0; G.prog = p; $('bar').style.width = (p * 100).toFixed(1) + '%'; $('pct').textContent = Math.floor(p * 100) + '%';
   const closed = ex.mode !== 'open', n = G.load.n; act.classList.toggle('full', closed); const ok = closed && canDump(); act.classList.toggle('far', closed && !ok); $('actT').textContent = closed ? (ok ? '投入' : 'おろす') : 'すくう'; $('actN').textContent = n ? n + '個' : '';
   act.style.setProperty('--f', clamp(n / ex.B.cap, 0, 1)); act.classList.toggle('hot', !closed && n > ex.B.cap * .5);
+  const it = SHOP.find(q => !UP[q.id] && (!q.need || UP[q.need])); $('buy').hidden = !(it && G.yen >= it.cost && $('menu').hidden); if (it) $('buy').textContent = it.name + 'を買える';
 }
 function begin() { if (G.started) return; G.started = true; setHint(store.get('kaitai.taught5') ? -1 : 0); }
 const pop = $('pop');
 function finishSite() {
   G.done = true; hud(); snd.fanfare(); const s = Math.round(G.t); $('dT').textContent = `${s / 60 | 0}分${String(s % 60).padStart(2, '0')}秒`; $('dP').textContent = Math.floor(G.prog * 100) + '%'; $('dM').textContent = (G.siteMass / 1000).toFixed(1) + ' t'; $('dY').textContent = yen(G.siteYen); G.wave = .01; setHint(-1); setTimeout(() => { if (G.done) $('done').hidden = false; }, 2200);
 }
-$('gear').onclick = () => { snd.start(); $('menu').hidden = false; }; $('close').onclick = () => { $('menu').hidden = true; };
-$('redo').onclick = () => start(G.site); $('again').onclick = () => start(G.site, true); $('next').onclick = () => start((G.site + 1) % SITES.length, true); $('stay').onclick = () => { $('done').hidden = true; };
+$('gear').onclick = () => { snd.start(); shop(); $('menu').hidden = false; }; $('wipe').onclick = () => { G.yen = 0; UP.jaw = UP.jaw2 = false; applyUp(); save(); start(G.site, true); }; $('close').onclick = () => { $('menu').hidden = true; };
+$('redo').onclick = () => start(G.site, true); $('again').onclick = () => start(G.site, true); $('next').onclick = () => start((G.site + 1) % SITES.length, true); $('stay').onclick = () => { $('done').hidden = true; };
 $('sites').innerHTML = SITES.map((s, i) => `<button data-i="${i}">${s.name}</button>`).join(''); $('sites').onclick = e => { const b = e.target.closest('button'); if (b) start(+b.dataset.i, true); };
 const mute = $('mute'); const setMute = m => { snd.mute(m); mute.textContent = m ? '音：オフ' : '音：オン'; store.set('kaitai.mute', m ? '1' : ''); }; mute.onclick = () => { snd.start(); setMute(snd.on); }; setMute(!!store.get('kaitai.mute'));
 const setShake = v => { G.shake = v; for (const b of $('shake').children) b.classList.toggle('sel', +b.dataset.v === v); store.set('kaitai.shake2', String(v)); }; $('shake').onclick = e => { const b = e.target.closest('button'); if (b) { setShake(+b.dataset.v); G.trauma = .9; } }; setShake(+(store.get('kaitai.shake2') ?? 1));
@@ -517,7 +558,7 @@ function step() {
   if (G.wave) { G.wave += dt * 13; for (let a = 0; a < 60; a++) { const t = a / 60 * 6.283; stamp(Math.cos(t) * G.wave, Math.sin(t) * G.wave, 1.4, -.35); } if (G.wave > 34) G.wave = 0; }
   if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on');
   if (frame % 6 === 0) {
-    if (!ex.held || frame % 60 === 0) G.load = D.load(P, ex.B, ex.id); if (ex.vel > .5) G.run = (G.run || 0) + .1;
+    if (!ex.held || frame % 60 === 0) G.load = ex.tool === 'jaw' ? { n: 0, mass: 0, value: 0 } : D.load(P, ex.B, ex.id); if (ex.vel > .5) G.run = (G.run || 0) + .1;
     if (G.started && !store.get('kaitai.taught5')) {
       const h = G.hint, done = () => { store.set('kaitai.taught5', '1'); setHint(-1); };
       if (ex === ldr && h < 5) { setHint(5); G.hintT = G.t; } else if (h === 0 && G.brokeN > 60) { setHint(1); G.run = 0; } else if (h === 1 && G.run > 1.2) setHint(2); else if ((h === 1 || h === 2) && ex.mode === 'closed' && G.load.n > 6) setHint(3);
@@ -617,6 +658,8 @@ function way() {
   w.hidden = true;
 }
 
+try { const v = JSON.parse(store.get('kaitai.save') || 'null'); if (v) { G.yen = +v.yen || 0; Object.assign(UP, v.up); } } catch (e) { }
+applyUp(); setInterval(() => { if (G.started) save(); }, 5000); document.addEventListener('visibilitychange', () => { if (document.hidden && G.started) save(); });
 // ---------- 画質の自動調整とループ ----------
 // 重い端末では細かさを下げる。効き目がなければ（30コマ制限の省電力モードなど）元に戻して、それ以上は下げない。決まった細かさは次の起動でも使う
 const PR0 = Math.min(1.75, devicePixelRatio || 1), QK = 'kaitai.pr6', Q = { pr: Math.min(PR0, (+store.get(QK) || 9) * 1.12), sh: 2, acc: 0, n: 0, was: 0, miss: 0, lock: false };
@@ -647,8 +690,8 @@ function tick(ms) {
 }
 addEventListener('resize', resize); resize();
 setInterval(() => { if (innerWidth !== vw || innerHeight !== vh) resize(); }, 500);   // iPhoneは復帰直後に古い画面の大きさを返すことがある
-start(0); placeCamera(1); setSee(true); renderer.compile(scene, camera); setSee(false); sync(1 / 60, 0);   // 透かす素材も先に用意しておき、途中で引っかからないようにする
+start(0, true); shownYen = G.yen; placeCamera(1); setSee(true); renderer.compile(scene, camera); setSee(false); sync(1 / 60, 0);   // 透かす素材も先に用意しておき、途中で引っかからないようにする
  renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); $('load').classList.add('off');
 // 動作確認用（自動テストから操作する）
-window.__g = { get ex() { return ex; }, exc, ldr, ride, canDump, shapes, G, C, D, hopper: crusher, view, perf, Q, renderer, scene, camera, sky, start, action, input, setAim: p => { aim = p; }, project: (x, y, z) => { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * vw, (1 - v3.y) / 2 * vh]; }, manual(v) { manual = v; }, draw() { sync(1 / 60, G.t); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); }, run(n, draw) { const t = performance.now(); let mx = 0; for (let i = 0; i < n; i++) { const a = performance.now(); placeCamera(1 / 60); trackAim(); step(); if (i % 3 === 0) sky.step(C, D); mx = Math.max(mx, performance.now() - a); } if (draw) this.draw(); return [(performance.now() - t) / n, mx]; } };
+window.__g = { UP, applyUp, buy: k => buy(SHOP.find(q => q.id === k)), get ex() { return ex; }, exc, ldr, ride, canDump, shapes, G, C, D, hopper: crusher, view, perf, Q, renderer, scene, camera, sky, start, action, input, setAim: p => { aim = p; }, project: (x, y, z) => { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * vw, (1 - v3.y) / 2 * vh]; }, manual(v) { manual = v; }, draw() { sync(1 / 60, G.t); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); }, run(n, draw) { const t = performance.now(); let mx = 0; for (let i = 0; i < n; i++) { const a = performance.now(); placeCamera(1 / 60); trackAim(); step(); if (i % 3 === 0) sky.step(C, D); mx = Math.max(mx, performance.now() - a); } if (draw) this.draw(); return [(performance.now() - t) / n, mx]; } };
 requestAnimationFrame(loop);

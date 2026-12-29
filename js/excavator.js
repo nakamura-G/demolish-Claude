@@ -15,7 +15,7 @@ const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a
 
 export class Excavator {
   constructor(mats) {
-    this.kind = 'exc'; this.id = 1; this.B = BUCKET; this.hx = 2.2; this.hz = 1.42; this.body = [[0, 2.0]];
+    this.kind = 'exc'; this.id = 1; this.B = BUCKET; this.tool = 'bucket'; this.level = 0; this.jaw = 1; this.jawT = 0; this.hx = 2.2; this.hz = 1.42; this.body = [[0, 2.0]];
     this.root = new THREE.Group();
     this.buildModel(mats);
     this.pose = makePose(); this.prev = makePose();
@@ -40,7 +40,10 @@ export class Excavator {
     finishPose(P);
   }
 
-  scoop() { if (this.mode === 'open') { this.mode = 'closed'; this.modeT = 0; this.stage = this.y < LOW + 1.2 ? 0 : 1; this.bite = 0; this.home = this.yaw; } }
+  // 先端を付け替える。圧砕機(jaw)は噛み砕く専用で、すくえない
+  setTool(t) { if (this.mode !== 'open') return false; this.tool = t; this.jawT = 0; this.jaw = 1; this.home = null; this.bucket.visible = t === 'bucket'; this.jawG.visible = t === 'jaw'; return true; }
+  get jawLen() { return 1.55 * (this.level > 1 ? 1.35 : 1); }
+  scoop() { if (this.mode === 'open' && this.tool === 'bucket') { this.mode = 'closed'; this.modeT = 0; this.stage = this.y < LOW + 1.2 ? 0 : 1; this.bite = 0; this.home = this.yaw; } }
   dump() { if (this.mode === 'closed') { this.mode = 'dump'; this.modeT = 0; } }
 
   // 1/60秒。input: { stick:{x,y}（x=右, y=手前）, target:{x,y,z,kind}|null }
@@ -72,10 +75,23 @@ export class Excavator {
       this.biting = true; tc = 0; ty = LOW - .05;   // 刃先は地面につけたまま（先に寝かせると小さい瓦礫が下を抜ける）
       tr = this.r - .6; rise = .8;
       if (this.bite > 2.6 || this.modeT > .95 || (this.loadN > 95 && this.bite > .8)) { this.stage = 1; this.modeT = 0; }
+    } else if (this.tool === 'jaw') {
+      // 圧砕機: 鋏の先を狙った所へ差し込み、噛む・開くを繰り返す
+      this.planted = false; let bite = false; const J = this.jawLen;
+      if (t) {
+        const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez), low = t.kind === 'cell' ? clamp((2.2 - t.y) * .32, -.35, .75) : 1.0; if (d > .5) tyaw = this.yaw + wrap(Math.atan2(-ez, ex) - this.yaw);
+        tc = low; tr = d + .25 - J * Math.cos(low); ty = Math.max(.5, t.y) + J * Math.sin(low); if (t.kind === 'cell') [tr, ty] = this.around(d - J + .4, tr, ty); if (t.kind === 'hopper') ty = 4.2;
+        const T = this.tip(); bite = t.kind === 'cell' && (Math.hypot(T[0] - t.x, T[1] - t.y, T[2] - t.z) < 1.5 || this.jawT > 0 || env.touching(this));
+      } else { ty = Math.max(this.y, 3.4); tc = .35; }
+      if (bite || this.jawT > 0) {
+        const was = this.jawT; this.jawT += dt; if (was < .26 && this.jawT >= .26) env.bite(this); if (this.jawT > (this.level > 1 ? .5 : .62)) this.jawT = 0;
+        if (this.jawT > 0 && this.jawT < .34) { tr = this.r; ty = this.y; tyaw = this.yaw; }                          // 噛んでいる間は動かない
+      }
+      const j = this.jawT; this.jaw += ((j > 0 && j < .34 ? 0 : 1) - this.jaw) * Math.min(1, dt * 20);
     } else if (t) {
       const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez);
       if (d > .5) tyaw = this.yaw + wrap(Math.atan2(-ez, ex) - this.yaw);
-      if (t.kind === 'cell') { tr = d - .45; ty = t.y + .75; if (closed) { tr = d + .5; ty = t.y + .4; } this.planted = false; }
+      if (t.kind === 'cell') { tr = d - .45; ty = t.y + .75; if (closed) { tr = d + .5; ty = t.y + .4; } this.planted = false; [tr, ty] = this.around(d, tr, ty); }
       else if (closed) { tr = d + (t.kind === 'hopper' ? 0 : .8); ty = CARRY_Y; }
       else {
         // 触れた瓦礫の「奥」に刃を下ろす。だから触れた所がそのままバケットに入る
@@ -165,6 +181,15 @@ export class Excavator {
     for (let i = 1; i <= 4; i++) { const t = i / 5; add(k.kx + (this.r - k.kx) * t, k.ky + (this.y - k.ky) * t); }
     return out;
   }
+
+  // 高さが大きく違う所を狙う時は、いったん手前へ引き、高さを合わせてから突く（梁の下に潜って抜けなくなるのを防ぐ）
+  around(d, tr, ty) {
+    const lo = this.tool === 'jaw' ? .6 : LOW + .02, m = L1 + L2 - .1, q = Math.max(REACH.min, d - 1.9) - FOOT.x; ty = clamp(ty, lo, FOOT.y + Math.sqrt(Math.max(1, m * m - q * q)) - .1);   // 届く高さの中で
+    if (Math.abs(ty - this.y) < (this.away ? .35 : .9)) { this.away = false; return [tr, ty]; }
+    this.away = true; const out = Math.max(REACH.min, d - 1.9); return [out, this.r > out + .5 ? this.y : ty];
+  }
+  // 圧砕機の刃先の位置
+  tip(k = 1) { const P = this.pose, u = this.jawLen * k, a = u * P.cc; return [P.x + a * P.dx, P.y - u * P.sc, P.z + a * P.dz]; }
 
   // ================= 見た目 =================
   buildModel(M) {
@@ -257,11 +282,22 @@ export class Excavator {
     for (const s of [-1, 1]) for (const t of [.22, .33]) EX([[-.15, -.02], [.66, -.02], [.6, .3], [.4, .36], [.1, .16], [-.15, .15]], .05, dark, K, .01, s * t);
     CY(.09, .09, .86, steel, 0, 0, 0, K, 'z', 16); CY(.08, .08, .86, steel, .46, .24, 0, K, 'z', 14); V(.7, .06, .9, worn, .3, .02, 0, K);
 
+    // ---- 圧砕機（コンクリートを噛み砕く鋏。奥に鉄筋を切る刃）----
+    const JG = this.jawG = new THREE.Group(); H.add(JG); JG.visible = false;
+    EX([[-.22, -.24], [.3, -.34], [.62, -.28], [.72, 0], [.62, .28], [.3, .34], [-.22, .24]], .46, paint, JG, .03); CY(.09, .09, .86, steel, 0, 0, 0, JG, 'z', 16); CY(.08, .08, .86, steel, .46, .24, 0, JG, 'z', 14); for (const s of [-1, 1]) { EX([[-.2, -.2], [.34, -.3], [.6, -.2], [.6, .2], [.5, .4], [.3, .36], [-.2, .2]], .06, dark, JG, .012, s * .3); CY(.1, .1, .74, steel, .58, s * .17, 0, JG, 'z', 14); }
+    this.jaws = [1, -1].map(s => {
+      const g = new THREE.Group(); g.position.set(.58, s * .17, 0); JG.add(g); const f = p => (s > 0 ? p : p.slice().reverse()).map(q => [q[0], q[1] * s]);
+      EX(f([[-.16, -.06], [-.12, .2], [.16, .4], [.6, .44], [.92, .3], [1.1, .02], [1.06, -.14], [.96, -.15], [.9, .0], [.7, .08], [.5, .04], [.3, .1], [.12, -.04]]), .4, worn, g, .02);
+      for (const z of [-1, 1]) EX(f([[-.12, -.04], [-.08, .24], [.18, .46], [.6, .5], [.8, .4], [.5, .3], [.2, .2]]), .05, dark, g, .01, z * .22);
+      for (let k = 0; k < 4; k++) for (const z of [-.12, .12]) V(.1, .12, .1, steel, .5 + k * .15, s * (.0 - (k === 3 ? .1 : 0)), z, g, .02); V(.26, .05, .34, steel, .26, s * .03, 0, g, .01);
+      mergeStatic(g); return g;
+    });
+    mergeStatic(JG, this.jaws);
     // ---- 油圧シリンダー ----
     this.cBoom = [cyl(.105, H), cyl(.105, H)]; this.cArm = cyl(.115, H); this.cBucket = cyl(.095, H);
     this.link1 = V(1, .09, .07, dark, 0, 0, 0, H, .01); this.link2 = V(1, .12, .34, dark, 0, 0, 0, H, .012);
     const cy = [...this.cBoom, this.cArm, this.cBucket].map(c => c.g); this.root.updateMatrixWorld(true);
-    this.root.attach(this.beacon); mergeStatic(U, [this.shoes]); mergeStatic(A); mergeStatic(B); mergeStatic(K); mergeStatic(H, [B, A, K, ...cy, this.link1, this.link2]); H.attach(this.beacon);
+    this.root.attach(this.beacon); mergeStatic(U, [this.shoes]); mergeStatic(A); mergeStatic(B); mergeStatic(K); mergeStatic(H, [B, A, K, JG, ...cy, this.link1, this.link2]); H.attach(this.beacon);
   }
 
   updateModel(time) {
@@ -270,7 +306,8 @@ export class Excavator {
     this.under.rotation.y = this.track; this.house.rotation.y = this.yaw;
     this.boom.rotation.z = k.a;
     this.arm.position.set(k.kx, k.ky, 0); this.arm.rotation.z = k.b;
-    this.bucket.position.set(this.r, this.y, 0); this.bucket.rotation.z = -this.c;
+    const TG = this.tool === 'jaw' ? this.jawG : this.bucket; TG.position.set(this.r, this.y, 0); TG.rotation.z = -this.c;
+    if (this.tool === 'jaw') { const q = this.jawLen / 1.55; TG.scale.set(q, q, q); this.jaws[0].rotation.z = .06 + this.jaw * .62; this.jaws[1].rotation.z = -.06 - this.jaw * .62; }
     const on = (a, ox, oy, x, y) => [ox + x * Math.cos(a) - y * Math.sin(a), oy + x * Math.sin(a) + y * Math.cos(a)];
     const m = on(k.a, FOOT.x, FOOT.y, 2.45, .68);
     setCyl(this.cBoom[0], 1.05, 1.32, m[0], m[1], .36, 1.35); setCyl(this.cBoom[1], 1.05, 1.32, m[0], m[1], -.36, 1.35);

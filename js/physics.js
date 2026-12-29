@@ -381,7 +381,7 @@ export class Debris {
     const { x, y, z, ox, oy, oz, vx, vy, vz, r, act, awake, touch, still, fresh } = this;
     const st = this.stat;
     st.bucketTouch = 0; st.bucketMove = 0; st.impact = 0; st.impactMass = 0; st.moving = 0;
-    const SUB = 2, h = 1 / 60 / SUB, BK = env.buckets;
+    const SUB = 2, h = 1 / 60 / SUB, BK = env.buckets.filter(b => !b.m || b.m.tool !== 'jaw');
 
     // 動くバケットと車体のすぐそばだけを起こす（離れた山は眠ったまま）
     for (const b of BK) {

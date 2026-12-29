@@ -3,7 +3,8 @@
 import { S, NX, NY, NZ, OX, OZ, BUCKET } from './physics.js';
 
 export const T = { WALL: 1, COL: 2, SLAB: 3, BRICK: 4, WIN: 5, ROOF: 6 };
-const HP = [0, 1, 2.2, 0.9, 0.55, 0.05, 0.4];
+// 壊れにくさ。柱と梁(COL)は鉄筋コンクリートの骨組みで、バケットではほぼ壊せない。圧砕機が要る
+const HP = [0, 4, 40, 4, 1.6, 0.05, 0.4];
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const idx = (a, b, c) => a + NX * (c + NZ * b);
 
@@ -154,9 +155,10 @@ export class Cells {
 
   // 低い残骸か（重機が乗り上げて砕いてよい、壊し残しのかけら）
   isStub(i) {
+    if (this.type[i] === T.COL && this.gy[i] > 0) return false;
     const seen = new Set([i]), q = [i]; let high = 0;
     for (let m = 0; m < q.length; m++) {
-      const k = q[m]; if (this.gy[k] > 2) high++; if (high && q.length > 26) return false; if (q.length > 300) return true;
+      const k = q[m]; if (this.gy[k] > 2) { high++; if (this.type[k] === T.COL) return false; } if (high && q.length > 26) return false; if (q.length > 300) return true;
       for (let d = 0; d < 6; d++) { const j = this.at(this.gx[k] + DIR[d][0], this.gy[k] + DIR[d][1], this.gz[k] + DIR[d][2]); if (j >= 0 && !seen.has(j)) { seen.add(j); q.push(j); } }
     }
     return true;
@@ -203,7 +205,7 @@ export class Cells {
       }
     }
     const fall = [];
-    // 柱や壁が減りすぎた階は、上ごと崩れる
+    // 骨組みがほとんど残っていない階か、重心が支えの外へ出た時だけ、上ごと崩れる。ふだんは支えを失った所だけが落ちる
     const maxG = B.layers.length, sup = new Int32Array(maxG), sx = new Float32Array(maxG), sz = new Float32Array(maxG);
     const bb = Array.from({ length: maxG }, () => [1e9, -1e9, 1e9, -1e9]);
     for (const i of B.cells) if (state[i] === 1 && cost[i] < 999 && this.isVert(i)) {
@@ -218,8 +220,8 @@ export class Cells {
       if (m < 6) break;
       mx /= m; mz /= m;
       const b = bb[g], r = sup[g] / B.layers[g];
-      const out = mx < b[0] + .25 || mx > b[1] - .25 || mz < b[2] + .25 || mz > b[3] - .25;
-      if (r < B.ratio || out) {
+      const rc = B.kind !== T.BRICK, out = !rc && (mx < b[0] + .1 || mx > b[1] - .1 || mz < b[2] + .1 || mz > b[3] - .1);   // 骨組みのある建物は、まとめて倒れない
+      if ((rc ? sup[g] < 2 : r < B.ratio) || out) {
         cut = g;
         if (sup[g]) { lean = [mx - sx[g] / sup[g], mz - sz[g] / sup[g]]; }
       }
@@ -388,6 +390,7 @@ function block(C, o) {
       if (eX || eZ) {
         const s = eZ ? (c ? 'pz' : 'nz') : (a ? 'px' : 'nx'), k = eZ ? a : c, len = eZ ? w : d;
         if (s === 'pz' && isDoor(a, b)) continue;
+        if (wall === T.WALL && b % fh === fh - 1) { C.add(X, b, Z, T.COL, bi, EXT[s]); continue; }   // 梁: 柱どうしをつなぐ骨組み
         const o2 = S / 2 - TH;
         const dim = eZ ? [0, 0, c ? o2 : -o2, S / 2, S / 2, TH] : [a ? o2 : -o2, 0, 0, TH, S / 2, S / 2];
         if (win(s, k, len, b)) {
@@ -413,7 +416,7 @@ function block(C, o) {
   return bi;
 }
 function chimney(C, x0, z0, h) {
-  const bi = C.blds.length; C.blds.push({ limit: 6, ratio: .4, kind: T.BRICK });
+  const bi = C.blds.length; C.blds.push({ limit: 4, ratio: .3, kind: T.BRICK });
   for (let b = 0; b < h; b++) for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) {
     if (a === 1 && c === 1) continue;
     C.add(x0 + a, b, z0 + c, T.BRICK, bi, (a === 0 ? 2 : 0) | (a === 2 ? 1 : 0) | (c === 0 ? 32 : 0) | (c === 2 ? 16 : 0));
@@ -431,9 +434,9 @@ export const SITES = [
   {
     name: '第1現場　雑居ビル跡',
     build(C) {
-      block(C, { x0: 31, z0: 23, w: 16, d: 10, floors: 3, fh: 5, wall: T.WALL, limit: 6, ratio: .38, pil: 5, parapet: true, broken: true,
+      block(C, { x0: 31, z0: 23, w: 16, d: 10, floors: 3, fh: 5, wall: T.WALL, limit: 7, ratio: .02, pil: 5, parapet: true, broken: true,
         door: [7, 9], cols: [[5, 4], [10, 4]], win: (s, k, len) => (s === 'pz' || s === 'nz') ? k % 5 !== 0 : k % 5 > 1 });
-      block(C, { x0: 51, z0: 25, w: 9, d: 8, floors: 2, fh: 5, wall: T.BRICK, limit: 6, ratio: .4, parapet: false,
+      block(C, { x0: 51, z0: 25, w: 9, d: 8, floors: 2, fh: 5, wall: T.BRICK, limit: 5, ratio: .14, parapet: false,
         door: [3, 5], win: (s, k) => k % 3 !== 1 });
       chimney(C, 22, 25, 15);
       wallRun(C, 21, 35, 7, 4, true);
@@ -443,9 +446,9 @@ export const SITES = [
   {
     name: '第2現場　れんが倉庫と塔屋',
     build(C) {
-      block(C, { x0: 28, z0: 22, w: 21, d: 11, floors: 2, fh: 5, wall: T.BRICK, limit: 6, ratio: .38, pil: 0, parapet: true, broken: true,
+      block(C, { x0: 28, z0: 22, w: 21, d: 11, floors: 2, fh: 5, wall: T.BRICK, limit: 5, ratio: .14, pil: 0, parapet: true, broken: true,
         door: [9, 12], cols: [[5, 5], [10, 5], [15, 5]], win: (s, k) => k % 4 > 1 });
-      block(C, { x0: 53, z0: 24, w: 7, d: 7, floors: 4, fh: 4, wall: T.WALL, limit: 6, ratio: .38, parapet: true,
+      block(C, { x0: 53, z0: 24, w: 7, d: 7, floors: 4, fh: 4, wall: T.WALL, limit: 7, ratio: .02, parapet: true,
         door: [3, 5], win: (s, k) => k === 3 });
       chimney(C, 21, 23, 19);
     },
@@ -454,8 +457,8 @@ export const SITES = [
   {
     name: '第3現場　五階建て団地',
     build(C) {
-      block(C, { x0: 30, z0: 23, w: 19, d: 8, floors: 5, fh: 4, wall: T.WALL, limit: 6, ratio: .38, pil: 6, parapet: true, broken: true,
-        door: [8, 10], cols: [], win: (s, k) => k % 6 > 1 });
+      block(C, { x0: 30, z0: 23, w: 19, d: 8, floors: 5, fh: 4, wall: T.WALL, limit: 7, ratio: .02, pil: 5, parapet: true, broken: true,
+        door: [8, 10], cols: [], win: (s, k) => k % 5 > 1 });
       wallRun(C, 22, 24, 9, 4, true);
       wallRun(C, 54, 30, 8, 4, false);
     },

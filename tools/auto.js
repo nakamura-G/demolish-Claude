@@ -2,12 +2,8 @@
 (() => {
   const g = __g, D = g.D, C = g.C, H = g.hopper, st = g.stat2 = { loads: [], mx: 0, ms: 0, n: 0, awake: 0 };
   const run = n => { for (let i = 0; i < n; i++) { const r = g.run(1); st.ms += r[0]; st.n++; st.mx = Math.max(st.mx, r[1]); st.awake = Math.max(st.awake, D.na); } };
-  // 地面の向き(x,z)へ走らせる。ローダーが後ろ向きなら、先にレバーで向き直る（back=true ならバック）
-  const stick = (x, z, k = 1, back) => {
-    const l = Math.hypot(x, z) || 1, e = g.ex; g.input.testL = null; if (!x && !z) { g.input.test = null; return; }
-    if (e === g.ldr && !back) { const a = Math.atan2(-z, x) - e.yaw, da = Math.atan2(Math.sin(a), Math.cos(a)); if (Math.abs(da) > 1.5) { g.input.test = null; g.input.testL = [-Math.sign(da), 0]; return; } }
-    g.input.test = [x / l * k, z / l * k];
-  };
+  // 地面の向き(x,z)へ走らせる（ローダーは、真後ろなら少しバックしてから自分で向き直る）
+  const stick = (x, z, k = 1) => { const l = Math.hypot(x, z) || 1; g.input.test = x || z ? [x / l * k, z / l * k] : null; };
   // 1m格子で道を探して (x,z) へ走る。止め時は done() が決める
   const go = (x, z, done, max = 600) => {
     const N = 41, e = g.ex, o = g.exc === e ? g.ldr : g.exc, R = 2.7, id = (a, b) => a + b * N, cl = v => Math.max(3, Math.min(37, Math.round(v + 20)));

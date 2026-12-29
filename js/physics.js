@@ -27,7 +27,7 @@ function makeBucket(o) {
 // ショベルカー: 口が重機側(-u)を向く
 export const BUCKET = makeBucket({ pts: [[0, 0.11], [0.63, 0.05], [1.21, -0.46], [1.3, -1.12], [0.84, -1.65], [-0.36, -1.87]], hw: 1.32, cx: 0.48, cy: -0.89, sg: 1, carry: .7, heap: .9, dump: -.1, cap: 95, up: 1.5 });
 // ホイールローダー: 口が前(+u)を向く。最初の点が刃先
-export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18], [-.2, .48], [.06, 1.1], [.72, 1.36]], hw: 2.1, cx: .8, cy: .33, sg: -1, carry: .25, heap: .32, dump: -.25, cap: 300, up: .45 });
+export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18], [-.2, .48], [.06, 1.1], [.72, 1.36]], hw: 2.1, cx: .8, cy: .33, sg: -1, carry: .25, heap: .32, dump: -.25, cap: 300, up: .45, grip: true });
 
 export function makePose() {
   return { x: 0, y: 5, z: 0, yaw: 0, c: 0, dx: 1, dz: 0, sx: 0, sz: 1, cc: 1, sc: 0 };
@@ -240,7 +240,7 @@ export class Debris {
     const u = a * P.cc - ry * P.sc, v = a * P.sc + ry * P.cc;
     const hu = u - B.cx, hv = v - B.cy, R = B.rad + r;
     const n = B.n, m = n - 1;
-    if (hu * hu + hv * hv > R * R || w > B.hw + r || w < -B.hw - r) { if (mine) this.inB[i] = 0; if (C > B.heap) this.heap(i, P, Q, u, v, w, B); return; }
+    if (hu * hu + hv * hv > R * R || w > B.hw + r || w < -B.hw - r) { if (mine) this.inB[i] = 0; if (C > B.heap || B.swing) this.heap(i, P, Q, u, v, w, B); return; }
     let inside = true, minW = 1e9, minK = 0;
     for (let k = 0; k < m; k++) {
       const p = B.pts[k], d = (u - p[0]) * B.nx[k] + (v - p[1]) * B.ny[k];
@@ -281,7 +281,7 @@ export class Debris {
             const d2 = (u - qu) * (u - qu) + (v - qv) * (v - qv);
             if (d2 < best) { best = d2; cu = qu; cv = qv; bk = k; bt = t; }
           }
-          if (bk === m && bt > 0.04 && bt < B.len[m] - 0.04 && ds > -r * .3) { if (C > B.heap) this.heap(i, P, Q, u, v, w, B); return; }   // 口から入ってくる
+          if (bk === m && bt > 0.04 && bt < B.len[m] - 0.04 && ds > -r * .3) { if (C > B.heap || B.swing) this.heap(i, P, Q, u, v, w, B); return; }   // 口から入ってくる
         }
         const cw = w > B.hw ? B.hw : w < -B.hw ? -B.hw : w;
         const eu = u - cu, ev = v - cv, ew = w - cw;
@@ -310,8 +310,16 @@ export class Debris {
       const a0 = u * Q.cc + v * Q.sc, b0 = -u * Q.sc + v * Q.cc;
       const qx = Q.x + a0 * Q.dx + w * Q.sx, qy = Q.y + b0, qz = Q.z + a0 * Q.dz + w * Q.sz;
       const bx = P.x + a * P.dx + w * P.sx - qx, by = P.y + ry - qy, bz = P.z + a * P.dz + w * P.sz - qz;
-      const dv = Math.sqrt(bx * bx + by * by + bz * bz) * 120; if (pen > 0) this.drive[i] = Math.max(this.drive[i], dv > 4 ? 4 : dv);
+      const dv = Math.sqrt(bx * bx + by * by + bz * bz) * 120; if (isIn && B.grip) this.drive[i] = Math.max(this.drive[i], dv > 14 ? 14 : dv); else if (pen > 0) this.drive[i] = Math.max(this.drive[i], dv > 4 ? 4 : dv);
       let tx = this.x[i] - this.ox[i] - bx, ty = this.y[i] - this.oy[i] - by, tz = this.z[i] - this.oz[i] - bz;
+      // 横に振っている間やバックの間は、中の瓦礫を遠心力で逃がさない: 横ずれを止め、口のほう（外）へ出る動きだけを打ち消す
+      if (isIn && B.grip && C > B.dump) {
+        const side = Math.abs(bx * P.sx + bz * P.sz) * 120, back = -(bx * P.dx + bz * P.dz) * 120, sp = side > back ? side : back, g = sp > 2 ? 1 : sp * .5;
+        if (g > .05) {
+          const tw = (tx * P.sx + tz * P.sz) * .95 * g, ta = tx * P.dx + tz * P.dz, to = ta > 0 ? ta * g : ta * .3 * g;
+          this.x[i] -= tw * P.sx + to * P.dx; this.z[i] -= tw * P.sz + to * P.dz; tx -= tw * P.sx + to * P.dx; tz -= tw * P.sz + to * P.dz; this.touch[i] = 1;
+        }
+      }
       let k;
       if (isIn && C > B.carry) k = 0.6;      // 抱えている間は一緒に動く（重さで少し遅れる）
       else {
@@ -379,6 +387,7 @@ export class Debris {
     for (const b of BK) {
       const { P, Q, B, id } = b;
       b.move = Math.abs(P.x - Q.x) + Math.abs(P.y - Q.y) + Math.abs(P.z - Q.z) + Math.abs(P.c - Q.c) + Math.abs(P.yaw - Q.yaw) > .002;
+      if (B.grip) { const ya = Math.abs(P.yaw - Q.yaw); B.swing = (ya > .012 && ya < 3) || Math.abs((P.x - Q.x) * P.sx + (P.z - Q.z) * P.sz) > .025; }   // 横に振っている間は山盛りの分も支える
       if (!b.move) continue;
       if (this.nHeld) this.carry(P, id);
       let a0 = 9, a1 = -9, y0 = 9, y1 = -9; for (const p of B.pts) { const a = p[0] * P.cc + p[1] * P.sc, y = -p[0] * P.sc + p[1] * P.cc; if (a < a0) a0 = a; if (a > a1) a1 = a; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -499,6 +508,6 @@ export class Debris {
 
 function lerpPose(o, a, b, t) {
   o.x = a.x + (b.x - a.x) * t; o.y = a.y + (b.y - a.y) * t; o.z = a.z + (b.z - a.z) * t;
-  o.yaw = a.yaw + (b.yaw - a.yaw) * t; o.c = a.c + (b.c - a.c) * t;
+  let d = b.yaw - a.yaw; if (d > Math.PI) d -= 2 * Math.PI; else if (d < -Math.PI) d += 2 * Math.PI; o.yaw = a.yaw + d * t;   // 真後ろをまたぐ時に1回転させない（中身をはね飛ばす） o.c = a.c + (b.c - a.c) * t;
   finishPose(o);
 }

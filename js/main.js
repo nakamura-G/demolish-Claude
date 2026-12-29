@@ -27,7 +27,8 @@ const AS = await loadAssets(renderer, k => { $('lp').style.width = (k * 100).toF
 scene.environment = AS.env; scene.environmentIntensity = 1.15;
 const sun = new THREE.DirectionalLight(0xffe3bd, 3.5); sun.castShadow = true;
 const SUN = new THREE.Vector3(-21, 23, 10);
-Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 2, far: 90 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .03; sun.shadow.radius = 2.2;
+Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 2, far: 95 }); sun.target.position.set(0, 0, 0); sun.position.copy(SUN); sun.target.updateMatrixWorld();   // 影の範囲は敷地に固定
+ sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .03; sun.shadow.radius = 2.2;
 scene.add(sun, sun.target);
 const M = makeMaterials(), sky = new Sky();
 
@@ -45,7 +46,7 @@ function stamp(x, z, r, amt, ch = 0) {   // amt>0 で汚れる / <0 で綺麗に
 }
 
 // ---------- 周囲: 仮囲いと、その外に広がる廃墟 ----------
-const cellMats = [cellMaterial(false), cellMaterial(true)], unitBox = new THREE.BoxGeometry(1, 1, 1);
+const cellMats = [cellMaterial(false), cellMaterial(true)], cellSee = [cellMaterial(false, true), cellMaterial(true, true)], unitBox = new THREE.BoxGeometry(1, 1, 1);
 {
   const inst = (g, m, n, f, shadow = true) => { const o = new THREE.InstancedMesh(g, m, n), d = new THREE.Object3D(); for (let i = 0; i < n; i++) { d.scale.set(1, 1, 1); d.rotation.set(0, 0, 0); f(d, i); d.updateMatrix(); o.setMatrixAt(i, d.matrix); } o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = true; scene.add(o); return o; };
   let sd = 11; const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
@@ -131,7 +132,7 @@ const cellMeshes = [0, 1, 2, 3].map(k => {   // 0,1=無傷 2,3=割れ口のあ�
   if (k > 1) { m.onBeforeShadow = () => g.setDrawRange(g.userData.split, 36); m.onAfterShadow = () => g.setDrawRange(0, g.userData.split); }   // 影は簡単な箱で落とす
   return m;
 });
-const winMesh = new THREE.InstancedMesh(windowGeometry(), windowMaterial(), 900); winMesh.geometry.setAttribute('iInfo', new THREE.InstancedBufferAttribute(new Float32Array(3600), 4)); winMesh.castShadow = winMesh.receiveShadow = true; winMesh.frustumCulled = false; scene.add(winMesh);
+const winMesh = new THREE.InstancedMesh(windowGeometry(), windowMaterial(), 900), winSee = windowMaterial(true), winSolid = winMesh.material; winMesh.geometry.setAttribute('iInfo', new THREE.InstancedBufferAttribute(new Float32Array(3600), 4)); winMesh.castShadow = winMesh.receiveShadow = true; winMesh.frustumCulled = false; scene.add(winMesh);
 const WIN = 4, cellMesh = new Uint8Array(MAXC), cellSlot = new Int32Array(MAXC), allCellMeshes = [...cellMeshes, winMesh];
 // 割れ口から突き出す鉄筋
 const NB = 520, rods = new THREE.InstancedMesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [.4, .01, .02], [.75, -.06, .05], [1, -.2, .02]].map(p => new THREE.Vector3(...p))), 4, .017, 3), M.rod, NB); rods.receiveShadow = true; rods.frustumCulled = false; rods.count = NB; scene.add(rods);
@@ -274,7 +275,7 @@ function start(site, keep) {
   G.site = site; exc.reset(0, 4.2); ldr.reset(-5.4, 6.4); ride(exc); crusher.eaten = 0; for (const b of bodies) b.sync(); build(site); dust.clear();
   if (!keep) { G.yen = 0; G.mass = 0; G.n = 0; }
   Object.assign(G, { siteYen: 0, siteMass: 0, done: false, t: 0, brokeN: 0, trauma: 0, slow: 0, popYen: 0, popT: 0, popN: 0, load: { n: 0, mass: 0, value: 0 }, wave: 0, auto: false, finish: false });
-  view.zoom = 1; view.yaw = 0; aim = null; $('done').hidden = true; $('menu').hidden = true; if (G.hint > 0) setHint(0);
+  view.yaw = 0; aim = null; $('done').hidden = true; $('menu').hidden = true; if (G.hint > 0) setHint(0);
   for (let i = 0; i < 70; i++) D.step(env); D.updateHeight(); sky.y = -1; sky.step(C, D, true); camF.set(1e9, 0, 0); hud();
 }
 
@@ -339,7 +340,7 @@ const env = {
     const nb = tmp.length;
     if (P.y > 1.4) for (const p of e.armPoints([])) { const l = C.near(p[0], p[1], p[2], .25, []); for (const k of l) if (!tmp.includes(k)) tmp.push(k); }
     if (!tmp.length) return 0;
-    const vx = (P.x - Q.x) / dt - e.vx, vy = (P.y - Q.y) / dt, vz = (P.z - Q.z) / dt - e.vz, press = input.target || Math.hypot(input.lever.x, input.lever.y) > .15 ? .075 : .006, sp = Math.min(11, Math.hypot(vx, vy, vz) + Math.abs(P.c - Q.c) / dt * .8);
+    const vx = (P.x - Q.x) / dt - e.vx, vy = (P.y - Q.y) / dt, vz = (P.z - Q.z) / dt - e.vz, press = input.target ? .075 : .006, sp = Math.min(11, Math.hypot(vx, vy, vz) + Math.abs(P.c - Q.c) / dt * .8);
     let n = 0, left = 0, cx = 0, cy = 0, cz = 0;
     tmp.forEach((k, q) => { if (C.damage(k, (sp * sp * .06 + press) * (q < nb ? 1 : .7), vx, vy, vz, sp)) { n++; cx += C.x[k]; cy += C.y[k]; cz += C.z[k]; } else if (C.state[k] === 1) { left++; if (Math.random() < .12) { const v = rand(.3, .55); chips.add(C.x[k], C.y[k], C.z[k], rand(-1, 1), rand(0, 1), rand(-1, 1), v, v * .97, v * .9); } } });
     if (n) {
@@ -355,59 +356,70 @@ function canDump() {
   if (ex === exc) { const t = crusher.spot(ex.x, ex.z), d = Math.hypot(t.x - ex.x, t.z - ex.z); return d < REACH.max - .05 && d > 3.2; }
   const P = ex.pose; if (P.y < 3.4) return false; for (const w of [-2, 2]) if (crusher.dist(P.x + .5 * P.dx + w * P.sx, P.z + .5 * P.dz + w * P.sz) > .1) return false; return true;
 }
-function ride(m) { if (ex !== m) { ex = m; view.glide = 1; } for (const q of fleet) q.on = q === m; aim = null; G.auto = false; document.body.classList.toggle('ldr', m === ldr); $('l1').textContent = m === ldr ? '上げる' : '伸ばす'; $('l2').textContent = m === ldr ? '下げる' : '引く'; $('swap').innerHTML = m === exc ? '<i>乗換</i>ローダー' : '<i>乗換</i>ショベル'; }
+function ride(m) { if (ex !== m) { ex = m; view.glide = 1; } for (const q of fleet) q.on = q === m; aim = null; G.auto = false; input.lift = 0; $('swap').innerHTML = m === exc ? '<i>乗換</i>ローダー' : '<i>乗換</i>ショベル'; $('stick').classList.toggle('w', m === ldr); }
 let lastBuzz = 0; const buzz = ms => { const t = performance.now(); if (G.shake && navigator.vibrate && t - lastBuzz > 250) { lastBuzz = t; try { navigator.vibrate(ms); } catch (e) { } } };
 
-// ---------- 視点。いつも腕（ローダーは車体）の真後ろ。だから画面の上が必ず「前」になり、レバーが反転しない ----------
-const view = { yaw: 0, off: 0, zoom: 1, pitch: .78, glide: 0 }, camF = new THREE.Vector3(1e9, 0, 0), camV = new THREE.Vector3(); let vw = 1, vh = 1;
+// ---------- 視点。向きは勝手に変わらない（2本指で回す）。重機はいつも画面の手前にいる ----------
+const view = { yaw: 0, zoom: 1, pitch: .76, side: 0, lead: 1, glide: 0 }, camF = new THREE.Vector3(1e9, 0, 0), camV = new THREE.Vector3(); let vw = 1, vh = 1;
 function resize() { vw = innerWidth; vh = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr)); renderer.setSize(vw, vh, false); camera.aspect = vw / vh; camera.fov = vw < vh ? 46 : 34; camera.updateProjectionMatrix(); }
 function placeCamera(dt) {
-  const portrait = vw < vh, t = Math.tan(camera.fov * Math.PI / 360), lv = input.lever, busy = Math.hypot(lv.x, lv.y) > .1 || ex.vel > .5;
-  if (busy) view.off *= Math.exp(-dt * 3);                                                        // 2本指で見回した分は、動き出すと戻る
-  const e = wrap(ex.yaw - Math.PI / 2 - view.yaw), L = ex === ldr, slow = view.glide || (!L && (G.auto || ex.home !== null));
-  view.yaw = wrap(view.yaw + e * (1 - Math.exp(-dt * (slow ? 3.2 : L ? (Math.abs(lv.x) > .1 ? 7 : 1.5) : 8))));
-  const sy = Math.sin(view.yaw + view.off), cy = Math.cos(view.yaw + view.off);
-  const ahead = (portrait ? 9.4 : 5.4) * view.zoom, need = portrait ? 18.5 : 32, dist = need / (2 * t * camera.aspect) * view.zoom;
-  camV.set(ex.x - sy * ahead, .6, ex.z - cy * ahead); if (camF.x > 1e8) camF.copy(camV); view.glide = Math.max(0, view.glide - dt); if (view.glide) camF.lerp(camV, 1 - Math.exp(-dt * 5)); else camF.copy(camV);
+  const portrait = vw < vh, t = Math.tan(camera.fov * Math.PI / 360), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), k = 1 - Math.exp(-dt * 1.8);
+  // ローダーは向いている側を少し広く映す。ショベルカーは腕を振っても画面を動かさない
+  const fx = Math.cos(ex.yaw), fz = -Math.sin(ex.yaw), L = ex === ldr; view.lead += ((L ? .72 - .28 * (fx * sy + fz * cy) : 1) - view.lead) * k; view.side += ((L ? (fx * cy - fz * sy) * (portrait ? 3.4 : 4) : 0) - view.side) * k;
+  const ahead = (portrait ? 10.8 : 6) * view.lead * view.zoom, need = portrait ? 24 : 38, dist = need / (2 * t * camera.aspect) * view.zoom;
+  camV.set(ex.x - sy * ahead + cy * view.side, .6, ex.z - cy * ahead - sy * view.side); if (camF.x > 1e8) camF.copy(camV); view.glide = Math.max(0, view.glide - dt); camF.lerp(camV, 1 - Math.exp(-dt * (view.glide ? 5 : 11)));
   const h = Math.sin(view.pitch) * dist, r = Math.cos(view.pitch) * dist;
   camera.position.set(camF.x + sy * r, camF.y + h, camF.z + cy * r); camera.lookAt(camF);
   if (!calm && G.shake && G.trauma > .05) { const k = G.trauma * G.trauma * [0, .07, .2, .45][G.shake], q = performance.now() * .001; camera.position.x += Math.sin(q * 27) * k; camera.position.y += Math.sin(q * 33 + 2) * k; }
   scene.fog.near = dist + 10; scene.fog.far = dist + 92; camera.updateMatrixWorld();
-  seeThrough(ex.x, 1.2, ex.z); sun.target.position.set(Math.round(ex.x * .5), 0, Math.round(ex.z * .5)); sun.position.copy(sun.target.position).add(SUN); sun.target.updateMatrixWorld();
 }
 
 // ---------- 入力 ----------
-const input = { stick: { x: 0, y: 0 }, move: { x: 0, z: 0 }, lever: { x: 0, y: 0 }, h: 0, target: null }, idle = { stick: { x: 0, y: 0 }, move: { x: 0, z: 0 }, lever: { x: 0, y: 0 }, h: 0, target: null }, ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
+const input = { stick: { x: 0, y: 0 }, move: { x: 0, z: 0 }, lift: 0, target: null }, idle = { move: { x: 0, z: 0 }, lift: 0, target: null }, ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), v3 = new THREE.Vector3();
 let aim = null; const ptr = new Map(), keys = {};
-function trackAim() {
-  if (G.auto) { if (ex.mode !== 'closed') G.auto = false; else { input.target = crusher.spot(ex.x, ex.z); return; } }
-  input.target = aim && ex === exc ? (aim.p.kind === 'hopper' && ex.mode !== 'open' ? crusher.spot(ex.x, ex.z) : { ...aim.p }) : null;   // aim は自動テスト用
+function pick(px, py) {
+  v2.set(px / vw * 2 - 1, 1 - py / vh * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction;
+  const tc = C.raycast(o, d, 120), th = (crusher.R - o.y) / d.y, t0 = -o.y / d.y;
+  let inH = crusher.dist(o.x + d.x * th, o.z + d.z * th) < .3 ? th : -1;
+  if (inH < 0) for (let k = 1; k <= 4; k++) { const t = th + (t0 - th) * k / 5; if (crusher.dist(o.x + d.x * t, o.z + d.z * t) < 0) { inH = t; break; } }
+  if (inH > 0 && (tc < 0 || inH < tc)) return { x: o.x + d.x * inH, y: o.y + d.y * inH, z: o.z + d.z * inH, kind: 'hopper' };
+  if (tc > 0) return { x: o.x + d.x * tc, y: o.y + d.y * tc, z: o.z + d.z * tc, kind: 'cell' };
+  const t = d.y < -.02 ? t0 : 80; return { x: clamp(o.x + d.x * t, -LIMIT, LIMIT), y: 0, z: clamp(o.z + d.z * t, -LIMIT, LIMIT), kind: 'ground' };
 }
-// 画面そのもの: 2本指で見回す・拡大する
-canvas.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); begin(); try { canvas.setPointerCapture(e.pointerId); } catch (_) { } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
-canvas.addEventListener('pointermove', e => {
-  const p = ptr.get(e.pointerId); if (!p) return; if (ptr.size < 2) { p.x = e.clientX; p.y = e.clientY; return; }
-  const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], a0 = Math.atan2(p.y - o.y, p.x - o.x), l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY;
-  view.off = wrap(view.off + wrap(Math.atan2(p.y - o.y, p.x - o.x) - a0)); view.zoom = clamp(view.zoom * l0 / Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)), .5, 1.6);
+function trackAim() {   // 押さえている間、指の下にある物を狙い続ける（壁が抜けたら奥へ進む）
+  if (G.auto) { if (ex.mode !== 'closed') G.auto = false; else { input.target = crusher.spot(ex.x, ex.z); return; } }
+  if (!aim || ex === ldr) { input.target = null; return; }
+  if (!aim.raw) aim.p = pick(clamp(aim.sx, 4, vw - 4), clamp(aim.sy, 4, vh - 4));   // raw は自動テスト用
+  input.target = aim.p.kind === 'hopper' && ex.mode !== 'open' ? crusher.spot(ex.x, ex.z) : { ...aim.p };
+}
+const LIFT = 26;   // 指に隠れないよう、指の少し上を狙う
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault(); snd.start(); begin(); try { canvas.setPointerCapture(e.pointerId); } catch (_) { }
+  ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptr.size === 1) { const l = e.pointerType === 'touch' ? LIFT : 0; aim = { id: e.pointerId, sx: e.clientX, sy: e.clientY - l }; exc.planted = false; if (ex === exc) G.auto = false; }
+  else { aim = null; input.lift = 0; }
 });
-const up = e => ptr.delete(e.pointerId);
+canvas.addEventListener('pointermove', e => {
+  const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (ptr.size >= 2) {   // 2本指: 視点の回転と拡大
+    const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1];
+    const a0 = Math.atan2(p.y - o.y, p.x - o.x), l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY;
+    const da = wrap(Math.atan2(p.y - o.y, p.x - o.x) - a0); view.yaw += da; view.zoom = clamp(view.zoom * l0 / Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)), .35, 1.4); return;
+  }
+  p.x = e.clientX; p.y = e.clientY; if (aim && aim.id === e.pointerId) { aim.sx += dx; aim.sy += dy; if (ex === ldr) input.lift = clamp(input.lift - dy * .016, -1, 3.5); }   // ローダーは指の上下でバケットを上げ下げ
+});
+const up = e => { ptr.delete(e.pointerId); if (aim && aim.id === e.pointerId) { aim = null; input.lift = 0; } };
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, up);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-canvas.addEventListener('wheel', e => { e.preventDefault(); view.zoom = clamp(view.zoom * (1 + e.deltaY * .001), .5, 1.6); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); view.zoom = clamp(view.zoom * (1 + e.deltaY * .001), .35, 1.4); }, { passive: false });
 document.addEventListener('touchmove', e => { if (!e.target.closest || !e.target.closest('.panel')) e.preventDefault(); }, { passive: false });
 document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
-// 左=走行、右=赤いレバー。どちらも、触れた所がその場で中心になる
-let st0 = null, lv0 = null;
-function pad(zone, base, knob, R, set) {
-  let id = null, c = [0, 0]; const off = () => { id = null; set(null); knob.style.transform = base.style.transform = ''; zone.classList.remove('on'); };
-  const move = e => { let x = (e.clientX - c[0]) / R, y = (e.clientY - c[1]) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } knob.style.transform = `translate(${x * R * .72}px,${y * R * .72}px)`; const k = l < .14 ? 0 : 1; set([x * k, y * k]); };
-  zone.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); begin(); id = e.pointerId; try { zone.setPointerCapture(id); } catch (_) { } const r = zone.getBoundingClientRect(), b = base.offsetWidth / 2; c = [clamp(e.clientX, r.left + b, r.right - b), clamp(e.clientY, r.top + b, r.bottom - b)]; base.style.transform = `translate(${c[0] - r.left - b - base.offsetLeft}px,${c[1] - r.top - b - base.offsetTop}px)`; zone.classList.add('on'); move(e); });
-  zone.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(t, e => { if (e.pointerId === id) off(); });
-  addEventListener('blur', off);
-}
-pad($('stick'), $('base'), $('knob'), 44, v => { st0 = v; }); pad($('lever'), $('lbase'), $('ball'), 48, v => { lv0 = v; if (v && ex === exc) G.auto = false; });
-const hb = { up: 0, dn: 0 }; for (const k of ['up', 'dn']) { const b = $(k); b.addEventListener('pointerdown', e => { e.preventDefault(); begin(); hb[k] = 1; try { b.setPointerCapture(e.pointerId); } catch (_) { } }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { hb[k] = 0; }); }
+// 走行: 左下のどこに触れても、そこがスティックの中心になる
+const stick = $('stick'), base = $('base'), knob = $('knob'); let sid = null, st0 = null, sc = [0, 0];
+function setStick(e) { const R = 44; let x = (e.clientX - sc[0]) / R, y = (e.clientY - sc[1]) / R; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } knob.style.transform = `translate(${x * 30}px,${y * 30}px)`; st0 = l < .16 ? [0, 0] : [x, y]; }
+stick.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); begin(); sid = e.pointerId; try { stick.setPointerCapture(sid); } catch (_) { } const r = stick.getBoundingClientRect(), b = base.offsetWidth / 2; sc = [clamp(e.clientX, r.left + b, r.right - b), clamp(e.clientY, r.top + b, r.bottom - b)]; base.style.transform = `translate(${sc[0] - r.left - b - base.offsetLeft}px,${sc[1] - r.top - b - base.offsetTop}px)`; stick.classList.add('on'); setStick(e); });
+stick.addEventListener('pointermove', e => { if (e.pointerId === sid) setStick(e); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(t, e => { if (e.pointerId === sid) { sid = null; st0 = null; knob.style.transform = base.style.transform = ''; stick.classList.remove('on'); } });
 $('swap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); snd.start(); begin(); snd.clank(); ride(ex === exc ? ldr : exc); hud(); });
 for (const t of ['touchend', 'click']) document.addEventListener(t, () => { if (G.started) snd.start(); }, { passive: true });   // iPhone は指を離した時にしか音を出せない
 const act = $('act');
@@ -419,17 +431,12 @@ function action() {
 }
 act.addEventListener('pointerdown', e => { e.preventDefault(); action(); });
 addEventListener('keydown', e => { keys[e.code] = 1; if (e.repeat) return; if (e.code === 'Space') { e.preventDefault(); action(); } if (e.code === 'KeyQ') ride(ex === exc ? ldr : exc); }); addEventListener('keyup', e => { keys[e.code] = 0; });
-addEventListener('blur', () => { for (const k in keys) keys[k] = 0; ptr.clear(); aim = null; hb.up = hb.dn = 0; });
-function readStick() {
-  const K = (a, b) => (keys[a] ? 1 : 0) - (keys[b] ? 1 : 0); let [x, y] = st0 || [K('KeyD', 'KeyA'), K('KeyS', 'KeyW')], [u, v] = lv0 || [K('ArrowRight', 'ArrowLeft'), K('ArrowDown', 'ArrowUp')];
-  if (input.testL) [u, v] = input.testL; if (input.testS) [x, y] = input.testS; input.lever.x = u; input.lever.y = v; input.h = input.testH || hb.up - hb.dn + K('KeyE', 'KeyC'); input.stick.x = x; input.stick.y = y;
-  if (input.test) { input.stick.x = input.stick.y = 0; [input.move.x, input.move.z] = input.test; return; }   // 自動テスト用: 地面の向きで直接
-  const c = Math.cos(view.yaw + view.off), s = Math.sin(view.yaw + view.off); input.move.x = c * x + s * y; input.move.z = -s * x + c * y;   // 画面で倒した向き = 地面を動く向き
-}
+addEventListener('blur', () => { for (const k in keys) keys[k] = 0; ptr.clear(); aim = null; input.lift = 0; sid = st0 = null; });
+function readStick() { let x = 0, y = 0; if (st0) [x, y] = st0; else { x = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0); y = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0); } if (input.test) [x, y] = input.test; input.stick.x = x; input.stick.y = y; const c = Math.cos(view.yaw), s = Math.sin(view.yaw); input.move.x = c * x + s * y; input.move.z = -s * x + c * y; }   // 画面で倒した向き = 地面を動く向き
 
 // ---------- 画面の表示 ----------
 const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP'); let shownYen = 0;
-const HINTS = ['右の<b>赤いレバーを前へ</b>。アームが伸びて壊します', '<b>左</b>で走行。視点もついてきます', 'レバーを<b>手前に引く</b>と瓦礫を掻き寄せます', '集まったら<b>すくう</b>', '<b>回収箱</b>の近くで<b>投入</b>', '<b>乗換</b>でローダーへ。走るだけで瓦礫が集まります', '押してためたら<b>すくう</b>、回収箱の前で<b>投入</b>'];
+const HINTS = ['<b>建物を押さえる</b>と、アームが壊します', '<b>左下</b>で走行。倒した向きに動きます', '<b>瓦礫に触れて</b>から<b>すくう</b>', '<b>回収箱</b>の近くで<b>投入</b>', '<b>乗換</b>でローダーへ。走るだけで瓦礫が集まります', '押してためたら<b>すくう</b>、回収箱の前で<b>投入</b>'];
 let hintT = 0; function setHint(i) { G.hint = i; const h = $('hint'); if (i < 0 || i >= HINTS.length) { h.classList.remove('on'); return; } h.innerHTML = HINTS[i]; h.classList.add('on'); hintT = 5; }
 function remain() { let m = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i]) m += D.mass[i]; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 || C.state[i] === 2) m += AVG[C.type[i]]; return m; }
 function hud() {
@@ -438,7 +445,7 @@ function hud() {
   const closed = ex.mode !== 'open', n = G.load.n; act.classList.toggle('full', closed); const ok = closed && canDump(); act.classList.toggle('far', closed && !ok); $('actT').textContent = closed ? (ok ? '投入' : 'おろす') : 'すくう'; $('actN').textContent = n ? n + '個' : '';
   act.style.setProperty('--f', clamp(n / ex.B.cap, 0, 1)); act.classList.toggle('hot', !closed && n > ex.B.cap * .5);
 }
-function begin() { if (G.started) return; G.started = true; setHint(store.get('kaitai.taught4') ? -1 : 0); }
+function begin() { if (G.started) return; G.started = true; setHint(store.get('kaitai.taught5') ? -1 : 0); }
 const pop = $('pop');
 function finishSite() {
   G.done = true; hud(); snd.fanfare(); const s = Math.round(G.t); $('dT').textContent = `${s / 60 | 0}分${String(s % 60).padStart(2, '0')}秒`; $('dP').textContent = Math.floor(G.prog * 100) + '%'; $('dM').textContent = (G.siteMass / 1000).toFixed(1) + ' t'; $('dY').textContent = yen(G.siteYen); G.wave = .01; setHint(-1); setTimeout(() => { if (G.done) $('done').hidden = false; }, 2200);
@@ -511,10 +518,10 @@ function step() {
   if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on');
   if (frame % 6 === 0) {
     if (!ex.held || frame % 60 === 0) G.load = D.load(P, ex.B, ex.id); if (ex.vel > .5) G.run = (G.run || 0) + .1;
-    if (G.started && !store.get('kaitai.taught4')) {
-      const h = G.hint, done = () => { store.set('kaitai.taught4', '1'); setHint(-1); };
-      if (ex === ldr && h < 6) { setHint(6); G.hintT = G.t; } else if (h === 0 && G.brokeN > 50) { setHint(1); G.run = 0; } else if (h === 1 && G.run > 1) { setHint(2); G.pull = 0; } else if (h === 2 && (G.pull += input.lever.y > .3 ? .1 : 0) > .8) setHint(3); else if (h >= 1 && h <= 3 && ex.mode === 'closed' && G.load.n > 6) setHint(4);
-      else if (h === 4 && ex.mode === 'dump' && G.popN > 4) setHint(5); else if (h === 6 && (ex.mode === 'dump' || G.t - G.hintT > 25)) done();
+    if (G.started && !store.get('kaitai.taught5')) {
+      const h = G.hint, done = () => { store.set('kaitai.taught5', '1'); setHint(-1); };
+      if (ex === ldr && h < 5) { setHint(5); G.hintT = G.t; } else if (h === 0 && G.brokeN > 60) { setHint(1); G.run = 0; } else if (h === 1 && G.run > 1.2) setHint(2); else if ((h === 1 || h === 2) && ex.mode === 'closed' && G.load.n > 6) setHint(3);
+      else if (h === 3 && ex.mode === 'dump' && G.popN > 4) setHint(4); else if (h === 5 && (ex.mode === 'dump' || G.t - G.hintT > 25)) done();
     }
   }
   if (frame % 12 === 0) {
@@ -536,14 +543,14 @@ function drawRubble() {
     const x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
     a[o] = (1 - yy - zz) * r; a[o + 1] = (xy + wz) * r; a[o + 2] = (xz - wy) * r; a[o + 4] = (xy - wz) * r; a[o + 5] = (1 - xx - zz) * r; a[o + 6] = (yz + wx) * r; a[o + 8] = (xz + wy) * r; a[o + 9] = (yz - wx) * r; a[o + 10] = (1 - xx - yy) * r; a[o + 12] = D.x[i]; a[o + 13] = D.y[i]; a[o + 14] = D.z[i]; a[o + 15] = 1;
   }
-  const v = camera.matrixWorldInverse.elements; for (let k = 0; k < 16; k++) if (Math.abs(v[k] - camKey[k]) > 1e-4) { any = true; camKey[k] = v[k]; } if (camKey[16] !== camera.aspect) { any = true; camKey[16] = camera.aspect; }
-  if (!any) return; rubbleDirty = false;
+  const v = camera.matrixWorldInverse.elements; let moved = false; for (let k = 0; k < 16; k++) if (Math.abs(v[k] - camKey[k]) > (k > 11 ? .35 : 1e-3)) moved = true; if (camKey[16] !== camera.aspect) { any = true; camKey[16] = camera.aspect; }
+  if (!any && !moved) return; rubbleDirty = false; for (let k = 0; k < 16; k++) camKey[k] = v[k];   // 少し広めに詰めておき、視点が35cm動くまでは詰め直さない
   const ty = Math.tan(camera.fov * Math.PI / 360), tx = ty * camera.aspect, sx = Math.hypot(1, tx), sy = Math.hypot(1, ty), K = vh / (2 * ty);
   for (const q of shapes) q.na = q.nb = q.nc = 0;
   for (let i = 0; i < D.hi; i++) {
     if (!D.alive[i]) continue; const x = D.x[i], y = D.y[i], z = D.z[i], q = shapes[D.shape[i]], m = D.r[i] * q.far;
     const zv = -(v[2] * x + v[6] * y + v[10] * z + v[14]), ox = Math.abs(v[0] * x + v[4] * y + v[8] * z + v[12]) - zv * tx - m * sx, oy = Math.abs(v[1] * x + v[5] * y + v[9] * z + v[13]) - zv * ty - m * sy, o = ox > oy ? ox : oy;
-    if (o < 0) { if (D.r[i] * K / zv > 9.5) q.a[q.na++] = i; else q.b[q.nb++] = i; } else if (o < 1.2 + y * 1.4) q.c[q.nc++] = i;
+    if (o < .6) { if (D.r[i] * K / zv > 9.5) q.a[q.na++] = i; else q.b[q.nb++] = i; } else if (o < 1.2 + y * 1.4) q.c[q.nc++] = i;
   }
   const put = (M, at, L, n) => { const a = M.instanceMatrix.array, s = M.geometry.attributes.aSeed.array; for (let k = 0; k < n; k++) { const i = L[k], o = i * 16, p = (at + k) * 16; for (let j = 0; j < 16; j++) a[p + j] = PM[o + j]; s[at + k] = D.seed[i]; } };
   const flush = (M, n) => { if (!n) return; const a = M.instanceMatrix, s = M.geometry.attributes.aSeed; a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true; s.clearUpdateRanges(); s.addUpdateRange(0, n); s.needsUpdate = true; };
@@ -551,8 +558,15 @@ function drawRubble() {
 }
 let skyT = 20;
 // 重機と視点の間にある屋上の設備や看板は隠す（建物の透かしに合わせる）
-function hideDecor() {
-  const c = camera.position; v3.set(c.x - ex.x, c.y - 1.2, c.z - ex.z).normalize();
+let seeing = false, seeN = 0;
+function setSee(on) { seeing = on; cellMeshes.forEach((m, k) => { m.material = (on ? cellSee : cellMats)[k & 1]; }); winMesh.material = on ? winSee : winSolid; rods.material = on ? M.rodSee : M.rod; if (!on) for (const [, d] of C.decor) d.o.visible = true; }
+function hideDecor(force) {
+  const c = camera.position;
+  if (seeN++ % 8 === 0 || force) {   // 重機から視点へ線を引き、建物にさえぎられているかを調べる
+    let hit = false; v3.set(c.x - ex.x, c.y - 1.8, c.z - ex.z).normalize(); if (C.standing) for (const o of [-1.4, 0, 1.4]) if (C.raycast({ x: ex.x + o, y: 1.8, z: ex.z }, v3, 40) > 0) { hit = true; break; }
+    if (hit !== seeing) setSee(hit);
+  }
+  if (!seeing) return; seeThrough(ex.x, 1.2, ex.z); v3.set(c.x - ex.x, c.y - 1.2, c.z - ex.z).normalize();
   for (const [i, d] of C.decor) { const x = C.x[i] - ex.x, y = C.y[i] - 1.2, z = C.z[i] - ex.z, t = x * v3.x + y * v3.y + z * v3.z; d.o.visible = !(t > 1.5 && Math.hypot(x - v3.x * t, y - v3.y * t, z - v3.z * t) < 5.4); }
 }
 function sync(dt, time) {
@@ -582,7 +596,7 @@ function sync(dt, time) {
   HM.light.visible = crusher.active > .05 ? time * 5 % 1 < .55 : true;
   { const f = (crusher.eaten / 30000) % 1, y = .5 + f * .7; HM.fill.position.y += (y - HM.fill.position.y) * Math.min(1, dt * 3); }
   // 狙いの印
-  ring.visible = ex === exc && ex.mode === 'open' && ex.y > 2.6; if (ring.visible) ring.position.set(ex.pose.x + .4 * ex.pose.dx, .06, ex.pose.z + .4 * ex.pose.dz);   // バケットの真下
+  const t = input.target; ring.visible = !!t && !G.auto; if (t) { const dx = t.x - ex.x, dz = t.z - ex.z, d = Math.hypot(dx, dz) || 1, k = t.kind === 'ground' ? clamp(d, 3.2, REACH.max - .5) / d : 1; ring.position.set(ex.x + dx * k, t.kind === 'hopper' ? crusher.R + .2 : t.y + .06, ex.z + dz * k); }   // 腕の届く所に出す
   way();
   if (G.finish && !G.done) { let n = 0; for (let i = 0; i < D.hi && n < 240; i++) if (D.alive[i] && !D.held[i]) { obj.position.set(D.x[i], D.y[i] + .85 + Math.sin(time * 4 + i) * .08, D.z[i]); obj.rotation.set(0, time * 2, 0); obj.scale.setScalar(1); obj.updateMatrix(); marks.setMatrixAt(n++, obj.matrix); } marks.count = n; marks.instanceMatrix.needsUpdate = true; } else marks.count = 0;
   dust.update(dt); chips.update(dt);
@@ -604,10 +618,12 @@ function way() {
 }
 
 // ---------- 画質の自動調整とループ ----------
-const Q = { pr: Math.min(2, devicePixelRatio || 1), sh: 2, acc: 0, n: 0 };
+// 重い端末では細かさを下げる。効き目がなければ（30コマ制限の省電力モードなど）元に戻して、それ以上は下げない。決まった細かさは次の起動でも使う
+const PR0 = Math.min(1.75, devicePixelRatio || 1), QK = 'kaitai.pr5', Q = { pr: Math.min(PR0, +(store.get(QK) || 9)), sh: 2, acc: 0, n: 0, was: 0, miss: 0, lock: false };
 function quality(ms) {
-  if (ms > 120) return; Q.acc += ms; if (++Q.n < 45) return; const a = Q.acc / Q.n; Q.acc = Q.n = 0;
-  if (a > 20.5) { if (Q.pr > 1.45) { Q.pr = Math.max(1.4, Q.pr - .3); resize(); } else if (Q.sh < 3) Q.sh = 3; else if (sun.shadow.mapSize.x > 1024) { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; } else if (Q.pr > .85) { Q.pr -= .15; resize(); } }
+  if (ms > 120 || Q.lock) return; Q.acc += ms; if (++Q.n < 40) return; const a = Q.acc / Q.n; Q.acc = Q.n = 0;
+  if (Q.was) { if (a > Q.was * .94) Q.miss++; else Q.miss = 0; Q.was = 0; if (Q.miss >= 2) { Q.lock = true; Q.pr = Math.min(PR0, 1.5); store.set(QK, String(Q.pr)); resize(); return; } }
+  if (a < 19) return; if (Q.pr > 1.12) { Q.was = a; Q.pr = Math.max(1.1, Q.pr * clamp(17 / a, .78, .93)); store.set(QK, Q.pr.toFixed(2)); resize(); } else if (Q.sh < 3) Q.sh = 3;
 }
 let last = 0, acc = 0, rf = 0, manual = false, calmT = 0, skip = 0; const perf = { phys: 0, sync: 0, draw: 0 };
 let fN = 0, fT = 0;
@@ -615,7 +631,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   fN++; if (now - fT > 500) { if (fT) $('fps').textContent = Math.round(fN * 1000 / (now - fT)); fN = 0; fT = now; }   // 端末が1秒に何回描けているか
   // 何も動いていない時は描く回数を半分にして、電池と熱を抑える
-  if (D.na || C.islands.length || ex.moving || ex.speed > .02 || ptr.size || st0 || lv0 || input.h || G.popT > 0 || crusher.active > .01 || view.glide || shownYen !== G.yen) calmT = 0; else calmT++;
+  if (D.na || C.islands.length || ex.moving || ex.speed > .02 || ptr.size || st0 || G.popT > 0 || crusher.active > .01 || view.glide || shownYen !== G.yen) calmT = 0; else calmT++;
   if (calmT > 40 && (skip ^= 1)) return;
   const ms = Math.min(100, now - last || 16); last = now; tick(ms); if (!manual && calmT < 30) quality(ms);
 }
@@ -630,7 +646,8 @@ function tick(ms) {
 }
 addEventListener('resize', resize); resize();
 setInterval(() => { if (innerWidth !== vw || innerHeight !== vh) resize(); }, 500);   // iPhoneは復帰直後に古い画面の大きさを返すことがある
-start(0); placeCamera(1); sync(1 / 60, 0); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); $('load').classList.add('off');
+start(0); placeCamera(1); setSee(true); renderer.compile(scene, camera); setSee(false); sync(1 / 60, 0);   // 透かす素材も先に用意しておき、途中で引っかからないようにする
+ renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); $('load').classList.add('off');
 // 動作確認用（自動テストから操作する）
 window.__g = { get ex() { return ex; }, exc, ldr, ride, canDump, shapes, G, C, D, hopper: crusher, view, perf, Q, renderer, scene, camera, sky, start, action, input, setAim: p => { aim = p; }, project: (x, y, z) => { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * vw, (1 - v3.y) / 2 * vh]; }, manual(v) { manual = v; }, draw() { sync(1 / 60, G.t); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); }, run(n, draw) { const t = performance.now(); let mx = 0; for (let i = 0; i < n; i++) { const a = performance.now(); placeCamera(1 / 60); trackAim(); step(); if (i % 3 === 0) sky.step(C, D); mx = Math.max(mx, performance.now() - a); } if (draw) this.draw(); return [(performance.now() - t) / n, mx]; } };
 requestAnimationFrame(loop);

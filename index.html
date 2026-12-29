@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja" data-v="0.41">
+<html lang="ja" data-v="0.5">
 <head>
 <meta charset="utf-8">
 <title>重機解体 試作版</title>
@@ -34,13 +34,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 #knob{width:46px;height:46px;border-radius:50%;background:rgba(255,247,230,.62);pointer-events:none;display:grid;place-items:center;color:#2a251f;font-size:13px}
 #swap{position:fixed;left:calc(12px + var(--sl));bottom:calc(140px + var(--sb));min-width:84px;height:46px;padding:0 12px;border-radius:23px;background:rgba(28,25,21,.66);border:1.5px solid rgba(255,247,230,.3);font-size:14px;line-height:1.15;touch-action:none}#swap i{display:block;font-style:normal;font-size:11px;font-weight:600;color:#ffd98a}#swap:active{transform:scale(.95)}
 #way{position:fixed;left:0;top:0;display:flex;align-items:center;gap:5px;padding:5px 9px;border-radius:14px;background:rgba(28,25,21,.7);color:#ffd98a;font-size:12px;line-height:1;pointer-events:none}#way i{width:0;height:0;border:5px solid transparent;border-left:13px solid var(--amber);border-right:0}
-#lever{position:fixed;right:0;bottom:0;width:min(50vw,250px);height:calc(172px + var(--sb));touch-action:none}
-#lbase{position:absolute;right:calc(12px + var(--sr));bottom:calc(16px + var(--sb));width:128px;height:128px;border-radius:50%;background:radial-gradient(circle,rgba(8,7,6,.62) 26%,rgba(20,18,15,.34) 62%,rgba(20,18,15,.2));border:1.5px solid rgba(255,247,230,.32);display:grid;place-items:center;pointer-events:none}
-#lbase s{position:absolute;font:600 11px/1 var(--jp);text-decoration:none;color:var(--ink);opacity:.8;text-shadow:0 1px 2px #000}#lbase s:nth-child(1){top:7px}#lbase s:nth-child(2){bottom:7px}#lbase s:nth-child(3){left:7px}#lbase s:nth-child(4){right:7px}
-#ball{width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 36% 30%,#ff9d86 0,#e23a23 26%,#b01d10 62%,#6d0f08 100%);box-shadow:0 5px 10px rgba(0,0,0,.55),inset 0 -3px 6px rgba(0,0,0,.35);z-index:1}
-#hgt{position:fixed;right:calc(8px + var(--sr));bottom:calc(250px + var(--sb));display:grid;grid-template-columns:1fr 1fr;gap:6px}#hgt button{width:58px;height:44px;border-radius:10px;background:rgba(28,25,21,.66);border:1.5px solid rgba(255,247,230,.3);font-size:12px;line-height:1;touch-action:none}#hgt button:active{background:var(--amber);color:#241800}.ldr #hgt{display:none}
-#act{position:fixed;right:calc(14px + var(--sr));bottom:calc(152px + var(--sb));width:88px;height:88px;border-radius:50%;background:conic-gradient(var(--amber) calc(var(--f,0)*360deg),rgba(255,247,230,.22) 0);display:grid;place-items:center;touch-action:none}
-#act>span{width:76px;height:76px;border-radius:50%;background:rgba(28,25,21,.72);display:grid;place-content:center;text-align:center;pointer-events:none}
+#act{position:fixed;right:calc(12px + var(--sr));bottom:calc(18px + var(--sb));width:92px;height:92px;border-radius:50%;background:conic-gradient(var(--amber) calc(var(--f,0)*360deg),rgba(255,247,230,.22) 0);display:grid;place-items:center;touch-action:none}
+#act>span{width:80px;height:80px;border-radius:50%;background:rgba(28,25,21,.72);display:grid;place-content:center;text-align:center;pointer-events:none}
 #act b{font-size:18px;line-height:1.15;display:block}#act i{font:800 16px/1.1 var(--num);color:#ffd98a;display:block}#act i:empty{display:none}
 #act.full>span{background:var(--amber);color:#241800}#act.full i{color:#241800}#act.far>span{background:rgba(28,25,21,.72);color:var(--ink)}#act.far i{color:#ffd98a}#act.hot{animation:p .7s infinite alternate}#act:active{transform:scale(.95)}
 @keyframes p{to{transform:scale(1.05)}}
@@ -53,7 +48,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:baseline}dt{font-weight:500}dd{margin:0;font:800 25px/1 var(--num)}
 #load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;gap:6px;background:var(--deep);transition:opacity .4s;font-size:22px}#load.off{opacity:0;pointer-events:none}#load small{font-size:14px;font-weight:500;opacity:.8}
 button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
-@media(max-height:480px){.panel h2{font-size:20px}.panel>div{gap:7px;padding:14px;width:min(520px,100%)}.panel button{min-height:44px}#sites{grid-template-columns:repeat(3,1fr)}#stick{height:170px}#base{left:calc(22px + var(--sl))}#swap{left:calc(146px + var(--sl));bottom:calc(20px + var(--sb))}#act{right:calc(156px + var(--sr));bottom:calc(18px + var(--sb))}#hgt{right:calc(256px + var(--sr));bottom:calc(18px + var(--sb))}}
+@media(max-height:480px){.panel h2{font-size:20px}.panel>div{gap:7px;padding:14px;width:min(520px,100%)}.panel button{min-height:44px}#sites{grid-template-columns:repeat(3,1fr)}#stick{height:170px}#base{left:calc(22px + var(--sl))}#swap{left:calc(146px + var(--sl));bottom:calc(20px + var(--sb))}#act{right:calc(20px + var(--sr))}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -70,8 +65,6 @@ button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
 <div id="way" hidden><i id="wayA"></i><span id="wayT">回収箱</span></div>
 <div id="stick" aria-label="走行スティック"><div id="base"><div id="knob">走行</div></div></div>
 <button id="swap" aria-label="重機を乗り換える"></button>
-<div id="lever" aria-label="アームのレバー"><div id="lbase"><s id="l1">伸ばす</s><s id="l2">引く</s><s>◀</s><s>▶</s><div id="ball"></div></div></div>
-<div id="hgt"><button id="up" aria-label="アームを上げる">▲高く</button><button id="dn" aria-label="アームを下げる">▼低く</button></div>
 <button id="act"><span><b id="actT">すくう</b><i id="actN"></i></span></button>
 <div class="panel" id="menu" hidden><div>
   <h2>メニュー</h2>

@@ -19,7 +19,7 @@ export class Loader {
     this.pose = makePose(); this.prev = makePose(); this.reset(0, 0);
   }
   reset(x, z) {
-    this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = 0; this.vx = this.vz = 0; this.turn = 0; this.rev = false; this.art = 0;
+    this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = 0; this.vx = this.vz = 0; this.turn = 0; this.rev = false; this.revT = 0; this.art = 0;
     this.y = 1.1; this.c = -.35; this.vy = 0; this.vc = 0; this.mode = 'open'; this.modeT = 0; this.stage = 1; this.home = null; this.held = false; this.settle = 0; this.up = false;
     this.drag = 0; this.loadN = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.spin = [0, 0]; this.lift = 0; this.on = false;
     this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);
@@ -32,15 +32,15 @@ export class Loader {
   update(dt, input, env) {
     copyPose(this.prev, this.pose); this.modeT += dt;
     if (this.mode === 'dump' && this.modeT > 1.6) { this.mode = 'open'; this.modeT = 0; this.up = true; }
-    // --- 走る。倒した向きへすぐ動きながら車体を向ける。手前へ倒したら、向きはそのままバックする ---
+    // --- 走る。倒した向きへすぐ動きながら車体を向ける。真後ろへ倒したら、向きはそのままバックする ---
     const m = Math.hypot(input.move.x, input.move.z), down = this.mode === 'open' && this.y < .8;
-    let w = 0, f = 1; this.swing = false; const lv = input.lever;
+    let w = 0, f = 1; if (m < .12) this.revT = 0; this.swing = false;
     if (m > .12) {
       const a = Math.atan2(-input.move.z, input.move.x); let da = wrap(a - this.yaw);
-      this.rev = Math.abs(da) > (this.rev ? 1.75 : 2.3); if (this.rev) da = wrap(da + Math.PI);
+      // 真後ろは、はじめの1秒ほどはバック。倒し続けたら向き直って進む
+      this.rev = Math.abs(da) > (this.rev ? 1.75 : 2.3) && this.revT < (this.mode === 'open' ? 1.2 : .75); if (this.rev) { da = wrap(da + Math.PI); this.revT += dt; } else if (Math.abs(da) < 1.4) this.revT = 0;
       w = clamp(da * 9, -1, 1) * (down ? 2.3 : 3) * Math.min(1, .35 + m); f = .4 + .6 * Math.max(0, Math.cos(da)) ** 2; this.swing = Math.abs(da) > .9;
     }
-    if (m <= .12 && Math.abs(lv.x) > .1) { w = -lv.x * 1.8; this.swing = Math.abs(lv.x) > .5; }
     this.turn += clamp(w - this.turn, -22 * dt, 22 * dt); this.yaw = wrap(this.yaw + this.turn * dt); this.track = this.yaw;
     const top = 6.2 * f / (1 + this.drag * .6), k = 24 * dt;
     this.vx += clamp(input.move.x * top - this.vx, -k, k); this.vz += clamp(input.move.z * top - this.vz, -k, k);
@@ -59,8 +59,8 @@ export class Loader {
     else if (this.mode === 'dump') { ty = this.y; tc = DUMP + (this.modeT > .75 ? Math.sin(this.modeT * 22) * .06 : 0); }
     else if (this.up) { if (near > 1.9) this.up = false; ty = HIGH; tc = -.1; }
     else if (!this.on) { ty = 1.1; tc = -.35; }                                   // 乗っていない間は少し上げておく
-    if (this.swing && this.mode === 'open') ty = Math.max(ty, 1.05);               // 大きく向きを変える間は刃を浮かせる
-    if (this.mode !== 'dump') { this.lift += (-lv.y * 3.5 - this.lift) * Math.min(1, dt * 12); ty = clamp(ty + this.lift, LOW, HIGH); }
+    if (this.swing && this.mode === 'open') { ty = Math.max(ty, 1.05); if (this.loadN > 5) tc = -.42; }               // 大きく向きを変える間は刃を浮かせる
+    if (this.mode !== 'dump') { this.lift += (input.lift - this.lift) * Math.min(1, dt * 12); ty = clamp(ty + this.lift, LOW, HIGH); }
     this.vy += clamp(clamp((ty - this.y) * 9, -3.4, 3.6) - this.vy, -26 * dt, 26 * dt);
     const cw = this.mode === 'dump' ? 2.7 : this.mode === 'closed' ? 2.4 : 3; this.vc += clamp(clamp((tc - this.c) * 9, -cw, cw) - this.vc, -26 * dt, 26 * dt);
     this.y += this.vy * dt; this.c += this.vc * dt;

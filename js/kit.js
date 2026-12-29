@@ -36,6 +36,7 @@ export function kit(M, root) {
   const cyl = (r, p = root) => {
     const g = new THREE.Group(); p.add(g); const c = (a, h) => { const q = new THREE.CylinderGeometry(a, a, h, 18); q.rotateZ(Math.PI / 2); q.translate(.5 * h, 0, 0); return q; };
     const barrel = add(c(r, 1), dark, 0, 0, 0, g), rod = add(c(r * .56, 1), chrome, 0, 0, 0, g), cap = CY(r * 1.2, r * 1.2, .11, dark, 0, 0, 0, g, 'x', 18), pipe = CY(.016, .016, 1, steel, .5, r * 1.35, 0, g, 'x', 6); const e1 = CY(r * 1.05, r * 1.05, r * 2.1, steel, 0, 0, 0, g, 'z', 14), e2 = CY(r, r, r * 2, steel, 0, 0, 0, g, 'z', 14);
+    for (const q of [cap, e1, e2, pipe]) q.castShadow = false;
     return { g, barrel, rod, cap, e1, e2, pipe };
   };
   return { add, V, CY, EX, tube, bolt, tag, cyl };

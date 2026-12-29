@@ -8,7 +8,8 @@ import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 export const L = { WALL: 0, PEEL: 1, SLAB: 2, FRAC: 3, BRICK: 4, BRICKP: 5, SOIL: 6, DUSTY: 7, RUBBLE: 8, RUST: 9, PAINT: 10, STEEL: 11, FENCE: 12, GREEN: 13, INNER: 14, IRON: 15, CLAY: 16 };
 const N = 17;
 const U = { tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) } };
-// 重機と視点の間をふさぐ建物を、網目状に透かす
+// 重機と視点の間をふさぐ建物を、網目状に透かす。
+// 透かす素材(see=true)はiPhoneのGPUでとても重い（隠れた所を描かずに済ませる仕組みが効かなくなる）ので、本当に隠れている間だけ使う
 export const seeThrough = (x, y, z) => U.uSee.value.set(x, y, z);
 const SEE = `{ vec3 sd=cameraPosition-uSee; float sl=length(sd); sd/=sl; vec3 sp=vWp-uSee; float st=dot(sp,sd); if(st>2.2){ float sr=length(sp-sd*st), sa=max(smoothstep(3.6,5.6,sr),0.); if(sl-st<10.) sa=min(sa,smoothstep(5.,10.,sl-st)); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
 // むら模様（R=なめらかな1段, G=3段重ね）。毎画素で計算すると重いので先に作っておく
@@ -124,9 +125,9 @@ const BOXV = 'varying vec3 vRest; varying vec3 vFace; varying vec3 vAx; varying 
 const BOXF = `vec3 an=abs(vFace); vec2 q; if(an.x>an.y&&an.x>an.z){ q=vRest.zy; pT=normalize(vAz); pB=normalize(vAy);} else if(an.y>an.z){ q=vRest.xz; pT=normalize(vAx); pB=normalize(vAz);} else { q=vRest.xy; pT=normalize(vAx); pB=normalize(vAy);}`;
 
 // ---- 建物 ----
-export function cellMaterial(brick) {
+export function cellMaterial(brick, see = false) {
   return photo({ flatShading: true }, {
-    see: true, key: 'cell' + brick, vcommon: BOXV + `
+    see, key: 'cell' + brick + see, vcommon: BOXV + `
       attribute vec4 iInfo; attribute vec3 iRest; varying vec4 vInfo2;
       float h31(vec3 p){ p=fract(floor(p*12.+.5)*vec3(.1031,.11369,.13787)); p+=dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }`,
     vert: `vec3 transformed=position;
@@ -154,9 +155,9 @@ export function cellMaterial(brick) {
       pCol*=.9+.2*vInfo2.w; pNor=n.xyz; pRough=n.w;` });
 }
 export function detailGeometry() { const g = mergeGeometries([new THREE.BoxGeometry(1, 1, 1, 4, 4, 4), new THREE.BoxGeometry(1, 1, 1)]); g.userData.split = 576; g.setDrawRange(0, 576); return g; }   // 前半=見た目用、後ろの36点=影用の箱
-export function windowMaterial() {
+export function windowMaterial(see = false) {
   return photo({ flatShading: true }, {
-    see: true, key: 'win', vcommon: BOXV + 'attribute float aPart; attribute vec4 iInfo; varying float vPart; varying float vId;',
+    see, key: 'win' + see, vcommon: BOXV + 'attribute float aPart; attribute vec4 iInfo; varying float vPart; varying float vId;',
     vert: `vec3 transformed=position; vPart=aPart; vId=iInfo.w; int nb=int(iInfo.x+.5);
       if((aPart==1.&&(nb&1)>0)||(aPart==2.&&(nb&2)>0)) transformed.y=0.;                     // 上下に続く窓は桟を消す
       if((aPart==3.&&(nb&4)>0)||(aPart==4.&&(nb&8)>0)) transformed.x=sign(position.x)*.3+(position.x-sign(position.x)*.28)*.5;
@@ -229,7 +230,7 @@ export function makeMaterials() {
   M.fender = g({ name: 'fender', layer: L.PAINT, tint: [.95, .82, .5], rep: .5, base: [.60, .315, .018], keep: .22, lum: .42, mud: .9, rough: 1.7, grime: .62, side: THREE.DoubleSide });
   M.green = g({ name: 'green', layer: L.GREEN, tint: [.95, .95, .95], rep: .42, base: [.075, .115, .085], keep: .34, lum: .13, mud: .8, rough: 1.6, grime: .6 });
   M.rust = g({ name: 'rust', layer: L.RUST, tint: [1.2, 1.15, 1.1], rep: .5, metal: .35 });
-  M.rod = g({ name: 'rod', layer: L.RUST, tint: [1.2, 1.15, 1.1], rep: .5, metal: .35, see: true });
+  M.rod = M.rust; M.rodSee = g({ name: 'rodSee', layer: L.RUST, tint: [1.2, 1.15, 1.1], rep: .5, metal: .35, see: true });
   M.fence = g({ name: 'fence', layer: L.FENCE, tint: [.86, .86, .83], rep: .5, mud: .7, rough: 1.3, grime: .7 });
   M.conc = g({ name: 'conc', layer: L.WALL, tint: [1, 1, .97], rep: .35, mud: .6, grime: .6 });
   const m = o => new THREE.MeshStandardMaterial(o);
@@ -279,6 +280,10 @@ class Mesh { constructor() { this.P = []; this.N = []; this.T = []; this.U = [];
   done() { const g = new THREE.BufferGeometry(), F = (n, a, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); F('position', this.P, 3); F('normal', this.N, 3); F('aT', this.T, 3); F('uv', this.U, 2); F('aLay', this.A, 2); return g; }
 }
 export const SHAPES = { CHUNK: 0, BLOCK: 1, SLAB: 2, BRICK: 3, REBAR: 4, BEAM: 5, CLUSTER: 6, SPLIT: 7, PLATE: 8, CHIP: 9, BIT: 10 };
+// 影の境目だけを丁寧にぼかす。周りの4点と中心が全部同じ（完全に日なた・日かげ）なら、そこで計算を終える
+{ const C = THREE.ShaderChunk, a = 'shadow = (\n\t\t\t\ttexture2DCompare( shadowMap, uv, shadowCoord.z ) +', k = C.shadowmap_pars_fragment.indexOf(a), e = ') * ( 1.0 / 9.0 );', j = C.shadowmap_pars_fragment.indexOf(e, k);
+  if (k > 0 && j > 0) C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.slice(0, k) + `{ vec2 o4 = texelSize * 1.6; vec2 c4 = shadowCoord.xy; float q4 = texture2DCompare( shadowMap, c4 - o4, shadowCoord.z ) + texture2DCompare( shadowMap, c4 + o4, shadowCoord.z ) + texture2DCompare( shadowMap, c4 + vec2( o4.x, -o4.y ), shadowCoord.z ) + texture2DCompare( shadowMap, c4 + vec2( -o4.x, o4.y ), shadowCoord.z );
+    if ( q4 < .5 ) shadow = 0.; else if ( q4 > 3.5 ) shadow = 1.; else ` + C.shadowmap_pars_fragment.slice(k, j + e.length) + ' }' + C.shadowmap_pars_fragment.slice(j + e.length); else console.warn('shadow chunk'); }
 const stack = (a, b) => { const g = new THREE.BufferGeometry(); for (const k in a.attributes) { const x = a.attributes[k], y = b.attributes[k], f = new Float32Array(x.array.length + y.array.length); f.set(x.array); f.set(y.array, x.array.length); g.setAttribute(k, new THREE.BufferAttribute(f, x.itemSize)); } return g; };
 export function debrisShapes() {
   const make = lo => {
@@ -312,10 +317,14 @@ export function debrisShapes() {
   return HI.map((hi, i) => ({ geo: stack(hi, LO[i]), hi: hi.attributes.position.count, lo: LO[i].attributes.position.count, mat }));
 }
 
+const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 // 動かない部品を素材ごとに1つにまとめる（描画の呼び出し回数を減らす）。skip に入れた物と、その中身は残す
 export function mergeStatic(root, skip = []) {
   root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), by = new Map(), gone = [];
   const walk = o => { for (const c of o.children.slice()) { if (skip.includes(c)) continue; if (c.isMesh && !c.isInstancedMesh && !Array.isArray(c.material) && c.visible) { const g = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); const m = inv.clone().multiply(c.matrixWorld); g.applyMatrix4(m); if (m.determinant() < 0) { const p = g.attributes; for (const k in p) { const a = p[k]; for (let i = 0; i < a.count; i += 3) for (let j = 0; j < a.itemSize; j++) { const x = a.getComponent(i + 1, j); a.setComponent(i + 1, j, a.getComponent(i + 2, j)); a.setComponent(i + 2, j, x); } } } const key = c.material.uuid + c.castShadow; if (!by.has(key)) by.set(key, { m: c.material, s: c.castShadow, L: [] }); by.get(key).L.push(g); gone.push(c); } else walk(c); } };
   walk(root); for (const c of gone) { const kids = c.children.slice(); for (const k of kids) c.parent.attach(k); c.parent.remove(c); }
-  for (const { m, s, L } of by.values()) { const o = new THREE.Mesh(mergeGeometries(L), m); o.castShadow = s; o.receiveShadow = true; root.add(o); }
+  const caster = [];
+  for (const { m, s, L } of by.values()) { const o = new THREE.Mesh(mergeGeometries(L), m); o.receiveShadow = true; root.add(o); if (s) for (const g of L) { const q = new THREE.BufferGeometry(); q.setAttribute('position', g.attributes.position); caster.push(q); } }
+  // 影は素材に関係ないので、全部まとめた1つの形で落とす（ふだんの描画では0枚として何も描かない）
+  if (caster.length) { const g = mergeGeometries(caster), o = new THREE.Mesh(g, SHADOW_ONLY), n = g.attributes.position.count; g.setDrawRange(0, 0); o.castShadow = true; o.onBeforeShadow = () => g.setDrawRange(0, n); o.onAfterShadow = () => g.setDrawRange(0, 0); root.add(o); }
 }

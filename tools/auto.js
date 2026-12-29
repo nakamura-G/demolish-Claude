@@ -21,7 +21,7 @@
       if (b < 0) break; const d = Math.hypot(C.x[b] - e.x, C.z[b] - e.z), n0 = C.standing, lim = 7.2;
       if (d > lim) { g.setAim(null); go(C.x[b], C.z[b], () => Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < lim - .3 || C.state[b] !== 1, 300); f += 40; }
       if (d < 5) { g.setAim(null); for (let k = 0; k < 40 && Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < 5.6; k++) { stick(e.x - C.x[b], e.z - C.z[b]); run(2); f += 2; } stick(0, 0); }
-      g.setAim({ raw: true, p: { x: C.x[b], y: C.y[b], z: C.z[b], kind: 'cell' } }); for (let k = 0; k < 40 && C.state[b] === 1; k++) { run(10); f += 10; }
+      g.setAim({ raw: true, p: { x: C.x[b], y: C.y[b], z: C.z[b], kind: 'cell' } }); for (let k = 0; k < 40 && C.state[b] === 1; k++) { if (!e.path.length && k % 2) g.dig(C.x[b], C.y[b], C.z[b]); run(10); f += 10; }
       if (C.state[b] === 1) tried.set(b, 1); if (C.standing === n0) idle++; else idle = 0;
     }
     stick(0, 0); g.setAim(null); run(200); return f;

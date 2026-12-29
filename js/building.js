@@ -3,8 +3,8 @@
 import { S, NX, NY, NZ, OX, OZ, BUCKET } from './physics.js';
 
 export const T = { WALL: 1, COL: 2, SLAB: 3, BRICK: 4, WIN: 5, ROOF: 6 };
-// 壊れにくさ。どれもバケットで削れるが、柱と梁(COL)は鉄筋コンクリートなので2回ほど当てる必要がある
-const HP = [0, 3, 8, 3, 2, 0.05, 0.4];
+// 硬さ。柱も壁も床もれんがも同じ（作者の希望。素材で差をつけない）
+const HP = [0, 1, 1, 1, 1, 0.05, 0.4];
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const idx = (a, b, c) => a + NX * (c + NZ * b);
 
@@ -155,10 +155,9 @@ export class Cells {
 
   // 低い残骸か（重機が乗り上げて砕いてよい、壊し残しのかけら）
   isStub(i) {
-    if (this.type[i] === T.COL && this.gy[i] > 0) return false;
     const seen = new Set([i]), q = [i]; let high = 0;
     for (let m = 0; m < q.length; m++) {
-      const k = q[m]; if (this.gy[k] > 2) { high++; if (this.type[k] === T.COL) return false; } if (high && q.length > 26) return false; if (q.length > 300) return true;
+      const k = q[m]; if (this.gy[k] > 2) { high++; } if (high && q.length > 26) return false; if (q.length > 300) return true;
       for (let d = 0; d < 6; d++) { const j = this.at(this.gx[k] + DIR[d][0], this.gy[k] + DIR[d][1], this.gz[k] + DIR[d][2]); if (j >= 0 && !seen.has(j)) { seen.add(j); q.push(j); } }
     }
     return true;
@@ -319,7 +318,7 @@ export class Cells {
         else {
           const k = this.at(Math.floor((p[0] - OX) / S), Math.floor(p[1] / S), Math.floor((p[2] - OZ) / S));
           if (k >= 0 && I.t > .12) {
-            if (I.v[1] < -2) this.damage(k, .7, I.v[0] * .3, -2, I.v[2] * .3, 3);
+            if (I.v[1] < -2) this.damage(k, .25, I.v[0] * .3, -2, I.v[2] * .3, 3);
             if (nc < budget) dead = true;
           }
         }

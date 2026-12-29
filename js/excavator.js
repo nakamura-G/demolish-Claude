@@ -29,7 +29,7 @@ export class Excavator {
     this.r = 6.2; this.yaw = Math.PI / 2; this.y = 3.2; this.c = 0;
     this.vr = 0; this.vyaw = 0; this.vy = 0; this.vc = 0;
     this.mode = 'open'; this.modeT = 0; this.stage = 1; this.bite = 0; this.behind = 1.15; this.loadN = 0; this.biting = false; this.curling = false; this.sided = false; this.home = null;
-    this.target = null; this.planted = false; this.back = 0; this.rake = 0; this.miss = 0; this.cd = 0; this.hitR = 0; this.capT = 0; this.capR = 0; this.face = null; this.load = 0; this.drag = 0; this.hitSlow = 0;
+    this.target = null; this.planted = false; this.path = []; this.cd = 0; this.hitR = 0; this.capT = 0; this.capR = 0; this.face = null; this.load = 0; this.drag = 0; this.hitSlow = 0;
     this.trackPos = [0, 0]; this.bob = 0; this.tilt = [0, 0]; this.speed = 0; this.moving = false; this.blocked = 0;
     this.syncPose(); copyPose(this.prev, this.pose);
     this.updateModel(0);
@@ -50,7 +50,7 @@ export class Excavator {
     copyPose(this.prev, this.pose);
     this.modeT += dt; this.cd -= dt;
     if (this.mode === 'dump' && this.modeT > 1.7) { this.mode = 'open'; this.modeT = 0; this.hold = null; }
-    const t = input.target; if (t && this.mode === 'open') this.home = null;
+    if (this.mode !== 'open') this.path.length = 0; const dig = this.path.length > 0, t = dig ? this.path[0] : input.target; if (t && this.mode === 'open') this.home = null;
 
     // --- 走行。倒した向きへ、そのまますぐ動く。履帯の向きは近いほう（前か後ろ）へ追いつかせるだけで、腕は回さない ---
     const m = Math.hypot(input.move.x, input.move.z), top = 4.7 / (1 + this.drag * .5), k = 26 * dt;
@@ -78,11 +78,8 @@ export class Excavator {
       const ex = t.x - this.x, ez = t.z - this.z, d = Math.hypot(ex, ez);
       if (d > .5) tyaw = this.yaw + wrap(Math.atan2(-ez, ex) - this.yaw);
       if (t.kind === 'cell') {
-        // 壊す: 手前にある物から、刃先を当てて→掻き下ろして→引く、を繰り返して外側から削る
-        this.planted = false; const q = closed ? t : this.face = env.face(this, t), fx = q.x - this.x, fz = q.z - this.z, D = Math.hypot(fx, fz); tyaw = this.yaw + wrap(Math.atan2(-fz, fx) - this.yaw);
-        const H = this.stance(D, q.y); tr = H.r + .5; ty = H.y; if (!closed) tc = H.c; [tr, ty] = this.around(D - H.ext, tr, ty);
-        if (this.rake > 0) { this.rake -= dt; tr = this.hitR - .1; ty = this.y - .5; tc = H.c < -1 ? -.5 : H.c + .55; if (this.rake <= 0) this.back = .11; }
-        else if (this.back > 0) { this.back -= dt; tr = this.hitR - .8; }
+        // なぞった道すじ(path)をバケットが追いかける。指が止まっている間は、輪の所へ構えるだけで壊さない
+        this.planted = false; const H = this.stance(d, t.y); tr = H.r + (dig ? .2 : 0); ty = H.y; if (!closed) tc = H.c + (dig ? clamp(-this.vy * .09, -.15, .75) : 0); if (!dig) [tr, ty] = this.around(d - H.ext, tr, ty); this.want = [tyaw, Math.min(tr, REACH.max), ty];
       }
       else if (closed) { tr = d + (t.kind === 'hopper' ? 0 : .8); ty = CARRY_Y; }
       else {
@@ -115,12 +112,12 @@ export class Excavator {
     tr = clamp(tr, REACH.min, REACH.max);
 
     // --- 動かす（目標へ素早く、荷が重いほど少し鈍く）---
-    const dig = t && t.kind === 'cell' && !closed, slow = dig ? 1 : 1 / (1 + this.drag * .9);   // 建物を削る時は、足元の瓦礫で鈍らせない
-    const w = 10.5 * (0.55 + .45 * slow);
+    const slow = dig ? 1 : 1 / (1 + this.drag * .9);   // 建物を削る時は、足元の瓦礫で鈍らせない
+    const w = dig ? 24 : 10.5 * (0.55 + .45 * slow);
     const spring = (v, e, max, acc) => { const wantV = clamp(e * w, -max, max); return v + clamp(wantV - v, -acc * dt, acc * dt); };
-    this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? (this.held ? Math.min(2.9, 16 / this.r) : Math.min(2.2, 10.5 / this.r)) : (dig ? Math.min(3.4, 19 / this.r) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow))) * rise, closed ? (this.held ? 11 : 6.5) : 13);
-    this.vr = spring(this.vr, tr - this.r, (closed ? 5 : dig ? 12 : 9 * (.5 + .5 * slow)) * rise, closed ? 16 : dig ? 110 : 60);
-    this.vy = spring(this.vy, ty - this.y, dig ? 10 : 7.5, dig ? 75 : 50);
+    this.vyaw = spring(this.vyaw, tyaw - this.yaw, (closed ? (this.held ? Math.min(2.9, 16 / this.r) : Math.min(2.2, 10.5 / this.r)) : (dig ? Math.min(6, 34 / this.r) : Math.min(2.5, 14 / this.r) * (.6 + .4 * slow))) * rise, closed ? (this.held ? 11 : 6.5) : dig ? 60 : 13);
+    this.vr = spring(this.vr, tr - this.r, (closed ? 5 : dig ? 16 : 9 * (.5 + .5 * slow)) * rise, closed ? 16 : dig ? 160 : 60);
+    this.vy = spring(this.vy, ty - this.y, dig ? 15 : 7.5, dig ? 150 : 50);
     const cw = this.biting ? 1.6 : this.curling ? 4.6 : this.mode === 'dump' ? 3.4 : this.mode === 'closed' ? 3.4 * (.7 + .3 * slow) : dig ? 8 : 4.2;
     this.vc += clamp(clamp((tc - this.c) * (dig ? 16 : 9), -cw, cw) - this.vc, -(dig ? 90 : 30) * dt, (dig ? 90 : 30) * dt);
 
@@ -132,26 +129,28 @@ export class Excavator {
     if (this.sided = env.hitHopper(this)) { this.yaw = old[0]; this.r = old[1]; this.vyaw *= .2; this.vr *= .2; this.y = Math.max(this.y, old[2]); this.limit(); this.syncPose(); }
 
     // --- 建物にぶつかる。腕もバケットも通り抜けず、外側に少しだけ食い込む ---
-    this.blocked *= .85; HITS.length = 0;
+    this.blocked *= .85; HITS.length = 0; let hit = 0;
     if (env.solid(this, HITS)) {
       const want = [this.yaw, this.r, this.y, this.c]; [this.yaw, this.r, this.y, this.c] = old; this.syncPose();
-      let n0 = env.solid(this, null), hit = 0;
+      let n0 = env.solid(this, null);
       if (n0) {   // 走って押しつけた: 腕をたたむ。たためなければ車体が止まる
         this.r = Math.max(2.9, this.r - .16); this.syncPose(); const n1 = env.solid(this, null);
         if (n1 >= n0 && Math.hypot(this.x - px, this.z - pz) > 1e-5) { this.r = old[1]; this.x = px; this.z = pz; this.vx = this.vz = 0; this.vel = 0; this.syncPose(); } n0 = env.solid(this, null);
       }
       // 動きを1つずつ試し、当たる動きだけを止める（面に沿っては滑る）
-      const spin = this.vyaw; const K = ['yaw', 'r', 'y', 'c'], V = ['vyaw', 'vr', 'vy', 'vc'];
+      const K = ['yaw', 'r', 'y', 'c'], V = ['vyaw', 'vr', 'vy', 'vc'];
       for (const k of [1, 2, 3, 0]) { const was = this[K[k]]; if (k === 1 && n0 && want[1] > was) continue; this[K[k]] = want[k]; if (k === 1 || k === 2) this.limit(); this.syncPose(); const n = env.solid(this, null); if (n > n0) { this[K[k]] = was; this[V[k]] *= -.1; hit |= 1 << k; } else n0 = n; }
       this.syncPose(); this.blocked = Math.max(this.blocked, .6);
-      if (t && t.kind === 'cell' && !closed) {
-        const swipe = hit & 1 && Math.abs(spin) * this.r > 1.6;   // 横になぞっている: 引かずにそのまま削り進む
-        if (hit && this.rake <= 0 && this.back <= 0 && this.cd <= 0) {
-          this.hitR = this.r; if (env.strike(this, HITS, this.miss > 1 ? 2 : swipe || this.miss > 0)) { this.miss = 0; if (swipe) { this.vyaw = spin * .75; this.cd = .07; } else this.rake = .1; } else { this.back = .16; this.miss++; }
-        }
-      }
+      if (dig) this.home = null;
       else if (hit & 2) { this.capR = this.r; this.capT = .5; }
-      if (hit & 1 && this.rake <= 0 && !(this.cd > 0)) { if (this.r > 3.7) { this.capR = this.r - .7; this.capT = .3; } else this.vy = Math.max(this.vy, 2.5); this.home = null; }   // 旋回が引っかかったら、腕をたたんでから回す
+      if (hit & 1 && !dig) { if (this.r > 3.7) { this.capR = this.r - .7; this.capT = .3; } else this.vy = Math.max(this.vy, 2.5); this.home = null; }   // 旋回が引っかかったら、腕をたたんでから回す
+    }
+    if (dig) {   // なぞった点に着いたら（または途中で当たったら）、そこをひとすくい
+      const W = this.want, e = Math.hypot(wrap(W[0] - this.yaw) * this.r, W[1] - this.r, W[2] - this.y); if (hit || this.speed < 1.5) t.t += dt;
+      const near = hit && HITS.some(k => env.cells.state[k] === 1 && Math.hypot(env.cells.x[k] - t.x, env.cells.y[k] - t.y, env.cells.z[k] - t.z) < 1.9);
+      if (e < .6 + this.path.length * .06 || near) { env.scoop(this, t.x, t.y, t.z); this.path.shift(); }
+      else if (t.t > .3) this.path.shift();
+      else if (hit && this.cd <= 0) { env.clearWay(this, HITS, t); this.cd = .06; }   // 手前の物が邪魔をしている: 触れている所を削って通る
     }
     const P = this.pose, Q = this.prev;
     this.speed = Math.hypot(P.x - Q.x, P.y - Q.y, P.z - Q.z) / dt + Math.abs(P.c - Q.c) / dt * .7;

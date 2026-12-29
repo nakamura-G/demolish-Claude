@@ -22,7 +22,7 @@ export class Loader {
   reset(x, z) {
     this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = 0; this.vx = this.vz = 0; this.turn = 0; this.rev = false; this.revT = 0; this.art = 0;
     this.y = 1.1; this.c = -.35; this.vy = 0; this.vc = 0; this.mode = 'open'; this.modeT = 0; this.stage = 1; this.home = null; this.held = false; this.settle = 0; this.up = false;
-    this.drag = 0; this.loadN = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.spin = [0, 0]; this.lift = 0; this.on = false;
+    this.drag = 0; this.loadN = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.spin = [0, 0]; this.lift = 0; this.on = true;
     this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);
   }
   get r() { return PIV.x + Math.sqrt(Math.max(.01, ARM * ARM - (this.y - PIV.y) ** 2)); }

@@ -1,0 +1,1 @@
+export const touchIn = { down() { }, move() { }, up() { } }; export function enter() { } export function leave() { } export function update() { } export function background() { } export function hud() { } export function catchUp() { }

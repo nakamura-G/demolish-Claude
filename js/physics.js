@@ -32,7 +32,7 @@ export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18]
 // 大きさを変えたバケット（cap は入る個数の目安。破片の大きさは変わらないので体積で増える）
 export const scaleBucket = (B, k, kw = 1) => makeBucket({ ...B, base: B, pts: B.pts.map(p => [p[0] * k, p[1] * k]), hw: B.hw * k * kw, cx: B.cx * k, cy: B.cy * k, up: Math.max(.45, B.up * k), cap: Math.max(8, Math.round(B.cap * k ** 2.7 * kw)) });
 // 押し板（底板がないので、穴の上まで押せば落ちる）。人が押す集積板と、ブルドーザー
-export const CART = makeBucket({ pts: [[.98, 0], [.05, 0], [-.04, .22], [0, .62], [.12, .78]], hw: .78, cx: .42, cy: .34, sg: -1, carry: 9, heap: 9, dump: -9, cap: 26, up: .4, grip: true, bare: true });
+export const CART = makeBucket({ pts: [[1.12, 0], [.05, 0], [-.04, .22], [0, .62], [.12, .78]], hw: .95, cx: .48, cy: .34, sg: -1, carry: 9, heap: 9, dump: -9, cap: 26, up: .4, grip: true, bare: true });
 export const BLADE = makeBucket({ pts: [[1.25, -.0], [.1, 0], [-.12, .45], [-.05, 1.05], [.22, 1.5]], hw: 1.95, cx: .5, cy: .7, sg: -1, carry: 9, heap: 9, dump: -9, cap: 240, up: .6, grip: true, bare: true });
 
 export function makePose() {

@@ -218,7 +218,7 @@ export function gearMaterial(o) {
   if (!flat && !see) { m.userData.gear = GEARS.length / 16; GEARS.push(layer, rep, mud, metal, ...tint, grime, ...(base || [0, 0, 0]), base ? keep : 1, bump, lum, rough, 0); }
   return m;
 }
-const GEARS = [], GMAX = 28;
+const GEARS = [], GMAX = 44;
 function gearShader({ side, flat, see, name, rough }, p, all = false) {
   const flats = 'flat varying vec4 vG0; flat varying vec4 vG1; flat varying vec4 vG2; flat varying vec4 vG3;';
   return photo({ flatShading: flat, side: side || THREE.FrontSide, roughness: rough }, {
@@ -304,7 +304,7 @@ class Mesh { constructor() { this.P = []; this.N = []; this.T = []; this.U = [];
   geo(g, l, tone) { const q = g.index ? g.toNonIndexed() : g, p = q.attributes.position; for (let i = 0; i < p.count; i += 3) this.tri(V(0, 0, 0).fromBufferAttribute(p, i), V(0, 0, 0).fromBufferAttribute(p, i + 1), V(0, 0, 0).fromBufferAttribute(p, i + 2), l, tone); return this; }
   done() { const g = new THREE.BufferGeometry(), F = (n, a, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); F('position', this.P, 3); F('normal', this.N, 3); F('aT', this.T, 3); F('uv', this.U, 2); F('aLay', this.A, 2); return g; }
 }
-export const SHAPES = { CHUNK: 0, BLOCK: 1, SLAB: 2, BRICK: 3, REBAR: 4, BEAM: 5, CLUSTER: 6, SPLIT: 7, PLATE: 8, CHIP: 9, BIT: 10 };
+export const SHAPES = { CHUNK: 0, BLOCK: 1, SLAB: 2, BRICK: 3, REBAR: 4, BEAM: 5, CLUSTER: 6, SPLIT: 7, PLATE: 8, CHIP: 9, BIT: 10, PLANK: 11, TIMBER: 12, TILE: 13, SHEET: 14, CABLE: 15 };
 // 影の境目だけを丁寧にぼかす。周りの4点と中心が全部同じ（完全に日なた・日かげ）なら、そこで計算を終える
 { const C = THREE.ShaderChunk, a = 'shadow = (\n\t\t\t\ttexture2DCompare( shadowMap, uv, shadowCoord.z ) +', k = C.shadowmap_pars_fragment.indexOf(a), e = ') * ( 1.0 / 9.0 );', j = C.shadowmap_pars_fragment.indexOf(e, k);
   if (k > 0 && j > 0) C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.slice(0, k) + `{ vec2 o4 = texelSize * 1.6; vec2 c4 = shadowCoord.xy; float q4 = texture2DCompare( shadowMap, c4 - o4, shadowCoord.z ) + texture2DCompare( shadowMap, c4 + o4, shadowCoord.z ) + texture2DCompare( shadowMap, c4 + vec2( o4.x, -o4.y ), shadowCoord.z ) + texture2DCompare( shadowMap, c4 + vec2( -o4.x, o4.y ), shadowCoord.z );
@@ -324,20 +324,30 @@ export function debrisShapes() {
   const cl = M(); { let k = 0; for (let y = 0; y < 3; y++) for (let x = 0; x < 2; x++) { if (y === 2 && x) continue; const f = shard(.95, .42, 1.0, 2, 40 + k * 97, .3), o = V(-.5 + x * 1.0 + (y % 2 ? .28 : -.1), -.5 + y * .49, (y % 2) * .12 + (rnd() - .5) * .1); for (const q of f) for (const p of q.pts) p.multiplyScalar(1); const seen = new Set(); for (const q of f) for (const p of q.pts) if (!seen.has(p)) { seen.add(p); p.add(o); } cl.poly(f, L.CLAY, L.CLAY, .03, false); k++; } cl.poly(shard(1.75, 1.2, .84, 3, 9001, .3), L.FRAC, L.FRAC, .06, !lo); }
   const reb = M().geo(bar([[-3.6, 0, .1], [-1.4, .5, -.2], [.4, -.05, .5], [2.2, .7, -.1], [3.5, .1, .4]], .1, 11), L.RUST).geo(bar([[-2.8, .1, -.5], [-.6, .4, -.1], [1.2, .02, -.7], [3.1, .8, -.3]], .09, 10), L.RUST).geo(bar([[-1.9, .05, 1.0], [0, .8, .2], [1.4, .1, -.6], [2.0, .5, -1.4]], .08, 9), L.RUST).done();
   const hb = M(); { const s = [[-.1, 0], [.12, .05], [.3, .22]]; for (let i = 0; i < 3; i++) { const x = -1.6 + i * 1.6, y = s[i][1], r = s[i][0]; const add = (dy, h, d) => { const g = new THREE.BoxGeometry(1.75, h, d); g.translate(0, dy, 0); g.rotateZ(r); g.translate(x, y, 0); hb.geo(g, L.RUST); }; add(.5, .1, 1.05); add(-.5, .1, 1.05); add(0, .95, .1); } }
-    return [chunk, block, slab.done(), brick, reb, hb.done(), cl.done(), split, plate, chip, bit];
+  // 木材・瓦・波板・電線
+  const plank = M().poly(shard(3.6, .26, .95, 3, 2027, .3), L.TIMBER, L.WOOD, .05, false).poly(shard(2.6, .22, .5, 3, 815, .4).map(f => ({ ...f, pts: f.pts.map(p => V(p.x * .8 + p.z * .5 + .3, p.y + .24, p.z * .9 - p.x * .35)) })), L.TIMBER, L.WOOD, .03, false).done();
+  const timber = M().poly(shard(3.5, .8, .8, 4, 3511, .35), L.TIMBER, L.TIMBER, .07, !lo).done();
+  const tl = M(); for (let i = 0; i < 4; i++) { const f = shard(1.5, .16, 1.35, 2, 900 + i * 71, .5), a = i * 1.3, c = Math.cos(a), n = Math.sin(a), y = -.4 + i * .27; tl.poly(f.map(q => ({ ...q, pts: q.pts.map(p => V(p.x * c + p.z * n + Math.cos(a * 2) * .5, y + p.y + p.x * .16 + Math.max(0, .1 - p.z * p.z * .2), -p.x * n + p.z * c + Math.sin(a * 2) * .5)) })), L.KAWARA, L.KAWARA, .02, false); }
+  const st = M(); { const nx = lo ? 5 : 9, nz = lo ? 2 : 4, at = (i, j, o) => { const x = -1.8 + i / nx * 3.6, z = -1.1 + j / nz * 2.2; return V(x * .92, Math.sin(x * 1.1 + .6) * .45 + z * x * .16 + Math.sin(z * 2) * .16 + (lo ? 0 : (i & 1 ? .07 : -.07)) + o, z * (1 - .08 * x)); }; for (const o of [.03, -.03]) for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const a = at(i, j, o), b = at(i + 1, j, o), c = at(i + 1, j + 1, o), d = at(i, j + 1, o); if (o > 0) { st.tri(a, c, b, L.SHEET); st.tri(a, d, c, L.SHEET); } else { st.tri(a, b, c, L.SHEET); st.tri(a, c, d, L.SHEET); } } }
+  const cb = M(); { const p = []; for (let i = 0; i < 16; i++) { const a = i * .85, r = 1.1 + Math.sin(i * 1.7) * .35; p.push([Math.cos(a) * r, -.35 + (i % 5) * .16, Math.sin(a) * r * .8]); } p.push([1.7, .3, .9], [2.3, -.2, 1.4]); cb.geo(bar(p, .085, lo ? 40 : 66), L.IRON); }
+    return [chunk, block, slab.done(), brick, reb, hb.done(), cl.done(), split, plate, chip, bit, plank, timber, tl.done(), st.done(), cb.done()];
   }, HI = make(false), LO = make(true);
   const mat = photo({ vertexColors: false }, {
     key: 'debris', off: '.3', vcommon: 'attribute float aSeed; attribute vec3 aT; attribute vec2 aLay; varying vec3 vT; varying vec3 vB; varying vec2 vQ; varying vec2 vLay; varying float vI;',
     vert: `#include <begin_vertex>
       { mat3 iq=mat3(instanceMatrix); float s=length(iq[0]); vT=normalMatrix*(iq*aT)/s; vB=normalMatrix*(iq*cross(normal,aT))/s; vI=aSeed; vQ=uv*s+vec2(vI*7.3,fract(vI*31.7)*5.1); vLay=aLay; }`,
     fcommon: 'varying vec3 vT; varying vec3 vB; varying vec2 vQ; varying vec2 vLay; varying float vI;',
-    frag: `float l=floor(vLay.x+.5); vec2 q=vQ; pT=normalize(vT); pB=normalize(vB); vec4 n; float dst=vn(vWp.xz*.7)*.5+vn(q*4.)*.5;
+    frag: `float l=floor(vLay.x+.5); vec2 q=vQ*mix(1.,uU,.6); pT=normalize(vT); pB=normalize(vB); vec4 n; float dst=vn(vWp.xz*.7)*.5+vn(q*4.)*.5;
       if(l<2.5){ l=vI<.4?0.:vI<.7?1.:2.; pCol=pc(q*.55,l)*.95; n=pn(q*.55,l); }
       else if(l<3.5){ vec3 c1=pc(q*1.3,3.), c2=pc(q*.9,8.); pCol=mix(c1,c2*.8,smoothstep(.35,.7,vn(q*3.+vI*9.)))*mix(vec3(1.06,1.,.9),vec3(.82,.74,.64),vI*vI)*(.5+.85*vn(q*6.)); n=mix(pn(q*1.3,3.),pn(q*.9,8.),.6); n.xy*=2.1; }
       else if(l<9.5&&l>8.5){ pCol=pc(q*.9,9.)*1.4; n=pn(q*.9,9.); pMetal=.35; }
       else if(l>13.5&&l<14.5){ float g=dot(pc(q*.6,14.),vec3(.4,.4,.2)); pCol=g*(vI<.5?vec3(1.75,1.9,1.7):vec3(2.2,2.05,1.75)); n=pn(q*.6,14.); }
+      else if(l>16.5&&l<18.5){ pCol=pc(q*1.1,l)*mix(vec3(1.05,.98,.88),vec3(.72,.66,.6),fract(vI*13.))*(l>17.5?.85:1.25)*(.7+.6*vn(q*2.5)); n=pn(q*1.1,l); n.xy*=1.3; }
+      else if(l>18.5&&l<19.5){ pCol=pc(q*.8,19.)*2.3*mix(vec3(1.),vec3(1.25,.95,.8),fract(vI*29.)); n=pn(q*.8,19.); }
+      else if(l>19.5&&l<20.5){ float t=fract(vI*41.); vec3 tc=t<.4?vec3(1.):t<.6?vec3(.5,.72,.9):t<.8?vec3(.95,.6,.45):vec3(.6,.82,.62); vec3 r1=pc(q*.7,9.)*1.1; pCol=mix(pc(q*.6,20.)*tc,r1,smoothstep(.42,.62,vn(q*2.+vI*9.))); n=pn(q*.6,20.); pMetal=.25; }
+      else if(l>14.5&&l<15.5){ pCol=mix(vec3(.62,.27,.11),vec3(.05,.045,.04),smoothstep(.45,.6,vn(q*4.+vI*7.)))*(.8+.4*vn(q*9.)); n=vec4(0.,0.,1.,.5); pMetal=.6; }
       else { pCol=pc(q*1.3,16.)*(.7+.75*fract(vI*17.))*mix(vec3(1.),vec3(1.2,1.0,.86),fract(vI*53.)); n=pn(q*1.3,16.); }
-      vec3 gn2=normalize(cross(dFdx(vWp),dFdy(vWp))); pCol=mix(pCol,pc(vWp.xz*.6,7.)*1.35,clamp(smoothstep(.1,1.,gn2.y)*(.1+.7*dst)-(l>8.5&&l<9.5?.25:0.),0.,.6));   // 上を向いた面には粉塵が積もる
+      vec3 gn2=normalize(cross(dFdx(vWp),dFdy(vWp))); pCol=mix(pCol,pc(vWp.xz*uU*.6,7.)*1.35,clamp(smoothstep(.1,1.,gn2.y)*(.1+.7*dst)-(l>8.5&&l<9.5?.25:0.),0.,.6));   // 上を向いた面には粉塵が積もる
       pNor=n.xyz; pRough=n.w;` });
   return HI.map((hi, i) => ({ geo: stack(hi, LO[i]), hi: hi.attributes.position.count, lo: LO[i].attributes.position.count, mat }));
 }

@@ -1,42 +1,33 @@
-// 自動プレイ（確認用）。ページ上で読み込むと __g.demolish(コマ数) と __g.haul() が使える
-(() => {
-  const g = __g, D = g.D, C = g.C, H = g.hopper, st = g.stat2 = { loads: [], mx: 0, ms: 0, n: 0, awake: 0 };
-  const run = n => { for (let i = 0; i < n; i++) { const r = g.run(1); st.ms += r[0]; st.n++; st.mx = Math.max(st.mx, r[1]); st.awake = Math.max(st.awake, D.na); } };
-  // 地面の向き(x,z)へ走らせる（ローダーは、真後ろなら少しバックしてから自分で向き直る）
-  const stick = (x, z, k = 1) => { const l = Math.hypot(x, z) || 1; g.input.test = x || z ? [x / l * k, z / l * k] : null; };
-  // 1m格子で道を探して (x,z) へ走る。止め時は done() が決める
-  const go = (x, z, done, max = 600) => {
-    const N = 41, e = g.ex, o = g.exc === e ? g.ldr : g.exc, R = 2.7, id = (a, b) => a + b * N, cl = v => Math.max(3, Math.min(37, Math.round(v + 20)));
-    const bad = (a, b) => { const X = a - 20, Z = b - 20; return (X > H.x - H.hx - R && X < H.x + H.hx + 3 + R && Math.abs(Z - H.z) < H.hz + R) || Math.hypot(X - o.x, Z - o.z) < 5; };
-    const from = new Int32Array(N * N).fill(-1), G = id(cl(x), cl(z)), Q = [G]; from[G] = G;   // 目的地から広げる
-    for (let q = 0; q < Q.length; q++) { const a = Q[q] % N, b = Q[q] / N | 0; for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { const c = a + u, d = b + v; if (c < 3 || d < 3 || c > 37 || d > 37 || from[id(c, d)] >= 0 || (bad(c, d) && !bad(a, b))) continue; from[id(c, d)] = Q[q]; Q.push(id(c, d)); } }
-    let k = 0; while (k++ < max && !done()) { let c = id(cl(e.x), cl(e.z)); for (let i = 0; i < 2; i++) if (from[c] >= 0) c = from[c]; const near = Math.hypot(x - e.x, z - e.z) < 2.6; stick(near ? x - e.x : c % N - 20 - e.x, near ? z - e.z : (c / N | 0) - 20 - e.z); run(1); }
-    stick(0, 0); return k < max;
+// 自動プレイ（確認用）。await import('./tools/auto.js') で __g.demolish / __g.haul が使える
+{
+  const g = window.__g, wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }, S = .6;
+  const drive = (x, z) => { const e = g.ex, dx = x - e.x, dz = z - e.z, l = Math.hypot(dx, dz) || 1, c = Math.cos(g.view.yaw), s = Math.sin(g.view.yaw), f = Math.min(1, l), X = dx / l * f, Z = dz / l * f; g.input.test = [c * X - s * Z, s * X + c * Z]; return l; };
+  g.stop = () => { g.input.test = null; }; g.goto = (x, z, n = 400, tol = .5) => { let i = 0; for (; i < n; i++) { if (drive(x, z) < tol) break; g.run(1); } g.stop(); return i; };
+  // 壊す: ショベルは外側のセルを順に、手前へ引く道すじを置いて削る。人は近い壁を打つ
+  g.demolish = (max = 9000) => {
+    let f = 0, idle = 0; const C = g.C; const log = [];
+    while (f < max && C.standing) {
+      const e = g.ex, K = e.K, b0 = C.standing; let b = -1, bd = 1e9; const cx = e.x, cz = e.z;
+      for (let i = 0; i < C.n; i++) { if (C.state[i] !== 1 || C.type[i] === 5) continue; const d = Math.hypot(C.x[i] - cx, C.z[i] - cz) + (e.kind === 'man' ? C.gy[i] * S * .5 : 0) - (e.kind === 'exc' ? Math.min(C.y[i], e.reach * .55) * .7 : 0) + (idle > 3 ? Math.random() * 8 : 0); if (d < bd) { bd = d; b = i; } } if (b < 0) break;
+      const tx = C.x[b], ty = C.y[b], tz = C.z[b];
+      if (e.kind === 'man') { const d = Math.hypot(tx - e.x, tz - e.z); if (d > 1.5 * K) { for (let k = 0; k < 24 && drive(tx, tz) > 1.4 * K; k++) { g.run(1); f++; } g.stop(); } e.yaw = e.track = Math.atan2(-(tz - e.z), tx - e.x); e.syncPose(); e.swing(ty > 1.6 * K ? 'up' : ty < .7 * K ? 'down' : f & 1 ? 'left' : 'right'); g.run(26); f += 26; }
+      else if (e.kind === 'exc') {
+        const d0 = Math.hypot(tx - e.x, tz - e.z), want = Math.min(e.reach * .72, Math.max(5 * K, e.reach * .7)); for (let k = 0; k < 50; k++) { const dx = e.x - tx, dz = e.z - tz, d = Math.hypot(dx, dz) || 1; if (Math.abs(d - want) < .8 * K) break; drive(tx + dx / d * want, tz + dz / d * want); g.run(1); f++; } g.stop(); void d0;
+        const dx = e.x - tx, dz = e.z - tz, d = Math.hypot(dx, dz) || 1; for (let k = 0; k < 4; k++) e.path.push({ x: tx + dx / d * k * .5 * K, y: ty, z: tz + dz / d * k * .5 * K, kind: 'cell', t: 0, m: 'pull' }); for (let k = 0; k < 40 && e.path.length; k++) { g.Play.setAim({ raw: true, p: { x: tx, y: ty, z: tz, kind: 'cell' } }); g.run(1); f++; } g.Play.setAim(null); g.run(2); f += 2;
+      }
+      idle = C.standing === b0 ? idle + 1 : 0; if (idle > 60) break;
+    } g.stop(); return { f, left: C.standing, n: g.D.count, log };
   };
-  g.demolish = max => {   // 届く範囲から順に壊す。手が出なくなったら戻る
-    g.ride(g.exc); const e = g.exc, tried = new Map(); let f = 0, idle = 0;
-    while (C.standing && f < max && idle < 60) {
-      const L = []; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.y[i] < 9.6 && !tried.has(i)) L.push([Math.hypot(C.x[i] - e.x, C.z[i] - e.z) + Math.abs(C.y[i] - 1.5) * .8, i]);
-      L.sort((p, q) => p[0] - q[0]); let b = -1; for (const [, i] of L.slice(0, 400)) { const dx = C.x[i] - e.x, dy = C.y[i] - 3.6, dz = C.z[i] - e.z, l = Math.hypot(dx, dy, dz), t = C.raycast({ x: e.x, y: 3.6, z: e.z }, { x: dx / l, y: dy / l, z: dz / l }, l + 1); if (t < 0 || t > l - .75) { b = i; break; } }   // 外から見えている物だけを狙う
-      if (b < 0) break; const d = Math.hypot(C.x[b] - e.x, C.z[b] - e.z), n0 = C.standing, lim = 7.2;
-      if (d > lim) { g.setAim(null); go(C.x[b], C.z[b], () => Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < lim - .3 || C.state[b] !== 1, 300); f += 40; }
-      if (d < 5) { g.setAim(null); for (let k = 0; k < 40 && Math.hypot(C.x[b] - e.x, C.z[b] - e.z) < 5.6; k++) { stick(e.x - C.x[b], e.z - C.z[b]); run(2); f += 2; } stick(0, 0); }
-      g.setAim({ raw: true, p: { x: C.x[b], y: C.y[b], z: C.z[b], kind: 'cell' } }); for (let k = 0; k < 40 && C.state[b] === 1; k++) { if (!e.path.length && k % 2) g.dig(C.x[b], C.y[b], C.z[b]); run(10); f += 10; }
-      if (C.state[b] === 1) tried.set(b, 1); if (C.standing === n0) idle++; else idle = 0;
+  // 運ぶ: 瓦礫の濃い所を通って回収口へ
+  g.haul = (max = 1500) => {
+    const D = g.D, e = g.ex, K = e.K, pit = g.Play.pit, n0 = g.G.n; let f = 0; const heat = {}; for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.y[i] < 1.6) { const k = (D.x[i] / 2.4 | 0) + ',' + (D.z[i] / 2.4 | 0); heat[k] = (heat[k] || 0) + 1; } let b = null, bv = 0; for (const k in heat) { const [a, c] = k.split(',').map(Number), v = heat[k] / (8 + Math.hypot(a * 2.4 - e.x, c * 2.4 - e.z)) * (.6 + Math.random() * .6); if (v > bv) { bv = v; b = [a * 2.4, c * 2.4]; } } if (!b) return 0;
+    const go = (x, z, tol, lim) => { for (let k = 0; k < lim && f < max; k++) { if (drive(x, z) < tol) break; g.run(1); f++; } }; const load = () => D.load(e.pose, e.B, e.id).n, dx = b[0] - pit.x, dz = b[1] - pit.z, l = Math.hypot(dx, dz) || 1; if (e.kind === 'man' && !e.push) g.Play.action();
+    if (e.kind === 'exc') {
+      go(b[0] + (e.x - b[0]) / Math.hypot(e.x - b[0], e.z - b[1]) * 6 * K, b[1] + (e.z - b[1]) / Math.hypot(e.x - b[0], e.z - b[1]) * 6 * K, .8, 300); g.stop(); g.Play.setAim({ raw: true, p: { x: b[0], y: 0, z: b[1], kind: 'ground', m: 'side' } }); for (let k = 0; k < 60; k++) { g.run(1); f++; } g.Play.setAim(null); g.Play.action(); for (let k = 0; k < 90; k++) { g.run(1); f++; } const got = g.D.load(e.pose, e.B, 1).n; for (let k = 0; k < 500 && !g.Play.canDump(); k++) { drive(pit.x - 7 * K, pit.z); g.run(1); f++; } g.stop(); if (g.Play.canDump()) { g.Play.action(); for (let k = 0; k < 240; k++) { g.run(1); f++; } } g.last = { got, in: g.G.n - n0 }; return g.G.n - n0;
     }
-    stick(0, 0); g.setAim(null); run(200); return f;
+    go(b[0] + dx / l * 4.5 * K, b[1] + dz / l * 4.5 * K, 1, 260);
+    if (e.kind === 'ldr') { go(b[0] - dx / l * 3, b[1] - dz / l * 3, 1, 200); e.scoop(); g.run(40); f += 40; const got = load(); go(pit.x - pit.hx - 5 * K, pit.z, 1.2, 400); go(pit.x, pit.z, .1, 160); g.stop(); g.Play.action(); g.run(110); f += 110; g.last = { got, in: g.G.n - n0 }; const a = e.yaw; g.input.test = null; for (let k = 0; k < 50; k++) { drive(e.x - Math.cos(a) * 3, e.z + Math.sin(a) * 3); g.run(1); f++; } }
+    else { go(pit.x - Math.sign(-dx) * 0, pit.z, .1, 420); const got = load(); g.last = { got, in: g.G.n - n0 }; const a = e.yaw; for (let k = 0; k < 40; k++) { drive(e.x - Math.cos(a) * 3, e.z + Math.sin(a) * 3); g.run(1); f++; } }
+    g.stop(); return g.G.n - n0;
   };
-  g.haul = () => {   // ローダーで濃い所へ突っ込み、すくって回収箱へ
-    if (!g.parked) { g.parked = 1; g.exc.x = -16; g.exc.z = 16; g.exc.rest = 0; g.run(5); } g.ride(g.ldr); const e = g.ldr, N = 22, h = new Float32Array(N * N), t0 = st.n; for (let i = 0; i < D.hi; i++) if (D.alive[i] && !D.held[i]) h[((D.x[i] + 22) / 2 | 0) + ((D.z[i] + 22) / 2 | 0) * N]++;
-    let b = 0, bs = -1e9; for (let i = 0; i < N * N; i++) if (h[i]) { const x = i % N * 2 - 21, z = (i / N | 0) * 2 - 21, s = Math.min(h[i], 40) - Math.hypot(x - e.x, z - e.z) * .5 - (g.bad && g.bad[i] || 0) * 15; if (s > bs) { bs = s; b = i; } }
-    const T = [b % N * 2 - 21, (b / N | 0) * 2 - 21], cl = v => Math.max(-16, Math.min(16, v)), at = (x, z, r) => () => Math.hypot(x - e.x, z - e.z) < r;
-    // 濃い所の6.5m手前に立って、正面から突っ込む
-    let S = [0, 4], sd = 1e9; for (let a = 0; a < 16; a++) { const x = T[0] + Math.cos(a / 8 * Math.PI) * 6.5, z = T[1] + Math.sin(a / 8 * Math.PI) * 6.5; if (Math.abs(x) > 17 || Math.abs(z) > 17 || (H.dist(x, z) < 3.4 && x < H.x + 6) || Math.hypot(x - g.exc.x, z - g.exc.z) < 5) continue; const d = Math.hypot(x - e.x, z - e.z); if (d < sd) { sd = d; S = [x, z]; } }
-    go(...S, at(...S, 1.2)); const ux = T[0] - e.x, uz = T[1] - e.z, l = Math.hypot(ux, uz); let k = 0; while (k++ < 60 && Math.abs(Math.atan2(Math.sin(Math.atan2(-uz, ux) - e.yaw), Math.cos(Math.atan2(-uz, ux) - e.yaw))) > .2) { stick(ux, uz, .3); run(1); }
-    k = 0; let still = 0; while (k++ < 130 && g.G.load.n < 230 && still < 12) { stick(ux, uz); run(1); still = e.vel < .4 ? still + 1 : 0; if (k > 25 && Math.hypot(T[0] - e.x, T[1] - e.z) < 2) break; }
-    stick(0, 0); const took = g.G.load.n; g.action(); run(45); const L = D.load(e.pose, e.B, 2).n; stick(-ux, -uz, 1, true); run(35);
-    const w = H.x - H.hx - 6; go(w, H.z, at(w, H.z, 1)); k = 0; while (k++ < 200 && !g.canDump()) { stick(1, 0); run(1); }
-    const ok = g.canDump(); stick(0, 0); const n0 = g.G.n; g.action(); run(95); stick(-1, 0, 1, true); run(35); stick(0, 0); st.T = [...T, h[b]];
-    if (L < 6) { g.bad = g.bad || {}; g.bad[b] = (g.bad[b] || 0) + 1; } st.loads.push([took, L, ok ? g.G.n - n0 : -1, st.n - t0]); return st.loads.at(-1);
-  };
-})();
+}

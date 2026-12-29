@@ -1,0 +1,21 @@
+// 保存。進み具合は localStorage、敷地ごとの壊れ具合は大きいので IndexedDB（使えなければ localStorage）
+const KEY = 'kaitai2.save';
+export const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { } } };
+export function fresh() { return { v: 1, yen: 0, earned: 0, kg: 0, mats: [0, 0, 0, 0, 0], own: { hammer: 0 }, tool: 'hammer', push: false, gear: {}, lots: {}, lot: 0, gen: 0, fac: {}, pool: [0, 0, 0, 0, 0], seen: {}, time: 0, last: Date.now() }; }
+export function load() { try { const s = JSON.parse(store.get(KEY)); if (s && s.v === 1) return { ...fresh(), ...s }; } catch (e) { } return null; }
+export function save(S) { S.last = Date.now(); return store.set(KEY, JSON.stringify(S)); }
+export function wipe() { store.del(KEY); idb().then(d => d && d.transaction('lots', 'readwrite').objectStore('lots').clear()).catch(() => { }); try { for (const k of Object.keys(localStorage)) if (k.startsWith('kaitai2.lot.')) localStorage.removeItem(k); } catch (e) { } }
+let dbp = null; function idb() { return dbp || (dbp = new Promise(ok => { try { const q = indexedDB.open('kaitai2', 1); q.onupgradeneeded = () => q.result.createObjectStore('lots'); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); setTimeout(() => ok(null), 2500); } catch (e) { ok(null); } })); }
+const wait = q => new Promise((ok, ng) => { q.onsuccess = () => ok(q.result); q.onerror = () => ng(q.error); });
+export async function putLot(id, buf) { try { const d = await idb(); if (d) { await wait(d.transaction('lots', 'readwrite').objectStore('lots').put(buf, id)); return; } } catch (e) { } let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); store.set('kaitai2.lot.' + id, btoa(s)); }
+export async function getLot(id) { try { const d = await idb(); if (d) { const r = await wait(d.transaction('lots').objectStore('lots').get(id)); if (r) return r; } } catch (e) { } const t = store.get('kaitai2.lot.' + id); if (!t) return null; const s = atob(t), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer; }
+export async function delLot(id) { try { const d = await idb(); if (d) await wait(d.transaction('lots', 'readwrite').objectStore('lots').delete(id)); } catch (e) { } store.del('kaitai2.lot.' + id); }
+
+// 敷地の状態 <-> バイト列。立っているセルは1ビットずつ、瓦礫は12バイトずつ
+export function packLot(C, D, kg0) {
+  let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i]) n++; const nb = Math.ceil(C.n / 8), v = new DataView(new ArrayBuffer(16 + nb + n * 14)); v.setUint32(0, C.n); v.setUint32(4, n); v.setFloat32(8, kg0); let o = 16; for (let i = 0; i < C.n; i++) if (C.state[i] === 1) v.setUint8(o + (i >> 3), v.getUint8(o + (i >> 3)) | 1 << (i & 7)); o += nb;
+  const q = (x, lo, hi) => Math.max(0, Math.min(65535, Math.round((x - lo) / (hi - lo) * 65535))); for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; v.setUint8(o, D.shape[i]); v.setUint8(o + 1, Math.round(D.r[i] * 400)); v.setUint16(o + 2, q(D.x[i], -20, 20)); v.setUint16(o + 4, q(D.y[i], 0, 20)); v.setUint16(o + 6, q(D.z[i], -20, 20)); v.setFloat32(o + 8, D.mass[i]); v.setUint16(o + 12, Math.floor(D.seed[i] * 65535)); o += 14; } return v.buffer;
+}
+export function readLot(buf) {
+  const v = new DataView(buf), cn = v.getUint32(0), n = v.getUint32(4), kg0 = v.getFloat32(8), nb = Math.ceil(cn / 8), up = i => v.getUint8(16 + (i >> 3)) >> (i & 7) & 1, P = []; let o = 16 + nb; const q = (a, lo, hi) => lo + v.getUint16(o + a) / 65535 * (hi - lo); for (let i = 0; i < n; i++) { P.push([v.getUint8(o), v.getUint8(o + 1) / 400, q(2, -20, 20), q(4, 0, 20), q(6, -20, 20), v.getFloat32(o + 8), v.getUint16(o + 12) / 65535]); o += 14; } return { cn, kg0, up, P };
+}

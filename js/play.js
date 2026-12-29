@@ -1,0 +1,426 @@
+// 解体の現場。壊す・掻き集める・回収口へ入れる
+import * as THREE from 'three';
+import { Debris, S, NX, NY, LIMIT, copyPose } from './physics.js';
+import { Cells, T } from './building.js';
+import { Plan } from './ruins.js';
+import { CellMesh } from './mesh.js';
+import { LOTS, buildLot } from './sites.js';
+import { Excavator } from './excavator.js';
+import { Loader } from './loader.js';
+import { Dozer } from './dozer.js';
+import { Crane } from './crane.js';
+import { Worker } from './worker.js';
+import { chamfer } from './kit.js';
+import { buildingMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label } from './looks.js';
+import { TOOL, MAT_OF, yenS } from './data.js';
+import { SV, earn, touch, lotOf, tune, gear, rawYen, emit } from './state.js';
+import { putLot, getLot, delLot, packLot, readLot } from './save.js';
+import { $, clamp, rand, wrap, scene, camera, AS, M, sky, stage, dust, chips, snd, view, camF, look, saveZoom, buzz } from './core.js';
+
+export const C = new Cells(9000), D = new Debris(3400), pit = stage.pit;
+const plan = new Plan(), solidMat = buildingMaterial(), seeMat = buildingMaterial(true), cm = new CellMesh(C, solidMat, scene), MAXD = D.max;
+export const G = { on: false, id: 0, t: 0, u: 1, slow: 0, brokeN: 0, kg0: 1, kg: 0, yen: 0, n: 0, prog: 0, done: false, finish: false, load: { n: 0, mass: 0, value: 0 }, popYen: 0, popT: 0, popN: 0, auto: false, dens: 1, debt: [0, 0, 0, 0, 0], wave: 0, started: false, time: 0 };
+
+// ---------- 瓦礫の描画 ----------
+const CAP = [900, 900, 700, 900, 340, 220, 900, 700, 500, 1500, 1500, 1100, 700, 900, 700, 120], obj = new THREE.Object3D(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), v2 = new THREE.Vector2(), v3 = new THREE.Vector3(), vv = new THREE.Vector3();
+// 1種類につき A=近くの大きな破片（細かい形）と B=小さく映る破片（簡単な形）。画面に入る物だけを毎回詰めて描く
+const shapes = debrisShapes().map((s, i) => {
+  const mk = (a, n) => { const g = new THREE.BufferGeometry(); for (const k in s.geo.attributes) g.setAttribute(k, s.geo.attributes[k]); g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(CAP[i]), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(a, n); const m = new THREE.InstancedMesh(g, s.mat, CAP[i]); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; scene.add(m); return m; };
+  const A = mk(0, s.hi), B = mk(s.hi, s.lo), q = { A, B, n: 0, cap: CAP[i], far: i === 4 ? 3.8 : 2.1, a: new Int16Array(CAP[i]), b: new Int16Array(CAP[i]), c: new Int16Array(CAP[i]), na: 0, nb: 0, nc: 0 };
+  A.onBeforeShadow = () => A.geometry.setDrawRange(s.hi, s.lo); A.onAfterShadow = () => A.geometry.setDrawRange(0, s.hi); B.onBeforeShadow = () => { B.count = q.nb + q.nc; }; B.onAfterShadow = () => { B.count = q.nb; };   // 画面のすぐ外の物は影だけ落とす
+  return q;
+});
+export { shapes };
+let rubbleDirty = true; const camKey = new Float32Array(18), PM = new Float32Array(MAXD * 16);
+function drawRubble() {
+  let any = rubbleDirty;
+  for (let i = 0; i < D.hi; i++) {
+    if (!D.dirty[i] || !D.alive[i]) continue; D.dirty[i] = 0; any = true;
+    const a = PM, o = i * 16, r = D.r[i], x = D.qx[i], y = D.qy[i], z = D.qz[i], w = D.qw[i], x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+    a[o] = (1 - yy - zz) * r; a[o + 1] = (xy + wz) * r; a[o + 2] = (xz - wy) * r; a[o + 4] = (xy - wz) * r; a[o + 5] = (1 - xx - zz) * r; a[o + 6] = (yz + wx) * r; a[o + 8] = (xz + wy) * r; a[o + 9] = (yz - wx) * r; a[o + 10] = (1 - xx - yy) * r; a[o + 12] = D.x[i]; a[o + 13] = D.y[i]; a[o + 14] = D.z[i]; a[o + 15] = 1;
+  }
+  const v = camera.matrixWorldInverse.elements; let moved = false; for (let k = 0; k < 16; k++) if (Math.abs(v[k] - camKey[k]) > (k > 11 ? .35 : 1e-3)) moved = true; if (camKey[16] !== camera.aspect) { any = true; camKey[16] = camera.aspect; }
+  if (!any && !moved) return; rubbleDirty = false; for (let k = 0; k < 16; k++) camKey[k] = v[k];   // 少し広めに詰めておき、視点が35cm動くまでは詰め直さない
+  const ty = Math.tan(camera.fov * Math.PI / 360), tx = ty * camera.aspect, sx = Math.hypot(1, tx), sy = Math.hypot(1, ty), K = view.h / (2 * ty); for (const q of shapes) q.na = q.nb = q.nc = 0;
+  for (let i = 0; i < D.hi; i++) {
+    if (!D.alive[i]) continue; const x = D.x[i], y = D.y[i], z = D.z[i], q = shapes[D.shape[i]], m = D.r[i] * q.far, zv = -(v[2] * x + v[6] * y + v[10] * z + v[14]), ox = Math.abs(v[0] * x + v[4] * y + v[8] * z + v[12]) - zv * tx - m * sx, oy = Math.abs(v[1] * x + v[5] * y + v[9] * z + v[13]) - zv * ty - m * sy, o = ox > oy ? ox : oy;
+    if (o < .6) { if (D.r[i] * K / zv > 9.5) q.a[q.na++] = i; else q.b[q.nb++] = i; } else if (o < 1.2 + y * 1.4) q.c[q.nc++] = i;
+  }
+  const put = (Me, at, L, n) => { const a = Me.instanceMatrix.array, s = Me.geometry.attributes.aSeed.array; for (let k = 0; k < n; k++) { const i = L[k], o = i * 16, p = (at + k) * 16; for (let j = 0; j < 16; j++) a[p + j] = PM[o + j]; s[at + k] = D.seed[i]; } };
+  const flush = (Me, n) => { if (!n) return; const a = Me.instanceMatrix, s = Me.geometry.attributes.aSeed; a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true; s.clearUpdateRanges(); s.addUpdateRange(0, n); s.needsUpdate = true; };
+  for (const q of shapes) { put(q.A, 0, q.a, q.na); put(q.B, 0, q.b, q.nb); put(q.B, q.nb, q.c, q.nc); q.A.count = q.na; q.B.count = q.nb; q.A.visible = q.na > 0; q.B.visible = q.nb + q.nc > 0; flush(q.A, q.na); flush(q.B, q.nb + q.nc); }
+}
+
+// ---------- 瓦礫の中身。壊した物と同じ素材の破片になる ----------
+const VOL = r => 4.19 * r * r * r;
+function pieces(t, sk) {   // [形, 半径, 重さ(縮尺1の時)]
+  const o = [], R = Math.random, con = r => { const k = R(); o.push([r > .2 ? (k < .24 ? H.SLAB : k < .46 ? H.SPLIT : k < .74 ? H.BLOCK : H.CHUNK) : k < .1 && t === T.WALL ? H.PLATE : k < .55 ? H.CHIP : H.BIT, r, VOL(r) * 2400]); };
+  if (t === T.WIN) { if (R() < .2) o.push([H.REBAR, rand(.13, .15), 8]); return o; }
+  if (t === T.BRICK && sk !== SKIN.BLOCK) { const r = R() < .5 ? rand(.28, .34) : rand(.22, .28); o.push([H.CLUSTER, r, VOL(r) * 1900]); if (R() < .4) { const q = rand(.16, .18); o.push([H.BRICK, q, VOL(q) * 1900]); } if (R() < .02) o.push([H.BEAM, rand(.15, .18), 70]); return o; }
+  if (t === T.WOOD || (t === T.SLAB && sk === SKIN.BOARD)) { const r = rand(.24, .34); o.push([R() < .62 ? H.PLANK : H.TIMBER, r, VOL(r) * 560]); if (R() < .35) { const q = rand(.18, .24); o.push([H.PLANK, q, VOL(q) * 560]); } if (sk === SKIN.MORTAR && R() < .4) { const q = rand(.17, .22); o.push([H.PLATE, q, VOL(q) * 1700]); } if (R() < .014) o.push([H.CABLE, .2, 5]); return o; }
+  if (t === T.ROOF && sk === SKIN.KAWARA) { const r = rand(.2, .29); o.push([H.TILE, r, VOL(r) * 1500]); if (R() < .3) { const q = rand(.2, .28); o.push([R() < .5 ? H.PLANK : H.TIMBER, q, VOL(q) * 560]); } return o; }
+  if (t === T.SHEET || t === T.ROOF) { const r = rand(.25, .34), box = sk === SKIN.BOX; o.push([H.SHEET, r, box ? 95 : 34]); if (R() < (box ? .3 : .12)) o.push([H.BEAM, rand(.16, .2), box ? 80 : 55]); if (sk === SKIN.TIN && R() < .4) o.push([H.PLANK, rand(.2, .26), 22]); return o; }
+  if (t === T.STEEL) { o.push([H.BEAM, rand(.2, .27), 190]); if (R() < .3) o.push([H.REBAR, rand(.14, .17), 45]); return o; }
+  if (R() < .5) { con(rand(.29, .35)); if (R() < .22) con(rand(.17, .2)); } else { con(rand(.22, .28)); if (R() < .6) con(rand(.18, .24)); }   // 回収しきれるよう、細かすぎる破片は作らない
+  if (sk !== SKIN.BLOCK) { const s = R(); if (s < .06) o.push([H.REBAR, rand(.13, .16), 34]); else if (s < .06 + (t === T.COL ? .07 : .012)) o.push([H.BEAM, rand(.15, .18), 90]); if (t === T.WALL && R() < .007) o.push([H.CABLE, .2, 7]); }
+  return o;
+}
+const AVG = new Map(), avg = i => { const t = C.type[i], s = C.skin[i], k = t * 32 + s; if (!AVG.has(k)) { let m = 0; for (let q = 0; q < 700; q++) for (const p of pieces(t, s)) m += p[2]; AVG.set(k, m / 700); } return AVG.get(k); };
+function spawn(shape, r, kg, x, y, z, vx, vy, vz) {   // 入りきらない時は、重さだけ次の破片に足して帳尻を合わせる
+  let s = shape; const mat = MAT_OF[s]; if (shapes[s].n >= shapes[s].cap) s = shapes.findIndex((q, k) => q.n < q.cap && MAT_OF[k] === mat); let i = -1; if (s >= 0 && D.count < MAXD - 1) i = D.spawn(s, r, x, y, z, vx, vy, vz, kg, 0); if (i < 0) { G.debt[mat] += kg; return -1; }
+  if (G.debt[mat] > 0) { const e = Math.min(G.debt[mat], kg * 1.5); D.mass[i] += e; G.debt[mat] -= e; } shapes[s].n++; rubbleDirty = true; return i;
+}
+function shed(i, x, y, z, vx, vy, vz, spread) { const u3 = G.u ** 3; if (G.dens < 1 && Math.random() > G.dens) return; for (const p of pieces(C.type[i], C.skin[i])) spawn(p[0], p[1], p[2] * u3 / G.dens, x + rand(-spread, spread), y + rand(-spread, spread) * .8, z + rand(-spread, spread), vx(), vy(), vz()); }
+function drop(i) { pit.guide && (pit.guide[i] = 0); shapes[D.shape[i]].n--; rubbleDirty = true; D.remove(i); }
+
+// ---------- 壊れた時の反応 ----------
+let fx = { smash: 0, sx: 0, sy: 0, sz: 0, brick: 0, glass: 0, drop: 0, wood: 0, metal: 0 };
+const kind = t => t === T.BRICK ? 1 : t === T.WOOD || t === T.ROOF ? 2 : t === T.STEEL || t === T.SHEET ? 3 : 0;
+C.on = {
+  broke(i, x, y, z, vx, vy, vz, speed, fell) {
+    const t = C.type[i], k0 = t === T.SLAB && C.skin[i] === SKIN.BOARD ? 2 : kind(t); G.brokeN++;
+    if (t === T.WIN) { fx.glass++; for (let k = 0; k < 7; k++) chips.add(x + rand(-.3, .3), y + rand(-.3, .3), z, vx * .2 + rand(-1, 1), vy * .2 + rand(-.5, .8), vz * .2 + rand(-1, 1), .5, .62, .64); }
+    shed(i, x, y, z, () => vx * rand(.1, .28) + rand(-.4, .4), () => vy * rand(.1, .3) + rand(-.2, .3), () => vz * rand(.1, .28) + rand(-.4, .4), .16);
+    if (t !== T.WIN) {
+      const a = k0 === 3 ? .25 : k0 === 2 ? .4 : 1; if (Math.random() < (fell ? .4 : .6) * a) dust.add(x, y, z, rand(1.3, 2.7), (fell ? .42 : .6) * a, rand(1.2, 2.5), vx * .2 + rand(-.6, .6), rand(.2, .9), vz * .2 + rand(-.6, .6), k0 === 1 ? 1 : 0);
+      for (let k = 0; k < (fell ? 1 : 3); k++) { const v = rand(.28, .55), c = [[1, .96, .88], [1, .55, .42], [1, .8, .55], [1.2, .7, .4]][k0]; chips.add(x, y, z, vx * .2 + rand(-1.5, 1.5), rand(0, 2), vz * .2 + rand(-1.5, 1.5), v * c[0], v * c[1], v * c[2]); }
+    }
+    if (y < 3) stage.stamp(x, z, 1.9, .07); fx.sx += x; fx.sy += y; fx.sz += z; if (fell) fx.drop++; else fx.smash++; if (k0 === 1) fx.brick++; if (k0 === 2) fx.wood++; if (k0 === 3) fx.metal++;
+    const d = C.decor.get(i); if (d) { scene.remove(d.o); C.decor.delete(i); for (let k = 0; k < d.n; k++) spawn(k % 3 ? H.SHEET : k ? H.REBAR : H.CABLE, rand(.16, .22), (k ? 24 : 6) * G.u ** 3, x + rand(-.4, .4), y + .5, z + rand(-.4, .4), vx * .2, .2, vz * .2); snd.metal(.6); }
+  },
+  release(n, x, y, z, big) {
+    if (n < 12) return; const p = clamp(n / 260, .25, 1); snd.collapse(p); view.trauma = Math.min(1, view.trauma + p * .85); buzz(40); if (n > 150) G.slow = .35; emit('collapse', n);
+    for (let k = 0; k < 8 * p; k++) { const a = rand(0, 6.28); dust.add(x + Math.cos(a) * 2, .8, z + Math.sin(a) * 2, rand(3, 5), .5, rand(2.4, 4.4), Math.cos(a) * 4.5, rand(.2, .7), Math.sin(a) * 4.5); }
+    for (let k = 0; k < 22 * p + 4; k++) dust.add(x + rand(-4, 4) * p, Math.max(.4, y - 2 + rand(-1, 2)), z + rand(-3, 3) * p, rand(2.4, 4.4), .62, rand(2, 3.8), rand(-1, 1), rand(.1, .8), rand(-1, 1));
+  },
+};
+
+// ---------- 重機と道具 ----------
+const CLS = { exc: Excavator, ldr: Loader, doz: Dozer, crn: Crane }, made = {}; let man = null; const paints = {};
+import { gearMaterial, L } from './looks.js';
+const paintOf = id => paints[id] || (paints[id] = { mini: [.62, .27, .02], loader: null, mid: null, dozer: null, ball: [.42, .07, .045], long: [.07, .17, .28], bigldr: null, titan: [.5, .52, .5] }[id] && gearMaterial({ name: 'pt' + id, layer: L.PAINT, tint: [.95, .82, .5], rep: .5, base: { mini: [.62, .24, .02], ball: [.40, .06, .04], long: [.06, .155, .26], titan: [.46, .47, .45] }[id], keep: id === 'titan' ? .2 : .07, lum: .42, mud: .85, rough: 1.6, grime: .62 }));
+const machine = id => { const t = TOOL[id]; if (t.cls === 'man') return man || (man = new Worker(M)); return made[id] || (made[id] = new CLS[t.cls](M, { ...t, paint: paintOf(id) })); };
+const scaleOf = (id, u) => { const t = TOOL[id]; if (t.cls === 'man') return clamp(1 / u, .72, 1.7); return clamp(t.size * (1 + tune(id) * .06) / u, t.cls === 'exc' ? .42 : .4, t.max); };
+export let ex = null, tool = 'hammer'; const autos = [], bodies = [];
+const input = { stick: { x: 0, y: 0 }, move: { x: 0, z: 0 }, lift: 0, target: null }, idle = { move: { x: 0, z: 0 }, lift: 0, target: null }; export { input };
+class Body {
+  constructor(m) { this.m = m; this.sync(); }
+  sync() { const m = this.m; this.x = m.x; this.z = m.z; this.c = Math.cos(m.track); this.s = Math.sin(m.track); this.moving = m.moving; this.hx = m.hx; this.hz = m.hz; this.K = m.K; }
+  collide(Db, i) {
+    const dx = Db.x[i] - this.x, dz = Db.z[i] - this.z, y = Db.y[i], r = Db.r[i], K = this.K, d2 = dx * dx + dz * dz; if (d2 > 12 * K * K + 1 || y > 3.1 * K) return;
+    if (y < 1.05 * K + r) { const lx = dx * this.c - dz * this.s, lz = dx * this.s + dz * this.c, px = this.hx + r - Math.abs(lx), pz = this.hz + r - Math.abs(lz); if (px > 0 && pz > 0) { let ux = 0, uz = 0; if (px < pz) ux = Math.sign(lx) * Math.min(px, .07); else uz = Math.sign(lz) * Math.min(pz, .07); Db.drive[i] = Math.max(Db.drive[i], Math.min(4, this.m.vel + .4)); Db.x[i] += ux * this.c + uz * this.s; Db.z[i] += -ux * this.s + uz * this.c; Db.touch[i] = 1; } }
+    else if (this.m.kind !== 'man' && d2 < 3.6 * K * K) { const d = Math.sqrt(d2) || .01, p = .05 / d; Db.x[i] += dx * p; Db.z[i] += dz * p; Db.touch[i] = 1; if (y > 2.4 * K) Db.y[i] = Math.max(Db.y[i], 2.6 * K + r); }
+  }
+}
+const ballBody = { x: 0, z: 0, hx: 1, hz: 1, c: 1, s: 0, moving: true, sync() { const b = ex.ball; this.x = b.x; this.z = b.z; this.hx = this.hz = ex.br; }, collide(Db, i) { const b = ex.ball, dx = Db.x[i] - b.x, dy = Db.y[i] - b.y, dz = Db.z[i] - b.z, s = ex.br + Db.r[i], d2 = dx * dx + dy * dy + dz * dz; if (d2 > s * s || d2 < 1e-6) return; const d = Math.sqrt(d2), p = Math.min(.12, s - d) / d; Db.x[i] += dx * p; Db.y[i] += dy * p; Db.z[i] += dz * p; Db.drive[i] = Math.max(Db.drive[i], Math.min(6, Math.hypot(b.vx, b.vz))); Db.touch[i] = 1; } };
+function fleetOf() { return [ex, ...autos]; }
+function refit() { bodies.length = 0; for (const m of fleetOf()) bodies.push(new Body(m)); if (ex.kind === 'crn') { ballBody.sync(); bodies.push(ballBody); } env.buckets = fleetOf().map(m => ({ m, get P() { return m.pose; }, get Q() { return m.prev; }, get B() { return m.B; }, id: m.id })); }
+export function setTool(id, silent) {
+  const t = TOOL[id], old = ex, m = machine(id); if (old && old.held) { D.release(old.id, 0, 0, 0); old.held = false; } if (old) for (let i = 0; i < D.hi; i++) if (D.inB[i] === old.id) D.inB[i] = 0;
+  tool = SV.tool = id; touch(); m.setScale(scaleOf(id, G.u)); m.power = 1 + tune(id) * .13; if (t.cls === 'man') m.tool = id; if (m !== old) { const x = old ? old.x : 0, z = old ? old.z : 11, yaw = old ? old.yaw : Math.PI / 2; if (old) scene.remove(old.root, ...(old.extra || [])); scene.add(m.root, ...(m.extra || [])); ex = m; m.reset(x, z); m.yaw = yaw; if (m.kind !== 'exc' && m.kind !== 'crn') m.track = yaw; roomFor(m); if (m.kind === 'crn') m.reset(m.x, m.z); m.syncPose(); copyPose(m.prev, m.pose); } else if (m.kind === 'man') m.setTool(id);
+  aim = null; G.auto = false; input.lift = 0; input.target = null; cur.p = null; if (ex.kind === 'man') ex.setPush(false); G.load = { n: 0, mass: 0, value: 0 }; refit(); view.glide = 1; if (!silent) { for (let k = 0; k < 14; k++) { const a = k * .45; dust.add(m.x + Math.cos(a) * m.hx, .3, m.z + Math.sin(a) * m.hx, rand(1, 2) * m.K, .4, 1.4, Math.cos(a) * 2, .4, Math.sin(a) * 2); } snd.clank(); } emit('tool', id);
+}
+// 乗り換えた時に、建物や回収口と重ならない所へ置く
+function roomFor(m) {
+  const W = (m.clear || m.body[0][1]) + .2, ok = (x, z) => { if (Math.abs(x) > 20.4 - W || Math.abs(z) > 20.4 - W) return false; if (pit.dist(x, z) < W + .3) return false; if (!C.standing) return true; near2.length = 0; C.near(x, 1, z, W + .4, near2); return !near2.some(k => C.gy[k] * S < 2.6 && C.type[k] !== T.WIN && !C.isStub(k)); };
+  if (ok(m.x, m.z)) return; for (let R = .8; R < 34; R += .8) for (let a = 0; a < 16; a++) { const x = m.x + Math.cos(a * .3927) * R, z = m.z + Math.sin(a * .3927) * R; if (ok(x, z)) { m.x = x; m.z = z; return; } } m.x = 0; m.z = 13;
+}
+export function syncAutos() { const n = gear('auto'); while (autos.length < n) { const m = new Loader(M, { bid: 2 + autos.length, speed: 5.2, paint: paintOf('long') }); m.on = true; m.ai = { s: 0, t: 0, x: 0, z: 0 }; m.inp = { move: { x: 0, z: 0 }, lift: 0, target: null }; autos.push(m); if (G.on) { scene.add(m.root); placeAuto(m, autos.length - 1); } } if (G.on && ex) refit(); }
+function placeAuto(m, k) { m.setScale(clamp(.58 / G.u, .45, .95)); m.reset(-13 + k * 5, 16.5); }
+
+// ---------- 当たり ----------
+const tmp = [], near2 = [], arm = [];
+// 円(X,Z,R)を四角の外へ出すのに必要な移動
+function outOf(X, Z, R, cx, cz, hx, hz) { const dx = X - cx, dz = Z - cz, qx = clamp(dx, -hx, hx), qz = clamp(dz, -hz, hz), ex2 = dx - qx, ez = dz - qz, d = Math.hypot(ex2, ez); if (d >= R) return null; if (d > 1e-4) return [ex2 / d * (R - d), ez / d * (R - d)]; const px = hx + R - Math.abs(dx), pz = hz + R - Math.abs(dz); return px < pz ? [Math.sign(dx || 1) * px, 0] : [0, Math.sign(dz || 1) * pz]; }
+// 壊し残しの低いかけらは、重機が当たれば砕ける（建物の本体は砕けない）
+function crumble(k, e) { if (C.state[k] !== 1) return true; if (e.kind === 'man' || !C.isStub(k)) return false; C.break(k, e.vx * .5, 0, e.vz * .5, 1); return true; }
+const rects = () => pit.open ? [[pit.x, pit.z, pit.hx, pit.hz], [pit.x + pit.hx + 2.4, pit.z, 2.2, .9]] : [];
+export const env = {
+  cells: C, hopper: pit, bodies, buckets: [], hopperDist: (x, z) => pit.dist(x, z),
+  blockChassis(e) {
+    let moved = 0; void moved; const x0 = e.x, z0 = e.z, fx2 = Math.cos(e.track), fz = -Math.sin(e.track), shift = v => { if (v) { e.x += v[0]; e.z += v[1]; } }, tall = (e.kind === 'man' ? 1.7 : 2.7) * e.K, RC = rects(), others = fleetOf().filter(m => m !== e);
+    for (const [o, R] of e.body) {
+      const X = () => e.x + fx2 * o, Z = () => e.z + fz * o, lim = 20.6 - R; shift([clamp(X(), -lim, lim) - X(), clamp(Z(), -lim, lim) - Z()]);
+      if (C.standing) { tmp.length = 0; const W = e.clear || R; C.near(X(), tall / 2, Z(), Math.max(W, tall / 2) + .3, tmp); for (const k of tmp) if (C.gy[k] * S < tall && C.type[k] !== T.WIN && !(e.kind === 'man' && !C.gy[k] && C.at(C.gx[k], 1, C.gz[k]) < 0)) { const v = outOf(X(), Z(), W, C.x[k], C.z[k], C.hx[k], C.hz[k]); if (v && !crumble(k, e)) shift(v); } }
+      for (const q of RC) shift(outOf(X(), Z(), R, ...q));
+      for (const m of others) for (const [o2, R2] of m.body) { const dx = X() - m.x - Math.cos(m.track) * o2, dz = Z() - m.z + Math.sin(m.track) * o2, d = Math.hypot(dx, dz) || .01, k = R + R2 - d; if (k > 0) shift([dx / d * k, dz / d * k]); }
+    }
+    if (e.kind === 'ldr' || e.kind === 'doz' || (e.kind === 'man' && e.push)) {   // 突き出たバケットや押し板も壁に当たる（建物は壊さない）
+      const P = e.pose, B = e.B, bx = P.x - x0, bz = P.z - z0, tipX = B.pts[0][0] * .94;
+      for (const a of [tipX, tipX * .25]) for (const w of [-1, -.5, 0, .5, 1].map(q => q * B.hw)) {
+        const qx = bx + a * P.cc * P.dx + w * P.sx, qz = bz + a * P.cc * P.dz + w * P.sz, X = () => e.x + qx, Z = () => e.z + qz; shift([clamp(X(), -20.4, 20.4) - X(), clamp(Z(), -20.4, 20.4) - Z()]);
+        if (C.standing) for (const y of [P.y + .15, P.y + .8 * e.K]) { tmp.length = 0; C.near(X(), y, Z(), .15, tmp); for (const k of tmp) { const v = outOf(X(), Z(), .12, C.x[k], C.z[k], C.hx[k], C.hz[k]); if (v && !crumble(k, e)) shift(v); } }
+      }
+    }
+    { const mx = e.x - x0, mz = e.z - z0, l = Math.hypot(mx, mz), lim = Math.max(.08, Math.hypot(e.vx, e.vz) / 60 * 1.15); if (l > lim) { e.x = x0 + mx * lim / l; e.z = z0 + mz * lim / l; } }   // 重なりは少しずつ解く（一瞬で押し出してワープさせない）
+    return Math.hypot(e.x - x0, e.z - z0);
+  },
+  // 抱えて回収口へ向かう時、口の幅に収まるように少しだけ寄せる
+  guide(e, dt) {
+    const P = e.pose; if (pit.dist(P.x, P.z) > 5) return; const alongX = Math.abs(P.dx) > Math.abs(P.dz), f = alongX ? P.dx : P.dz, to = alongX ? pit.x - e.x : pit.z - e.z; if (f * to < 0 || Math.abs(f) < .86) return;
+    const half = Math.max(0, (alongX ? pit.hz : pit.hx) - e.B.hw), c = alongX ? pit.z : pit.x, v = alongX ? e.z : e.x, want = clamp(v, c - half, c + half) - v; if (Math.abs(want) > 3.4) return;
+    const st = clamp(want, -2.2 * dt, 2.2 * dt); if (alongX) e.z += st; else e.x += st; const a = Math.round(e.yaw / (Math.PI / 2)) * Math.PI / 2; e.yaw += clamp(wrap(a - e.yaw), -1.2 * dt, 1.2 * dt);
+  },
+  // 腕とバケットが建物に重なっている点の数。刃先は少しだけ食い込める。out に当たったセルを入れる
+  solid(e, out) {
+    if (!C.standing) return 0; const P = e.pose, K = e.K, sink = .3 * K; let n = 0;
+    const test = (x, y, z, m) => { if (y > NY * S || y < .02) return; near2.length = 0; C.near(x, y, z, m, near2); for (const k of near2) if (Math.abs(x - C.x[k]) < C.hx[k] + m && Math.abs(y - C.y[k]) < C.hy[k] + m && Math.abs(z - C.z[k]) < C.hz[k] + m) { if (C.type[k] === T.WIN && input.target && e === ex) { C.break(k, P.dx, 0, P.dz, 2); continue; } n++; if (out && !out.includes(k)) out.push(k); } };
+    const W = e.B.hw * .95; for (const p of e.tips) { const a = p[0] * P.cc + p[1] * P.sc - sink, y = P.y - p[0] * P.sc + p[1] * P.cc; for (const w of [-1, -.5, 0, .5, 1]) test(P.x + a * P.dx + w * W * P.sx, y, P.z + a * P.dz + w * W * P.sz, .02); }
+    arm.length = 0; for (const p of e.armPoints(arm)) test(p[0], p[1], p[2], .2 * K); return n;
+  },
+  // だ円の範囲をえぐる。W=横, H2=縦, L2=奥行き（半分の長さ）、f0=奥へずらす量
+  carve(x, y, z, P, W, H2, L2, f0, push, rag = .13) {
+    let n = 0, kd = [0, 0, 0, 0]; near2.length = 0; W = Math.max(W, .5); H2 = Math.max(H2, .5); L2 = Math.max(L2, .5);
+    for (const k of C.near(x, y, z, Math.max(W, H2, L2 + Math.abs(f0)) + .3, near2)) { if (C.state[k] !== 1) continue; const dx = C.x[k] - x, dy = C.y[k] - y, dz = C.z[k] - z, f = dx * P.dx + dz * P.dz, a = dx * P.sx + dz * P.sz; if ((a / W) ** 2 + (dy / H2) ** 2 + ((f - f0) / L2) ** 2 < rand(1 - rag, 1 + rag * .8)) { kd[C.type[k] === T.SLAB && C.skin[k] === SKIN.BOARD ? 2 : kind(C.type[k])]++; C.break(k, push[0], push[1], push[2], 2); n++; } }
+    env.kd = kd.indexOf(Math.max(...kd)); return n;
+  },
+  // なぞった点を中心に、スプーンですくうように丸くえぐる。pull=手前に引いた時はがっつり、side=横は浅く、slam=上から叩きつけ
+  scoop(e, x, y, z, m) {
+    const P = e.pose, K = e.K * (e.power || 1), big = m === 'pull', slam = m === 'slam', sw = big || slam ? 0 : clamp(Math.abs(e.vyaw) * e.r / 14, 0, 1);
+    const n = env.carve(x, y, z, P, (big ? 1.8 : slam ? 1.6 : 1.5 + sw * .3) * K, (big ? 1.45 : slam ? 1.25 : 1.05 + sw * .25) * K, (big ? 1.55 : slam ? 1.5 : .95 + sw * .4) * K, big ? .5 * K : 0, [-P.dx * 1.1, slam ? -2 : -.8, -P.dz * 1.1]);
+    if (!n) return 0; if (G.t - scoopT > .11) { scoopT = G.t; snd.clank(); buzz(14); } fx.smash += 1 + n * .5; fx.sx += x * (1 + n * .5); fx.sy += y * (1 + n * .5); fx.sz += z * (1 + n * .5);
+    if (n > 2) dust.add(x + rand(-.5, .5), y + rand(-.4, .4), z + rand(-.5, .5), rand(1.2, 1.9), .45, 1.2, -P.dx * .8, .3, -P.dz * .8); view.trauma = Math.min(1, view.trauma + .02 + Math.min(big || slam ? .22 : .12, n * .01)); sparks(x - P.dx * .3, y, z - P.dz * .3, P, 4 + Math.min(8, n / 3 | 0), 1); return n;
+  },
+  clearWay(e, hits, q) { let b = -1, bd = 1e9; for (const k of hits) if (C.state[k] === 1) { const d = Math.hypot(C.x[k] - q.x, C.y[k] - q.y, C.z[k] - q.z); if (d < bd) { bd = d; b = k; } } if (b >= 0) env.scoop(e, C.x[b], C.y[b], C.z[b]); },
+  // 踏み込む先: 向いている側の、いちばん近い壁
+  seek(e) {
+    if (!C.standing) return null; const K = e.K, P = e.pose; let b = null, bd = 9; near2.length = 0; for (const k of C.near(e.x, 1.1 * K, e.z, 3.3 * K, near2)) { if (C.type[k] === T.WIN || C.y[k] > 2.5 * K) continue; const dx = C.x[k] - e.x, dz = C.z[k] - e.z, d = Math.hypot(dx, dz), f = d > .1 ? (dx * P.dx + dz * P.dz) / d : 1; if (f < .1 || d > 3.3 * K) continue; const s = d * (1.75 - f * .75); if (s < bd * K) { bd = s / K; b = [Math.atan2(-dz, dx), Math.max(0, d - 1.05 * K)]; } } return b && { yaw: b[0], d: b[1] };
+  },
+  // 大槌: 目の前の壁の、振った向きに合った高さを打つ
+  strike(e, dir) {
+    const K = e.K, P = e.pose, pw = 1 + (e.power - 1) * 1.4, h0 = { down: 1.0, up: 1.95, left: 1.1, right: 1.1 }[dir] * K, mv = .05 + K * .02; let hit = null, bd = 9; near2.length = 0;
+    for (const k of C.near(e.x + P.dx * K, h0, e.z + P.dz * K, 1.7 * K, near2)) { const dx = C.x[k] - e.x, dz = C.z[k] - e.z, f = (dx * P.dx + dz * P.dz) / K, w = Math.abs(dx * P.sx + dz * P.sz) / K, y = C.y[k] / K; if (f < .05 || f > 1.9 || w > .75 || y > 2.7) continue; const v = f + w * .7 + Math.abs(C.y[k] - h0) / K * .55 + (C.type[k] === T.WIN ? .8 : 0); if (v < bd) { bd = v; hit = k; } }
+    if (hit !== null) hit = [C.x[hit] - P.dx * C.hx[hit] * .6, C.y[hit], C.z[hit] - P.dz * C.hz[hit] * .6];
+    snd.whoosh(); if (!hit) return 0; const [x, y, z] = hit, d = { down: [.5, .88, .52], up: [.55, .8, .52], left: [1.0, .46, .5], right: [1.0, .46, .5] }[dir], tx = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+    const n = env.carve(x, y, z, P, d[0] * K * pw, d[1] * K * pw, d[2] * K * pw, .12 * K, [P.sx * tx * 1.4 - P.dx * .9, dir === 'up' ? 1 : -1.2, P.sz * tx * 1.4 - P.dz * .9]); if (!n) { snd.hammer(.3, 0); return 0; }
+    snd.hammer(clamp(n / 9, .3, 1), env.kd); buzz(25); view.trauma = Math.min(1, view.trauma + .3 + Math.min(.25, n * .02)); for (let k = 0; k < 5; k++) dust.add(x + rand(-.4, .4), y + rand(-.3, .3), z + rand(-.4, .4), rand(.9, 1.7), .55, rand(.7, 1.3), -P.dx * rand(.6, 2) + rand(-.6, .6), rand(.1, .9), -P.dz * rand(.6, 2) + rand(-.6, .6), env.kd === 1 ? 1 : 0); sparks(x - P.dx * .2, y, z - P.dz * .2, P, 26, 1.8, env.kd); e.vx -= P.dx * mv * 6; e.vz -= P.dz * mv * 6; return n;
+  },
+  // 電動ハンマー: 指でずらした先の、壁の表面を少しずつ砕く
+  drill(e) {
+    const K = e.K, P = e.pose; let h = null; for (let f = .3; f < 1.9; f += .08) { const x = e.x + (P.dx * f + P.sx * e.cur[1]) * K, y = e.cur[0] * K, z = e.z + (P.dz * f + P.sz * e.cur[1]) * K; if (C.at(Math.floor((x + 24) / S), Math.floor(y / S), Math.floor((z + 24) / S)) >= 0) { h = [x, y, z]; break; } }
+    snd.drill(); if (!h) return 0; const r = .44 * K * e.power, n = env.carve(...h, P, r, r, r, .1 * K, [-P.dx, -.6, -P.dz], .2); if (n) { snd[env.kd === 2 ? 'wood' : env.kd === 3 ? 'metal' : 'impact'](.4); view.trauma = Math.min(.5, view.trauma + .09); dust.add(h[0], h[1], h[2], rand(.8, 1.3), .4, .9, -P.dx, .4, -P.dz, env.kd === 1 ? 1 : 0); sparks(h[0] - P.dx * .15, h[1], h[2] - P.dz * .15, P, 7, 1.2, env.kd); } return n;
+  },
+  // 鉄球: 勢いがあれば突き抜け、なければ跳ね返る
+  ballHit(e, b) {
+    if (!C.standing) return null; const R = e.br, K = e.K, v = Math.hypot(b.vx, b.vy, b.vz); near2.length = 0; C.near(b.x, b.y, b.z, R + .1, near2); let hit = [], px = 0, py = 0, pz = 0, best = 0;
+    for (const k of near2) { const dx = b.x - C.x[k], dy = b.y - C.y[k], dz = b.z - C.z[k], qx = dx - clamp(dx, -C.hx[k], C.hx[k]), qy = dy - clamp(dy, -C.hy[k], C.hy[k]), qz = dz - clamp(dz, -C.hz[k], C.hz[k]), d = Math.hypot(qx, qy, qz); if (d < R) { hit.push(k); if (R - d > best) { best = R - d; const l = d || 1; px = (d ? qx : dx) / l; py = (d ? qy : 0) / l; pz = (d ? qz : dz) / l; } } } if (!hit.length) return null;
+    if (v > 3.4 * Math.sqrt(K)) {
+      const P = { dx: b.vx / v, dz: b.vz / v, sx: -b.vz / v, sz: b.vx / v }, big = R * (1.12 + clamp(v / 26, 0, .75)) * e.power, n = env.carve(b.x + b.vx / v * R * .4, b.y + b.vy / v * R * .4, b.z + b.vz / v * R * .4, P, big, big, big, 0, [b.vx * .22, b.vy * .1 - .5, b.vz * .22], .16);
+      if (n) { const f = Math.max(.62, 1 - n * .011 / Math.max(.4, K * K)); b.vx *= f; b.vy *= f; b.vz *= f; if (G.t - scoopT > .09) { scoopT = G.t; snd.hammer(clamp(n / 14, .5, 1), env.kd); snd.smash(clamp(v / 20, .4, 1), env.kd === 1); buzz(30); } view.trauma = Math.min(1, view.trauma + .12 + n * .012); sparks(b.x, b.y, b.z, P, 16, 3, env.kd); for (let k = 0; k < 4; k++) dust.add(b.x + rand(-1, 1), b.y + rand(-1, 1), b.z + rand(-1, 1), rand(1.6, 2.8), .55, rand(1, 2), b.vx * .15, rand(.1, .8), b.vz * .15); }
+      return null;
+    }
+    const vn = b.vx * px + b.vy * py + b.vz * pz; if (vn < 0) { b.vx -= px * vn * 1.25; b.vy -= py * vn * 1.25; b.vz -= pz * vn * 1.25; if (v > 1.2) snd.impact(.5); } return [px * best, py * best, pz * best];
+  },
+};
+let scoopT = -9, farT = -99;
+const COL = [[1, .96, .9], [1, .5, .36], [1, .76, .48], [1.6, .9, .35]];
+function sparks(x, y, z, P, n, sp, kd = 0) { const c = COL[kd]; for (let k = 0; k < n; k++) { const v = rand(.3, .75); chips.add(x + rand(-.4, .4), y + rand(-.4, .4), z + rand(-.4, .4), (rand(-1.2, 1.2) - P.dx * .8) * sp, rand(-.2, 1.5) * sp, (rand(-1.2, 1.2) - P.dz * .8) * sp, v * c[0], v * c[1], v * c[2]); } }
+
+// ---------- 敷地に入る ----------
+const SIGN = { shoten: ['喫茶 みどり', '時計・めがね', 'たばこ', '貸店舗', '中華料理'], office: ['テナント募集', '第二中央ビル'], danchi: ['ひばりが丘団地'], jutaku: ['売物件'], kowan: ['第三埠頭'], kogyo: ['安全第一'] };
+function dress(d, r) {   // 室外機や看板。くっついているセルが壊れると一緒に落ちる
+  const k = 1 / G.u, wallZ = i => C.ext[i] & 16 && (C.type[i] === T.WALL || C.type[i] === T.BRICK || C.type[i] === T.COL) && C.at(C.gx[i], C.gy[i], C.gz[i] + 1) < 0, L2 = [], Rf = []; for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { if (wallZ(i) && C.gy[i] > 2) L2.push(i); if (C.type[i] === T.SLAB && C.ext[i] & 4 && C.at(C.gx[i], C.gy[i] + 1, C.gz[i]) < 0) Rf.push(i); }
+  const put = (o, i, n) => { o.traverse(q => { if (q.isMesh) q.castShadow = q.receiveShadow = true; }); o.updateMatrix(); o.matrixAutoUpdate = false; C.decor.set(i, { o, base: o.matrix.clone(), n }); scene.add(o); }, any = A => { for (let q = 0; q < 12 && A.length; q++) { const i = A[r() * A.length | 0]; if (!C.decor.has(i)) return i; } return -1; };
+  if (d.id !== 'jutaku' && d.id !== 'kowan') { for (let q = 0; q < 5; q++) { const i = any(L2); if (i < 0) break; const g = new THREE.Group(), o = AS.models.aircon.clone(); o.scale.setScalar(.95 * k); g.add(o); g.position.set(C.x[i], C.y[i], C.z[i] + .28 + .24 * k); put(g, i, 3); } for (let q = 0; q < 4; q++) { const i = any(Rf); if (i < 0) break; const g = new THREE.Group(), o = AS.models.aircon.clone(); o.scale.setScalar(1.3 * k); o.rotation.y = r() < .5 ? 0 : Math.PI; g.add(o); g.position.set(C.x[i], C.y[i] + .3 + .4 * k, C.z[i]); put(g, i, 4); } }
+  const names = SIGN[d.id] || []; for (let q = 0; q < Math.min(3, names.length); q++) { const i = any(L2.filter(j => C.gy[j] >= 4)); if (i < 0) break; const w = 2.3 * k, h = .62 * k, g = new THREE.Group(), b = new THREE.Mesh(chamfer(w, h, .1, .015), M.rust), P2 = [['#f0e9da', '#8c2a20'], ['#2c332c', '#cfc8b0'], ['#e9e4d2', '#27483a'], ['#23303f', '#d8d2be']][r() * 4 | 0], f = new THREE.Mesh(new THREE.PlaneGeometry(w * .97, h * .92), new THREE.MeshStandardMaterial({ map: label(names[q], 512, 138, P2[0], P2[1], '900 84px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .75 })); f.position.z = .055; g.add(b, f); g.position.set(C.x[i], C.y[i], C.z[i] + .38); g.rotation.z = (r() - .5) * .3; put(g, i, 3); }
+}
+function clearScene() { for (const d of C.decor.values()) scene.remove(d.o); for (const I of [...C.islands]) if (I.mesh) scene.remove(I.mesh); C.reset(); D.clear(); pit.queue.length = 0; pit.active = 0; for (const s of shapes) s.n = 0; rubbleDirty = true; dust.clear(); }
+export async function enter(id) {
+  const lot = LOTS[id], d = lot.d, u = d.u, st = lotOf(id); G.on = true; G.id = SV.lot = id; G.u = u; stage.setLook(d, u); stage.city(id); stage.cutGround(true); stage.setPit(gear('rolls') > 0); clearScene();
+  const r = buildLot(plan, id, SV.gen), fell = plan.commit(C, r), saved = st.st === 'ruin' ? await getLot(SV.gen + ':' + id) : null; G.dens = clamp(3300 / (C.standing * 1.42), .3, u < .7 ? .62 : .85); G.debt.fill(0);
+  let ok = null; if (saved) try { ok = readLot(saved); if (ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
+  if (ok) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !ok.up(i)) C.drop(i); for (const p of ok.P) { const i = spawn(p[0], p[1], p[5], p[2], p[3], p[4], 0, 0, 0); if (i >= 0) { D.seed[i] = p[6]; D.fresh[i] = 0; } } }
+  cm.all(); stage.fillMask(false); for (const i of C.blds.flatMap(b => b.cells)) if (C.gy[i] === 0) stage.stamp(C.x[i], C.z[i], 2.1, .06); stage.growWeeds(C, id + 1, false);
+  if (!ok) {   // 崩れ落ちた分の瓦礫を、足元に積もらせる
+    const n = Math.min(clamp(fell.length * .5, 90, 330), 900 * G.dens); for (let q = 0; q < n && fell.length; q++) { const i = fell[r() * fell.length | 0]; let x = C.x[i] + (r() - .5) * 2.4, z = C.z[i] + r() * 3.4 - .6; const y = .4 + Math.min(C.y[i], 5) * .5 * r(); if (pit.dist(x, z) < .6) x -= 7; for (const p of pieces(C.type[i], C.skin[i]).slice(0, 1)) spawn(p[0], p[1], p[2] * u ** 3, clamp(x, -17, 17), y, clamp(z, -17, 17), 0, 0, 0); }
+  }
+  dress(d, r); C.gone.length = 0; Object.assign(G, { t: 0, brokeN: 0, slow: 0, popYen: 0, popT: 0, popN: 0, load: { n: 0, mass: 0, value: 0 }, wave: 0, auto: false, finish: false, done: false, time: st.time || 0, yen: st.yen || 0 }); G.kg0 = ok ? ok.kg0 : remain(); G.prog = 1 - remain() / G.kg0;
+  if (ex) { scene.remove(ex.root, ...(ex.extra || [])); ex = null; } setTool(SV.own[SV.tool] === undefined ? 'hammer' : SV.tool, true); ex.reset(-1.5, 11.5); roomFor(ex); if (ex.kind === 'crn') ex.reset(ex.x, ex.z); ex.syncPose(); copyPose(ex.prev, ex.pose); syncAutos(); autos.forEach((m, k) => { scene.add(m.root); placeAuto(m, k); }); refit();
+  view.yaw = 0; camF.set(1e9, 0, 0); for (const b of bodies) b.sync(); const n0 = ok ? 24 : 110; for (let i = 0; i < n0; i++) { D.step(env); if (i % 20 === 19) await 0; } for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.y[i] < 0) drop(i); D.updateHeight(); sky.y = -1; sky.step(C, D, true); emit('site', id);
+  if (st.st !== 'ruin') { G.done = true; }
+}
+export function leave() { if (!G.on) return; keep(); G.on = false; clearScene(); cm.all(); if (ex) scene.remove(ex.root, ...(ex.extra || [])); for (const m of autos) scene.remove(m.root); drawRubble(); ring.visible = false; marks.count = 0; }
+export function keep() { if (!G.on || G.done) return; const st = lotOf(G.id); st.p = G.prog; st.time = Math.round(G.time); st.yen = Math.round(G.yen); touch(); return putLot(SV.gen + ':' + G.id, packLot(C, D, G.kg0)); }
+export async function redo() { await delLot(SV.gen + ':' + G.id); delete SV.lots[SV.gen + ':' + G.id]; const id = G.id; G.on = false; await enter(id); }
+function remain() { let m = 0; const u3 = G.u ** 3; for (let i = 0; i < D.hi; i++) if (D.alive[i]) m += D.mass[i]; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 || C.state[i] === 2) m += avg(i) * u3; for (const q of G.debt) m += q; return m || .001; }
+
+// ---------- 狙いの輪。指の下ではなく、離れた所にある輪をなぞって動かす（指で隠れない）----------
+let aim = null; const cur = { x: 0, z: -9, p: null, on: false }, ray = new THREE.Raycaster(), ptr = new Map(); export { cur }; export const setAim = p => { aim = p; };
+const REACHR = () => ex.reach + 1.5 * ex.K;
+function pick(px, py) {
+  v2.set(px / view.w * 2 - 1, 1 - py / view.h * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction, tc = C.raycast(o, d, 160), t0 = d.y < -.02 ? -o.y / d.y : 80;
+  if (tc > 0) return { x: o.x + d.x * tc, y: o.y + d.y * tc, z: o.z + d.z * tc, kind: 'cell' }; const x = o.x + d.x * t0, z = o.z + d.z * t0; if (pit.dist(x, z) < .3) return { x, y: 0, z, kind: 'hopper' }; return { x: clamp(x, -LIMIT, LIMIT), y: 0, z: clamp(z, -LIMIT, LIMIT), kind: 'ground' };
+}
+function aimAt(sx, sy, dig) {   // 画面の点 → 輪の位置。見えている面そのもの。狙いを勝手に変えない
+  const p = pick(sx, sy); if (p.kind === 'hopper' && !dig) return p; const o = ray.ray.origin, r = ray.ray.direction, R = REACHR(), X = o.x - ex.x, Z = o.z - ex.z, d = Math.hypot(p.x - ex.x, p.z - ex.z), lo = .35 * ex.K;
+  if (d <= R) return dig || p.kind === 'cell' ? { x: p.x, y: Math.max(p.y, lo), z: p.z, kind: 'cell' } : p;
+  const a = r.x * r.x + r.z * r.z, h = X * r.x + Z * r.z, q = h * h - a * (X * X + Z * Z - R * R);   // 届かない先は、アームの届く端で止める
+  if (q > 0) { const t = (-h + Math.sqrt(q)) / a, y = o.y + r.y * t; if (t > 0) return { x: o.x + r.x * t, y: clamp(y, lo, ex.reach * 1.2), z: o.z + r.z * t, kind: 'cell', far: true }; }
+  const k = (R - .5 * ex.K) / d; return { x: ex.x + (p.x - ex.x) * k, y: lo, z: ex.z + (p.z - ex.z) * k, kind: 'cell', far: true };
+}
+const toScreen = (x, y, z) => { v3.set(x, y, z).project(camera); return [(v3.x + 1) / 2 * view.w, (1 - v3.y) / 2 * view.h]; };
+export { toScreen };
+export function setCursor(sx, sy) {   // 画面の点を通る視線が地面に当たる位置を覚える
+  v2.set(clamp(sx, 6, view.w - 6) / view.w * 2 - 1, 1 - clamp(sy, 60, view.h - 6) / view.h * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction, t = d.y < -.05 ? -o.y / d.y : 90; cur.x = o.x + d.x * t - ex.x; cur.z = o.z + d.z * t - ex.z;
+}
+function moveCursor(dx, dy) {
+  if (!aim) return; let [x, y] = toScreen(ex.x + cur.x, 0, ex.z + cur.z); if (cur.p && cur.p.far) [x, y] = toScreen(cur.p.x, cur.p.y, cur.p.z);   // 届かない先まで行っていたら、見えている輪の所から動かす
+  const [a] = toScreen(ex.x, 0, ex.z), [b] = toScreen(ex.x + Math.cos(view.yaw) * REACHR(), 0, ex.z - Math.sin(view.yaw) * REACHR()), g = clamp(Math.abs(b - a) / 80, 1, 2.6);   // 親指を少し動かせば届く範囲の端まで行く
+  // 指を手前に引いたら、輪は（画面の真下でなく）重機のほうへ寄る。斜めの所からでも真っすぐ引ける
+  { const [mx, my] = toScreen(ex.x, 0, ex.z), ux = (mx - x) * .8, uy = (my - y) * .8 + Math.hypot(mx - x, my - y) * .2, l = Math.hypot(ux, uy); if (l > 1 && uy > 0) { const p = ux / l, q = uy / l;[dx, dy] = [dx * q + dy * p, dy * q - dx * p]; } }
+  // 向き: 重機のほうへ引く=pull(大きく削る・掻き集める) / 横=side(振り抜く) / 押し出す=push(壊さずに構え直す。床や屋根の上なら叩きつけ=slam)
+  aim.ax = (aim.ax || 0) * .7 + dx; aim.ay = (aim.ay || 0) * .7 + dy; const [mx, my] = toScreen(ex.x, 0, ex.z), al = Math.hypot(aim.ax, aim.ay) || 1, ml = Math.hypot(mx - x, my - y) || 1, pl = Math.max(aim.ay / al, (aim.ax * (mx - x) + aim.ay * (my - y)) / al / ml); cur.m = pl > .35 ? 'pull' : pl > -.35 ? 'side' : 'push'; aim.mv = G.t;
+  if (ex.kind === 'crn') { setCursor(x + dx * g, y + dy * g); return; }
+  // なぞった道すじを細かくたどり、建物の面に沿って一定の間隔で「ここを削る」点を置く。足元まで来たら止める
+  const K = ex.K, near = q => Math.hypot(q.x - ex.x, q.z - ex.z) < (ex.mode === 'open' ? 4.7 : 3.7) * K, n = Math.max(1, Math.ceil(Math.hypot(dx, dy) * g / 3)), open = ex.mode === 'open'; if (!aim.last) aim.last = cur.p || aimAt(x, y);
+  for (let i = 1; i <= n; i++) {
+    const X = clamp(x + dx * g * i / n, 6, view.w - 6), Y = clamp(y + dy * g * i / n, 60, view.h - 6), q = aimAt(X, Y, aim.dig), l = aim.last; if (cur.m === 'pull' && near(q)) break; setCursor(X, Y); if (!open) continue; if (q.kind === 'cell' && !q.far) aim.dig = true; if (Math.hypot(q.x - l.x, q.y - l.y, q.z - l.z) < .45 * Math.max(.6, K)) continue;
+    aim.last = q; if (!aim.dig) continue; let m = cur.m; if (m === 'push') { const a2 = Math.floor((q.x + 24) / S), b2 = Math.floor(q.y / S - .15), c2 = Math.floor((q.z + 24) / S); if (q.y > 1.4 * K && C.at(a2, b2, c2) >= 0 && C.at(a2, b2 + 1, c2) < 0 && q.y - b2 * S > S * .8) m = 'slam'; else continue; }
+    ex.path.push({ x: q.x, y: q.y, z: q.z, kind: 'cell', t: 0, m }); if (ex.path.length > 40) ex.path.shift();
+  }
+}
+// 触れていない間は、輪をいつもバケット（鉄球）の所に置く。だから触れても腕は動かず、動かした分だけ動く
+function syncCursor() {
+  const P = ex.pose, Tp = ex.tip(), K = ex.K, Sc = ex.kind === 'crn' || (ex.mode === 'open' && Tp[1] > 1.6 * K) ? toScreen(...Tp) : toScreen(P.x, 0, P.z);
+  if (cur.p) { const q = toScreen(cur.p.x, cur.p.y, cur.p.z); if (Math.hypot(q[0] - Sc[0], q[1] - Sc[1]) < 26) return; } setCursor(Sc[0], Sc[1]); cur.p = aimAt(clamp(Sc[0], 4, view.w - 4), clamp(Sc[1], 4, view.h - 4));
+}
+let curN = 0, farN = 0;
+export function track() {   // アームを輪の所へ動かす。壊すのは、なぞった時だけ（moveCursor）
+  cur.on = false; const E = ex.kind === 'exc', Cn = ex.kind === 'crn'; if (!E && !Cn) { input.target = null; return; }
+  if (G.auto) { if (ex.mode !== 'closed') G.auto = false; else { input.target = spot(); return; } }
+  if (aim && aim.raw) cur.p = aim.p; else if (aim || !cur.p || curN++ % 4 === 0) { const q = toScreen(ex.x + cur.x, 0, ex.z + cur.z); cur.p = aimAt(clamp(q[0], 4, view.w - 4), clamp(q[1], 4, view.h - 4), aim && aim.dig); }
+  cur.on = true; const live = aim && (aim.raw || G.t - aim.mv < .13); if (!live) { input.target = null; if (E) ex.path.length = 0; if (!aim) syncCursor(); return; }   // 指が動いている間だけ
+  if (cur.p.far && !aim.raw) { if (++farN === 50 && G.t - farT > 15) { farT = G.t; emit('say', 'ここからは届きません。<b>左の走行</b>で近づいてください', 3); } } else farN = 0;
+  input.target = cur.p.kind === 'hopper' && ex.mode !== 'open' ? spot() : aim.raw ? { ...cur.p } : { ...cur.p, m: cur.m };
+}
+const spot = () => { const m = Math.min(1.5, pit.hx - .6); return { x: clamp(ex.x, pit.x - pit.hx + m, pit.x + pit.hx - m), y: 0, z: clamp(ex.z, pit.z - pit.hz + m, pit.z + pit.hz - m), kind: 'hopper' }; };
+export function canDump() { if (ex.kind === 'exc') { const t = spot(), d = Math.hypot(t.x - ex.x, t.z - ex.z); return d < ex.reach - .05 && d > 3.2 * ex.K; } const P = ex.pose; return pit.dist(P.x + .5 * ex.K * P.dx, P.z + .5 * ex.K * P.dz) < -.25; }
+
+// ---------- 指の操作（右側）----------
+const pad = $('pad'), padBox = $('arm');
+export const touchIn = {
+  down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size === 1) { aim = { id: e.pointerId, x: e.clientX, y: e.clientY, mv: -9, sx: 0, sy: 0, t0: performance.now(), far: 0 }; if (ex.kind === 'exc') ex.planted = false; G.auto = false; if (!padBox.hidden) { const r = padBox.getBoundingClientRect(); pad.style.transform = `translate(${e.clientX - r.left - r.width / 2}px,${e.clientY - r.top - r.height / 2}px)`; padBox.classList.add('on'); } } else { aim = null; input.lift = 0; } },
+  move(e) {
+    const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (ptr.size >= 2) {   // 2本指: 回す・広げる・そろえて上下で見下ろす角度
+      const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], a0 = Math.atan2(p.y - o.y, p.x - o.x), l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY; const da = wrap(Math.atan2(p.y - o.y, p.x - o.x) - a0), l1 = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)); view.yaw += da; view.zoom = clamp(view.zoom * l0 / l1, .25, 1.6); if (Math.abs(da) < .02 && Math.abs(l1 - l0) < 5) view.tilt = clamp(view.tilt + dy * .0016, -.4, .5); saveZoom(); return;
+    }
+    p.x = e.clientX; p.y = e.clientY; if (!aim || aim.id !== e.pointerId) return; aim.far += Math.hypot(dx, dy);
+    if (ex.kind === 'exc' || ex.kind === 'crn') moveCursor(dx, dy); else if (ex.kind === 'ldr') input.lift = clamp(input.lift - dy * .016, -1, 3.5);   // ローダーは指の上下でバケットを上げ下げ
+    else if (ex.kind === 'man' && !ex.push) {
+      if (ex.tool === 'drill') { const k = view.dist * 2 * Math.tan(camera.fov * Math.PI / 360) / view.h / ex.K * 1.35, a = wrap(ex.yaw - Math.PI / 2 - view.yaw), c = Math.cos(a), s = Math.sin(a); ex.drillMove(dx * k * (Math.abs(c) > .3 ? c : 1) , dy * k * 1.2 + dx * k * s * .0); }
+      else { aim.sx += dx; aim.sy += dy; const l = Math.hypot(aim.sx, aim.sy); if (l > (aim.did ? 46 : 22)) { swing(aim.sx, aim.sy); aim.did = true; aim.sx = aim.sy = 0; } else { aim.sx *= .97; aim.sy *= .97; } }
+    }
+  },
+  up(e) { ptr.delete(e.pointerId); if (!aim || aim.id !== e.pointerId) return; input.lift = 0; if (ex.kind === 'man' && !ex.push && !aim.did && aim.far < 12) { if (ex.tool === 'hammer') { faceTap(e.clientX, e.clientY); ex.swing('down'); } else ex.jab = .25; } aim = null; pad.style.transform = ''; padBox.classList.remove('on'); },
+  clear() { ptr.clear(); aim = null; input.lift = 0; }, get n() { return ptr.size; },
+};
+function swing(dx, dy) { const a = Math.abs(dx) > Math.abs(dy) * 1.1; ex.swing(a ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'); }
+function faceTap(x, y) { const p = pick(x, y), d = Math.hypot(p.x - ex.x, p.z - ex.z); if (p.kind === 'cell' && d < 3 * ex.K && d > .2) ex.yaw = ex.track = Math.atan2(-(p.z - ex.z), p.x - ex.x); }
+export function action() {
+  if (ex.kind === 'man') { ex.setPush(!ex.push); refit(); snd.clank(); emit('push', ex.push); }
+  else if (ex.kind === 'exc' || ex.kind === 'ldr') { const over = ex.kind === 'ldr' && canDump(); if (ex.mode === 'open' && !(over && G.load.n > 3)) { ex.scoop(); snd.clank(); } else if (ex.mode !== 'dump') { if (ex.kind === 'exc' && canDump() && pit.dist(ex.pose.x, ex.pose.z) > -.5) { G.auto = true; aim = null; } else { ex.dump(); snd.clank(); } } }   // 投入: ショベルは腕を回収口の上まで回してからあける
+}
+
+// ---------- 1ステップ ----------
+let frame = 0, scrapeA = 0, armA = 0, impA = 0;
+// 押している間、押し板の脇からこぼれる分を内側へ寄せる。残りわずかになったら寄せる範囲を広げ、散らばった破片まで集めきれるようにする
+function gather(m, fin) {
+  const B = m.B, K = m.K, P = m.pose, hw = B.hw; if (!hw || m.vel < .4 || m.rev || (m.kind === 'ldr' && (m.mode !== 'open' || m.y > .7))) return; const W = fin ? hw + 5.4 : hw + .8 * K, A = fin ? 6.5 : 2.4 * K;
+  for (let i = 0; i < D.hi; i++) { if (!D.alive[i] || D.held[i] || D.y[i] > .7 || D.inB[i]) continue; const dx = D.x[i] - P.x, dz = D.z[i] - P.z, w = dx * P.sx + dz * P.sz, aw = Math.abs(w); if (aw > W || (!fin && aw < hw * .92)) continue; const a = dx * P.dx + dz * P.dz; if (a < -.4 || a > A) continue; const v = aw > hw * .8 ? -Math.sign(w) * (fin ? 5 : 2.2) : 0, f = aw > hw * .95 ? Math.min(fin ? 5.5 : 2.8, m.vel) : 0; D.wake(i); D.still[i] = 0; D.vx[i] = P.sx * v + P.dx * f; D.vz[i] = P.sz * v + P.dz * f; }
+}
+// 自動回収車: 瓦礫の濃い所へ向かい、ためて、回収口へ運ぶ
+const heat = new Float32Array(144);
+function think(m, dt) {
+  const A = m.ai, I = m.inp.move; A.t += dt; const go = (x, z, s = 1) => { const dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz) || 1, f = Math.min(1, d / 1.2) * s; I.x = dx / d * f; I.z = dz / d * f; return d; }; if (m.vel < .25 && A.s !== 3) A.st = (A.st || 0) + dt; else A.st = 0;
+  if (A.s === 0) {   // 行き先を選ぶ
+    heat.fill(0); for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.y[i] < 1.4 && !D.inB[i] && !D.held[i]) { const a = (D.x[i] + 18.9) / 3.15 | 0, b = (D.z[i] + 18.9) / 3.15 | 0; if (a >= 0 && b >= 0 && a < 12 && b < 12) heat[a + b * 12]++; } let best = -1, bv = 0; for (let b = 0; b < 12; b++) for (let a = 0; a < 12; a++) { const x = -18.9 + (a + .5) * 3.15, z = -18.9 + (b + .5) * 3.15; let h = heat[a + b * 12]; if (!h) continue; near2.length = 0; if (C.standing && C.near(x, 1, z, 1.5, near2).length > 6) h *= .06; const v = h / (6 + Math.hypot(x - m.x, z - m.z)) * rand(.6, 1.1) * (A.bad === a + b * 12 ? .1 : 1); if (v > bv) { bv = v; best = a + b * 12; } }
+    if (best < 0) { I.x = I.z = 0; if (A.t > 1) A.t = 0; return; } A.k = best; A.x = -18.9 + (best % 12 + .5) * 3.15; A.z = -18.9 + ((best / 12 | 0) + .5) * 3.15; A.s = 1; A.t = 0;
+  } else if (A.s === 1) { const d = go(A.x, A.z), n = D.load(m.pose, m.B, m.id).n; if (n > m.B.cap * .55 || A.t > 11 || (d < 1 && n > 4)) { A.s = n > 3 ? 2 : 0; A.t = 0; if (A.s === 2) m.scoop(); } else if (A.st > .9 || d < 1) { A.bad = A.k; A.s = n > 3 ? 2 : 4; if (A.s === 2) m.scoop(); A.t = 0; A.st = 0; } }
+  else if (A.s === 2) { const sx = pit.x - pit.hx - 4.6 * m.K, far = m.x > pit.x - pit.hx - 2.5 * m.K && pit.dist(m.x, m.z) > 1.5; if (far && Math.abs(m.z - pit.z) < pit.hz + 3 * m.K) go(m.x, pit.z + (m.z > pit.z ? 1 : -1) * (pit.hz + 4.5 * m.K)); else if (Math.abs(m.z - pit.z) > 1.2 || m.x < sx - 1.5) { if (go(sx, pit.z) < 1.3) A.near = 1; } if (Math.abs(m.z - pit.z) < 1.5 && m.x < pit.x && m.x > sx - 2.5) { go(pit.x, pit.z, .8); if (pit.dist(m.pose.x + m.pose.dx * .6 * m.K, m.pose.z + m.pose.dz * .6 * m.K) < -.5 || (m.vel < .1 && A.t > 1 && pit.dist(m.pose.x, m.pose.z) < 0)) { m.dump(); A.s = 3; A.t = 0; } } if (A.t > 14) { m.dump(); A.s = 3; A.t = 0; } }
+  else if (A.s === 3) { I.x = I.z = 0; if (A.t > 1.9) { A.s = 4; A.t = 0; } } else { const a = m.yaw; I.x = -Math.cos(a) * .8; I.z = Math.sin(a) * .8; if (A.t > .9) { A.s = 0; A.t = 1; } }
+}
+const st0 = { v: null }; export const stickIn = st0;
+export function step() {
+  const dt = 1 / 60; frame++; if (!G.done) { G.t += dt; G.time += dt; } else G.t += dt; const fleet = fleetOf();
+  let [x, y] = st0.v || [0, 0]; if (input.test) [x, y] = input.test; input.stick.x = x; input.stick.y = y; { const c = Math.cos(view.yaw), s = Math.sin(view.yaw); input.move.x = c * x + s * y; input.move.z = -s * x + c * y; }   // 画面で倒した向き = 地面を動く向き
+  for (const m of fleet) {
+    if (m !== ex) { think(m, dt); m.drag = .2; } else { m.drag = clamp(D.stat.bucketTouch / (m.B.cap * 1.8 + 20), 0, 1) * (m.mode === 'open' ? .8 : .5) * (m.kind === 'doz' ? .5 : 1); m.loadN = G.load.n; }
+    m.update(dt, m === ex ? input : m.inp, env);
+    if (!m.held && m.settle > .2) { m.held = true; D.hold(m.prev, m.B, m.id, Math.min(1.2, m.B.up)); if (m === ex) { G.load = D.load(m.pose, m.B, m.id); if (G.load.n > 8) snd.gulp(clamp(G.load.n / m.B.cap, .2, .8)); } }
+    else if (m.held && m.mode === 'dump') { m.held = false; if (pit.dist(m.pose.x, m.pose.z) < 1) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; D.release(m.id, 0, 0, 0); }   // 回収口の上であけた分は、残らず穴へ
+    if (m.mode === 'dump' && m.modeT > .95) { if (pit.dist(m.pose.x, m.pose.z) < 1) for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.inB[i] === m.id) pit.guide[i] = 1; D.purge(m.id); }   // つかえて残った分も、必ず落とす
+    gather(m, G.finish);
+  }
+  if (G.auto && ex.kind === 'exc' && ex.mode === 'closed' && ex.stage === 1 && ex.c > 1.2 && pit.dist(ex.pose.x, ex.pose.z) < -.6 && Math.abs(ex.vyaw) < .25) { ex.dump(); G.auto = false; snd.clank(); }
+  for (const b of bodies) b.sync(); if (frame % 5 === 0) D.updateHeight(); C.update(dt, D, bodies); pit.queue.length = 0; D.step(env); collect(dt); effects(dt); if (frame % 12 === 0) check();
+}
+function collect(dt) {   // 回収口に落ちた分をお金にする
+  if (!pit.queue.length) return; const seen = new Set(); let q = 0, big = 0; void dt;
+  for (const i of pit.queue) {
+    if (seen.has(i) || !D.alive[i]) continue; seen.add(i); if (++q > 9) break; const kg = D.mass[i], mat = MAT_OF[D.shape[i]], y = rawYen(mat, kg); earn(y, kg, mat, 'raw'); SV.pool[mat] += kg; G.yen += y; G.n++; G.popYen += y; G.popN++; G.popT = 1.1; pit.active = Math.min(1.4, pit.active + .25); pit.eaten += kg; big += D.r[i];
+    if (Math.random() < .35) dust.add(D.x[i], .1, D.z[i], rand(.9, 1.7), .3, rand(.8, 1.6), rand(-.4, .4), rand(.5, 1.3), rand(-.4, .4)); if (Math.random() < .5) { const v = rand(.35, .55); chips.add(D.x[i], .1, D.z[i], rand(-.6, .6), rand(1, 2.6), rand(-.6, .6), v, v * .94, v * .86); } if (mat === 3) snd.metal(.4); if (mat === 4) { snd.coin(8); emit('copper', y); } drop(i);
+  }
+  if (q) { snd.gulp(clamp(q / 9, .15, 1)); if (G.popN % 4 < q) snd.coin(G.popN / 6 | 0); if (q > 6) view.trauma = Math.min(.45, view.trauma + .04); } void big;
+}
+function effects(dt) {
+  const P = ex.pose, K = ex.K, s = D.stat;
+  if (ex.B.hw && P.y < 2.2 * K) {   // 地面をならす。雑草も一緒に消える
+    let lo = 1e9, u = 0; for (const p of ex.B.pts) { const y = P.y - p[0] * P.sc + p[1] * P.cc; if (y < lo) { lo = y; u = p[0] * P.cc + p[1] * P.sc; } }
+    if (lo < .16 && ex.speed > .15) { const n = Math.max(3, Math.ceil(ex.B.hw / .3)); for (let k = -n; k <= n; k++) { const w = k / n * ex.B.hw; stage.stamp(P.x + u * P.dx + w * P.sx, P.z + u * P.dz + w * P.sz, .36, -.5); stage.stamp(P.x + u * P.dx + w * P.sx, P.z + u * P.dz + w * P.sz, .3, -.3, 1); } if (frame % 6 === 0) stage.mow(P.x, P.z, ex.B.hw + .3); if (Math.random() < Math.min(.35, ex.speed * .06)) dust.add(P.x + rand(-.9, .9), .25, P.z + rand(-.9, .9), rand(.9, 1.7), .2, rand(.8, 1.6), 0, .25, 0); }
+  }
+  if (ex.kind !== 'man' && ex.vel > .3 && frame % 3 === 0) { const b = bodies[0]; for (const w of [-1.14 * K, 1.14 * K]) for (const q of [-1.2 * K, 0, 1.2 * K]) stage.stamp(ex.x + b.s * w + b.c * q, ex.z + b.c * w - b.s * q, .32 * Math.max(.6, K), .05, 1); if (frame % 9 === 0) stage.mow(ex.x, ex.z, 1.3 * K); }
+  if (s.impactMass > 60 * G.u ** 3) { const p = s.impactMass / G.u ** 3; snd.impact(clamp(p / 2600, .04, 1)); if (Math.random() < .5) dust.add(s.impactX, .2, s.impactZ, rand(1.1, 2.1), clamp(p / 2200, .08, .4), rand(1, 2), rand(-.5, .5), .3, rand(-.5, .5)); stage.stamp(s.impactX, s.impactZ, 1, .035); }
+  if (fx.smash || fx.drop || fx.glass) {
+    const n = fx.smash + fx.drop, k = n || 1, p = clamp(fx.smash ? fx.smash / 14 + .2 : fx.drop / 40, .1, 1); if (fx.smash || fx.drop > 2) { if (fx.wood > n * .4) snd.wood(p); if (fx.metal > n * .3) snd.metal(p); if (fx.wood + fx.metal < n * .8) snd.smash(p, fx.brick > n / 2); }
+    if (fx.glass) snd.glass(); if (fx.drop > 5) for (let q = 0; q < 2; q++) { const a = rand(0, 6.28); dust.add(fx.sx / k + Math.cos(a) * 2, .7, fx.sz / k + Math.sin(a) * 2, rand(2.6, 4.8), .6, rand(2, 3.8), Math.cos(a) * 3.6, rand(.2, .8), Math.sin(a) * 3.6); } if (fx.drop > 12) view.trauma = Math.min(1, view.trauma + .04);
+    fx = { smash: 0, sx: 0, sy: 0, sz: 0, brick: 0, glass: 0, drop: 0, wood: 0, metal: 0 };
+  }
+  const grind = clamp(s.bucketTouch / 90, 0, 1) * clamp(ex.speed / 2.4, 0, 1); scrapeA += (grind - scrapeA) * .25; armA += (clamp(ex.speed / 4, 0, 1) - armA) * .2; impA += (clamp(s.moving / 500, 0, 1) - impA) * .1; view.trauma = Math.max(0, view.trauma - dt * 1.6);
+  if (ex.kind !== 'man') { const jig = ((Math.abs(ex.vel) > .3 ? Math.sin(G.t * 23) * .005 : 0) + ex.blocked * Math.sin(frame * 1.3) * .003) * K; ex.bob = jig; ex.tilt[0] = jig * .5; ex.tilt[1] = jig * .7; if (Math.random() < .05 + ex.drag * .2) { const c = Math.cos(ex.yaw), z = Math.sin(ex.yaw), e = { ldr: [-1.9, 3.1, .3], exc: [-.42, 2.95, .95], doz: [.7, 2.7, .3], crn: [-1.6, 3.2, .7] }[ex.kind]; dust.add(ex.x + (e[0] * c + e[2] * z) * K, e[1] * K, ex.z + (-e[0] * z + e[2] * c) * K, .35 * K, .12, .8, 0, 1.2, 0); } }
+  if (Math.abs(ex.vel) > .8 && ex.kind !== 'man' && Math.random() < .16) dust.add(ex.x - ex.vx / ex.vel * 2 * K, .2, ex.z - ex.vz / ex.vel * 2 * K, rand(.9, 1.7) * K, .18, 1.4, 0, .3, 0);
+  if (G.popT > 0) { G.popT -= dt; if (G.popT <= 0) { if (G.popN > 20) snd.register(); G.popYen = 0; G.popN = 0; } }
+  if (G.wave) { G.wave += dt * 13; for (let a = 0; a < 60; a++) { const t = a / 60 * 6.283; stage.stamp(Math.cos(t) * G.wave, Math.sin(t) * G.wave, 1.4, -.35); } if (frame % 4 === 0) stage.mow(0, 0, Math.min(20, G.wave * .8)); if (G.wave > 34) G.wave = 0; }
+}
+function check() {
+  if (!ex.held || frame % 60 === 0) G.load = ex.B.hw ? D.load(ex.pose, ex.B, ex.id) : { n: 0, mass: 0, value: 0 }; if (G.done) return; G.prog = clamp(1 - remain() / G.kg0, 0, 1); const clear = !C.standing && !C.islands.length && G.brokeN + G.n > 5;
+  if (clear && !G.finish && D.count < 240) { G.finish = true; snd.register(); emit('say', '<b>仕上げ</b>：押し板やバケットが、周りの破片も寄せます', 7); }
+  if (clear && D.count <= 14) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); SV.pool[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.time = Math.round(G.time); st.yen = Math.round(G.yen); touch(); delLot(SV.gen + ':' + G.id); snd.fanfare(); emit('clear', G.id); }   // 最後の数個は自動で片付ける
+}
+pit.guide = new Uint8Array(MAXD);
+
+// ---------- 描画への反映 ----------
+const mI = new THREE.Matrix4(), mC = new THREE.Matrix4(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+const ring = new THREE.Mesh(new THREE.RingGeometry(.8, 1, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55, depthTest: false, depthWrite: false, fog: false })); ring.renderOrder = 9; ring.visible = false; scene.add(ring);
+const marks = new THREE.InstancedMesh(new THREE.ConeGeometry(.16, .4, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffc93c, depthTest: false }), 240); marks.count = 0; marks.frustumCulled = false; marks.renderOrder = 8; scene.add(marks);
+let skyT = 20, seeing = false, seeN = 0;
+function setSee(on) { seeing = on; cm.setMaterial(on ? seeMat : solidMat); if (!on) for (const [, d] of C.decor) d.o.visible = true; } export { setSee };
+function hideDecor() {   // 重機と視点の間をさえぎる物を透かす
+  const c = camera.position, K = ex.K; if (seeN++ % 8 === 0) { let hit = false; const h0 = (ex.kind === 'man' ? 1.2 : 1.8) * K; v3.set(c.x - ex.x, c.y - h0, c.z - ex.z).normalize(); if (C.standing) for (const o of [-1.4, 0, 1.4]) if (C.raycast({ x: ex.x + o * K * (ex.kind === 'man' ? .3 : 1), y: h0, z: ex.z }, v3, 40) > 0) { hit = true; break; } if (hit !== seeing) setSee(hit); }
+  if (!seeing) return; seeThrough(ex.x, 1.2 * K, ex.z); v3.set(c.x - ex.x, c.y - 1.2, c.z - ex.z).normalize(); for (const [i, d] of C.decor) { const x = C.x[i] - ex.x, y = C.y[i] - 1.2, z = C.z[i] - ex.z, t = x * v3.x + y * v3.y + z * v3.z; d.o.visible = !(t > 1.5 && Math.hypot(x - v3.x * t, y - v3.y * t, z - v3.z * t) < 5.4); }
+}
+export function camera_(dt) {
+  view.base = ex.kind === 'man' ? .5 : clamp(.56 + ex.K * .13, .6, .72);
+  const E = ex.kind === 'exc' || ex.kind === 'crn', L2 = ex.kind === 'ldr' || ex.kind === 'doz' || ex.kind === 'man', fx2 = Math.cos(ex.yaw), fz = -Math.sin(ex.yaw), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), k = 1 - Math.exp(-dt * 1.8); void E;
+  view.lead = (view.lead ?? 1) + ((L2 ? .74 - .26 * (fx2 * sy + fz * cy) : 1) - (view.lead ?? 1)) * k; view.side = (view.side ?? 0) + ((L2 ? (fx2 * cy - fz * sy) * ex.view * .1 : 0) - (view.side ?? 0)) * k; view.need = (view.need ?? ex.view) + ((ex.kind === 'exc' ? Math.max(ex.view, ex.reach * 2.1 + 14) : ex.view) - (view.need ?? ex.view)) * (1 - Math.exp(-dt * 3)); look(dt, ex.x, .6 * ex.K, ex.z, view.need, view.lead, view.side);
+}
+export function draw(dt, time) {
+  drawRubble(); hideDecor(); cm.update(3);
+  for (const I of C.islands) if (C.decor.size) { let has = false; for (const i of I.cells) { const d = C.decor.get(i); if (d) { if (!has) { has = true; mI.compose(vv.set(I.p[0], I.p[1], I.p[2]), qq.set(I.q[0], I.q[1], I.q[2], I.q[3]), one).multiply(mC.makeTranslation(-I.c[0], -I.c[1], -I.c[2])); } d.o.matrix.multiplyMatrices(mI, d.base); } } }
+  stage.flush(); if (D.na || C.islands.length || ex.speed > .1) skyT = 14; if (skyT-- > 0) sky.step(C, D);   // 動きが収まったら光の計算も休む
+  { const q = 1 / ex.K / (ex.kind === 'man' ? (ex.push ? .22 : .1) : 1); machineShadow(ex.x, ex.z, Math.cos(ex.track) * q, Math.sin(ex.track) * q); } if (autos[0]) machineShadow(autos[0].x, autos[0].z, Math.cos(autos[0].track) / autos[0].K, Math.sin(autos[0].track) / autos[0].K, 1); else machineShadow(999, 999, 1, 0, 1);
+  if (ex.kind === 'exc') ex.far = view.dist / ex.K > 34; for (const m of fleetOf()) m.updateModel(time); stage.update(dt, time);
+  ring.visible = cur.on && !!cur.p; let f = cur.p; if (ex.kind === 'man' && ex.tool === 'drill' && !ex.push) { ring.visible = true; const P = ex.pose, K = ex.K; f = { x: ex.x + (P.dx * 1.05 + P.sx * ex.cur[1]) * K, y: ex.cur[0] * K, z: ex.z + (P.dz * 1.05 + P.sz * ex.cur[1]) * K }; } if (ring.visible) { const k = camera.position.distanceTo(vv.set(f.x, f.y, f.z)) * Math.tan(camera.fov * Math.PI / 360) / view.h * 2; ring.position.copy(vv); ring.quaternion.copy(camera.quaternion); ring.scale.setScalar(k * (aim ? 15 : 13)); ring.material.opacity = aim ? .95 : .5; ring.material.color.setHex(f.far ? 0xff8a5c : aim ? 0xffd35c : 0xffffff); }   // 画面の上ではいつも同じ大きさ。届かない時は赤っぽく
+  if (G.finish && !G.done) { let n = 0; for (let i = 0; i < D.hi && n < 240; i++) if (D.alive[i] && !D.held[i]) { obj.position.set(D.x[i], D.y[i] + .85 + Math.sin(time * 4 + i) * .08, D.z[i]); obj.rotation.set(0, time * 2, 0); obj.scale.setScalar(1); obj.updateMatrix(); marks.setMatrixAt(n++, obj.matrix); } marks.count = n; marks.instanceMatrix.needsUpdate = true; } else marks.count = 0;
+  const mn = ex.kind === 'man'; snd.frame({ scrape: scrapeA, rumble: impA, crush: Math.min(1, pit.active), track: mn ? 0 : clamp(Math.abs(ex.vel) / 3 + Math.abs(ex.turn) / 3, 0, 1), load: clamp(armA * .6 + ex.drag * .5 + ex.blocked * .4 + Math.abs(ex.vel) / 8, 0, 1), arm: mn ? 0 : armA, engine: mn ? 0 : 1, pitch: clamp(1.25 / Math.sqrt(ex.o.size || 1), .62, 1.6), belt: pit.active });
+}
+export const busy = () => D.na || C.islands.length || ex.moving || ex.speed > .02 || G.popT > 0 || pit.active > .01 || stage.flow > .02 || stage.truckMoving || autos.length || (ex.kind === 'man' && (ex.sw || ex.jab > 0)) || ex.kind === 'crn';
+export const shadowBusy = () => D.na > 0 || ex.speed > .02 || ex.moving || C.islands.length || input.target || (ex.kind === 'man' && ex.sw) || ex.kind === 'crn' || autos.length || stage.truckMoving;
+// 荷を抱えていて回収口が画面の外なら、縁に方向を出す
+export function guideTo() {
+  let on = false, tx = pit.x, tz = pit.z, name = '回収口'; const loaded = (ex.mode === 'closed' && G.load.n > 5) || (ex.B.bare && G.load.n > ex.B.cap * .35); if (loaded) on = true; else if (G.finish && !G.done) { let b = -1, bd = 1e9; for (let i = 0; i < D.hi; i++) if (D.alive[i] && !D.held[i]) { const d = (D.x[i] - ex.x) ** 2 + (D.z[i] - ex.z) ** 2; if (d < bd) { bd = d; b = i; } } if (b >= 0) { on = true; tx = D.x[b]; tz = D.z[b]; name = '残り' + D.count + '個'; } } if (!on) return null;
+  v3.set(tx, 0, tz).applyMatrix4(camera.matrixWorldInverse); const back = v3.z > -1; v3.applyMatrix4(camera.projectionMatrix); let x = v3.x, y = v3.y; if (back) { x = -x; y = -y; } const k = Math.max(Math.abs(x), Math.abs(y) * 1.1); if (k > .95 || back) return { x: x / k, y: y / k, name }; return null;
+}
+// 敷地にある物の値打ち（調整用）
+export function worth() { const o = [0, 0, 0, 0, 0], u3 = G.u ** 3, m = new Map(); for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const k = C.type[i] * 32 + C.skin[i]; m.set(k, (m.get(k) || 0) + 1); } for (const [k, n] of m) for (let q = 0; q < 400; q++) for (const p of pieces(k >> 5, k & 31)) o[MAT_OF[p[0]]] += p[2] * n / 400 * u3; for (let i = 0; i < D.hi; i++) if (D.alive[i]) o[MAT_OF[D.shape[i]]] += D.mass[i]; return { kg: o, yen: o.reduce((a, kg, i) => a + rawYen(i, kg), 0), cells: C.standing }; }
+export const siteYen = () => { let v = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i]) v += rawYen(MAT_OF[D.shape[i]], D.mass[i]); return v; }; void yenS, NX;

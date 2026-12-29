@@ -619,9 +619,10 @@ function way() {
 
 // ---------- 画質の自動調整とループ ----------
 // 重い端末では細かさを下げる。効き目がなければ（30コマ制限の省電力モードなど）元に戻して、それ以上は下げない。決まった細かさは次の起動でも使う
-const PR0 = Math.min(1.75, devicePixelRatio || 1), QK = 'kaitai.pr5', Q = { pr: Math.min(PR0, +(store.get(QK) || 9)), sh: 2, acc: 0, n: 0, was: 0, miss: 0, lock: false };
+const PR0 = Math.min(1.75, devicePixelRatio || 1), QK = 'kaitai.pr6', Q = { pr: Math.min(PR0, (+store.get(QK) || 9) * 1.12), sh: 2, acc: 0, n: 0, was: 0, miss: 0, lock: false };
 function quality(ms) {
-  if (ms > 120 || Q.lock) return; Q.acc += ms; if (++Q.n < 40) return; const a = Q.acc / Q.n; Q.acc = Q.n = 0;
+  if (ms > 90 || Q.lock || !G.started || document.hidden || G.t < 3) return;   // 起動直後や裏に回った時の引っかかりは数えない
+  Q.acc += ms; if (++Q.n < 40) return; const a = Q.acc / Q.n; Q.acc = Q.n = 0;
   if (Q.was) { if (a > Q.was * .94) Q.miss++; else Q.miss = 0; Q.was = 0; if (Q.miss >= 2) { Q.lock = true; Q.pr = Math.min(PR0, 1.5); store.set(QK, String(Q.pr)); resize(); return; } }
   if (a < 19) return; if (Q.pr > 1.12) { Q.was = a; Q.pr = Math.max(1.1, Q.pr * clamp(17 / a, .78, .93)); store.set(QK, Q.pr.toFixed(2)); resize(); } else if (Q.sh < 3) Q.sh = 3;
 }
@@ -633,7 +634,7 @@ function loop(now) {
   // 何も動いていない時は描く回数を半分にして、電池と熱を抑える
   if (D.na || C.islands.length || ex.moving || ex.speed > .02 || ptr.size || st0 || G.popT > 0 || crusher.active > .01 || view.glide || shownYen !== G.yen) calmT = 0; else calmT++;
   if (calmT > 40 && (skip ^= 1)) return;
-  const ms = Math.min(100, now - last || 16); last = now; tick(ms); if (!manual && calmT < 30) quality(ms);
+  const raw = now - last || 16, ms = Math.min(100, raw); last = now; tick(ms); if (!manual && calmT < 30) quality(raw);
 }
 function tick(ms) {
   let dt = ms / 1000; const paused = !$('menu').hidden;

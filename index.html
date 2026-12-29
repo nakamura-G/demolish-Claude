@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja" data-v="0.1">
+<head>
+<meta charset="utf-8">
+<title>重機解体 試作版</title>
+<meta name="claude:search" content="スマートフォンのブラウザで遊ぶ3D重機解体ゲームの試作版。指でショベルカーのバケットを動かしてビルを壊し、崩れた大量の瓦礫を掻き集めてすくい、回収機に投入して換金する。斜め上からの俯瞰視点で、夕方の廃墟の解体現場が舞台。demolition excavator sandbox game, rubble physics.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="重機解体">
+<meta name="description" content="指でショベルカーを動かして、建物を壊し、瓦礫を掻き集めて換金する3D重機解体ゲームの試作版">
+<meta name="theme-color" content="#1d1a16">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+@font-face{font-family:"Saira Condensed";font-weight:600;src:url(lib/saira-600.woff2) format("woff2")}
+@font-face{font-family:"Saira Condensed";font-weight:800;src:url(lib/saira-800.woff2) format("woff2")}
+:root{--ink:#fff7e6;--deep:#1d1a16;--amber:#f3a712;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--num:"Saira Condensed","Arial Narrow",sans-serif;--jp:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(--ink);font:700 15px/1.4 var(--jp);overscroll-behavior:none;touch-action:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:none}
+[hidden]{display:none!important}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
+#top{position:fixed;inset:0 0 auto;padding:calc(10px + var(--st)) calc(14px + var(--sr)) 26px calc(14px + var(--sl));display:grid;grid-template-columns:1fr auto 44px;gap:2px 12px;align-items:start;pointer-events:none;background:linear-gradient(rgba(29,26,22,.72),rgba(29,26,22,0))}
+#top small{display:block;font-size:13px;line-height:1.2;opacity:.85}
+#top .n{font:800 30px/1 var(--num);font-variant-numeric:tabular-nums;letter-spacing:0}
+#top .n span{font:600 17px/1 var(--num);margin-left:3px;opacity:.9}
+#top .y{text-align:right;color:#ffd35c}
+#top .y small{color:var(--ink)}
+#gear{pointer-events:auto;width:44px;height:44px;display:grid;place-items:center;border-radius:8px;background:rgba(29,26,22,.62)}
+#gear svg{width:22px;height:22px;stroke:var(--ink);stroke-width:2.4;fill:none;stroke-linecap:round}
+#prog{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin-top:4px;font-size:13px}
+#prog div{flex:1;height:7px;background:rgba(255,247,230,.24);border-radius:4px;overflow:hidden}
+#bar{display:block;height:100%;width:0;background:var(--amber)}
+#pct{font:800 17px/1 var(--num);min-width:34px;text-align:right}
+#hint{position:fixed;top:calc(112px + var(--st));left:50%;transform:translate(-50%,-8px);width:max-content;max-width:min(88vw,440px);padding:10px 16px;border-radius:8px;background:#fff7e6;color:#2a241c;text-align:center;text-wrap:balance;font-size:15px;opacity:0;transition:.25s;pointer-events:none}
+#hint.on{opacity:1;transform:translate(-50%,0)}#hint b{color:#b34700}
+#stick{position:fixed;left:calc(18px + var(--sl));bottom:calc(26px + var(--sb));width:124px;height:124px;border-radius:50%;background:rgba(29,26,22,.42);border:2px solid rgba(255,247,230,.36);touch-action:none;display:grid;place-items:center}
+#knob{width:54px;height:54px;border-radius:50%;background:rgba(255,247,230,.88);pointer-events:none;display:grid;place-items:center;color:#3a332a;font-size:13px}
+#act{position:fixed;right:calc(18px + var(--sr));bottom:calc(30px + var(--sb));width:116px;height:116px;border-radius:50%;background:conic-gradient(var(--amber) calc(var(--f,0)*360deg),rgba(255,247,230,.28) 0);display:grid;place-items:center;touch-action:none}
+#act>span{width:98px;height:98px;border-radius:50%;background:#2a251f;display:grid;place-content:center;text-align:center;pointer-events:none}
+#act b{font-size:21px;line-height:1.15;display:block}#act i{font:800 19px/1.1 var(--num);color:#ffd35c;min-height:21px;display:block}
+#act.full>span{background:var(--amber);color:#2a1c00}#act.full i{color:#2a1c00}
+#act.hot{animation:p .7s infinite alternate}#act:active{transform:scale(.94)}
+@keyframes p{to{transform:scale(1.07)}}
+#go{position:fixed;left:0;top:0;height:46px;padding:0 14px;border-radius:23px;background:#1f6b55;color:#fff7e6;display:flex;align-items:center;gap:7px;white-space:nowrap;touch-action:none}
+#pop{position:fixed;left:0;top:0;pointer-events:none;opacity:0;text-align:center;white-space:nowrap;text-shadow:0 2px 0 #2a1c00,0 0 8px rgba(42,28,0,.85)}
+#pop b{display:block;font:800 34px/1 var(--num);color:#ffd35c}#pop i{font:600 18px/1.1 var(--num)}
+#toast{position:fixed;left:50%;top:30%;transform:translate(-50%,0) scale(1.5);font-size:44px;font-weight:900;white-space:nowrap;opacity:0;pointer-events:none;text-shadow:0 3px 0 #2a1c00,0 0 14px rgba(42,28,0,.8)}
+#toast.on{animation:t 1.5s both}@keyframes t{0%{opacity:0;transform:translate(-50%,0) scale(1.7)}14%,70%{opacity:1;transform:translate(-50%,0) scale(1)}100%{opacity:0;transform:translate(-50%,-14px) scale(1)}}
+.panel{position:fixed;inset:0;display:grid;place-items:center;background:rgba(29,26,22,.5);padding:16px;overflow:auto;touch-action:pan-y}
+.panel>div{width:min(340px,100%);background:#fff7e6;color:#2a241c;border-radius:12px;padding:20px;display:grid;gap:10px}
+.panel h2{margin:0;font-size:24px;line-height:1.2}.panel p{margin:0;font-weight:500;font-size:14px}
+.panel button{min-height:46px;border-radius:8px;background:#e9dcc0;padding:8px 14px;text-align:left}.panel button.go{background:var(--amber);text-align:center;font-size:17px}
+#sites{display:grid;gap:8px}
+dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:baseline}dt{font-weight:500}dd{margin:0;font:800 25px/1 var(--num)}
+#load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;gap:6px;background:var(--deep);transition:opacity .4s;font-size:22px}#load.off{opacity:0;pointer-events:none}#load small{font-size:14px;font-weight:500;opacity:.8}
+button:focus-visible{outline:3px solid #ffd35c;outline-offset:2px}
+@media(max-height:480px){#hint{top:calc(84px + var(--st))}#stick{bottom:calc(10px + var(--sb));left:calc(20px + var(--sl))}#act{bottom:calc(12px + var(--sb));right:calc(20px + var(--sr))}#toast{top:26%}#top{padding-bottom:16px}.panel h2{font-size:20px}.panel>div{gap:7px;padding:14px;width:min(460px,100%)}.panel button{min-height:44px}#sites{grid-template-columns:repeat(3,1fr)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}#toast.on{opacity:1;transform:translate(-50%,0)}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top">
+  <div><small>回収量</small><div class="n"><b id="ton">0.0</b><span>t</span> <span><b id="pcs">0</b>個</span></div></div>
+  <div class="y"><small>獲得金額</small><div class="n" id="yen">¥0</div></div>
+  <button id="gear" aria-label="メニュー"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <div id="prog"><span id="site"></span><div><i id="bar"></i></div><span id="pct">0%</span></div>
+</div>
+<div id="hint" role="status"></div>
+<div id="stick" aria-label="走行スティック"><div id="knob">走行</div></div>
+<button id="act"><span><b id="actT">すくう</b><i id="actN"></i></span></button>
+<button id="go" hidden><svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 12h14M12 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>回収機へ</button>
+<div id="pop"></div><div id="toast"></div>
+<div class="panel" id="menu" hidden><div>
+  <h2>メニュー</h2>
+  <button class="go" id="redo">この現場をリセット</button>
+  <p>別の現場で始める（所持金はそのまま）</p>
+  <div id="sites"></div>
+  <button id="mute">音：オン</button>
+  <button id="close">ゲームに戻る</button>
+  <p id="ver"></p>
+</div></div>
+<div class="panel" id="done" hidden><div>
+  <h2>現場クリア</h2>
+  <dl><dt>作業時間</dt><dd id="dT"></dd><dt>片付け率</dt><dd id="dP"></dd><dt>回収量</dt><dd id="dM"></dd><dt>この現場の収入</dt><dd id="dY"></dd></dl>
+  <button class="go" id="next">次の現場へ</button>
+  <button id="again">同じ現場をもう一度</button>
+  <button id="stay">残りも片付ける</button>
+</div></div>
+<div id="load">重機を搬入中<small id="err">少しだけお待ちください</small></div>
+<script>
+addEventListener('error',function(e){var l=document.getElementById('load');if(l&&!l.classList.contains('off'))document.getElementById('err').textContent='読み込めませんでした。通信状況を確認して開き直してください。 '+(e.message||'')},true);
+</script>
+<!-- オフライン保存と更新の対象。ファイルを足したらここにも足す（service-worker.js はここを読む） -->
+<script type="application/json" id="files">["./manifest.webmanifest","./apple-touch-icon.png","./icon-192.png","./icon-512.png","./js/main.js","./js/physics.js","./js/building.js","./js/excavator.js","./js/looks.js","./js/effects.js","./lib/three.module.min.js","./lib/three.core.min.js","./lib/saira-600.woff2","./lib/saira-800.woff2"]</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<script type="module" src="js/main.js"></script>
+<script>
+document.getElementById('ver').textContent='Ver '+document.documentElement.dataset.v;
+if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('service-worker.js',{updateViaCache:'none'}).catch(function(){})});
+</script>
+</body>
+</html>

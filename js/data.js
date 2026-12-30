@@ -14,7 +14,7 @@ export const TOOLS = [
   { id: 'mini', name: 'ミニショベル', cls: 'exc', price: 600000, size: .5, speed: 5.6, max: 1.0, feel: '引っかいて、すくって、運ぶ', text: '小さくてもアームの力は人の何十倍。手前に引くとがっつり削れる。', stat: [3, 2, 3] },
   { id: 'rear', name: 'リヤカー', cls: 'car', bed: 'rear', man: true, tab: 'haul', price: 300000, size: .62, speed: 3.6, max: 1.7, feel: '近づくだけで、荷台に山盛り', text: '瓦礫のそばへ押して行くと、勝手に積み上がる。回収口で「投入」。', stat: [0, 2, 3] },
   { id: 'crawl', name: 'クローラー運搬車', cls: 'car', bed: 'crawl', tab: 'haul', price: 650000, size: 1, speed: 5.4, max: 1.6, feel: '瓦礫の上を、ものともせず進む', text: '履帯で瓦礫の山を踏み越え、積みながら走る。', stat: [0, 4, 4] },
-  { id: 'skid', name: 'スキッドステアローダー', cls: 'ldr', skid: true, tab: 'haul', price: 900000, size: .5, nim: 2.2, speed: 7.4, max: 1.05, feel: 'その場でくるりと回る', text: '狭い所へ入り込み、すくって、すぐ引き返す。', stat: [1, 3, 7] },
+  { id: 'skid', name: 'スキッドステアローダー', cls: 'ldr', skid: true, tab: 'haul', price: 900000, size: .5, nim: 1.5, speed: 7.4, max: 1.05, feel: 'その場でくるりと回る', text: '狭い所へ入り込み、すくって、すぐ引き返す。', stat: [1, 3, 7] },
   { id: 'loader', tab: 'haul', name: 'ホイールローダー', cls: 'ldr', price: 1300000, size: .72, speed: 6.2, max: 1.2, feel: '走るだけで瓦礫が山になる', text: '壊すのは苦手。集めて運ぶ速さは別次元。', stat: [1, 4, 5] },
   { id: 'vac', name: '吸引車', cls: 'car', bed: 'vac', tab: 'haul', price: 3400000, size: 1.1, speed: 5, max: 1.5, feel: '小さな瓦礫が、管へ吸い込まれる', text: '近づくだけで小石や砂を一気に吸う。大きな塊は吸えない。仕上げに強い。', stat: [0, 6, 3] },
   { id: 'mid', name: '中型ショベル', cls: 'exc', price: 4200000, size: 1, speed: 4.7, max: 1.42, feel: '壁を部屋ごとえぐり取る', text: '主力機。二階建てなら屋根まで届く。', stat: [5, 4, 3] },

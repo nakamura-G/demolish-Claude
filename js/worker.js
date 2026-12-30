@@ -20,7 +20,7 @@ export class Worker {
     this.kind = 'man'; this.id = 1; this.o = {}; this.root = new THREE.Group(); this.tool = 'hammer'; this.push = false; this.buildModel(mats);
     this.pose = makePose(); this.prev = makePose(); this.setScale(1); this.reset(0, 0);
   }
-  setScale(K) { this.K = K; this.cartB = scaleBucket(this.snow ? SNOW : CART, K); this.B = NONE; this.hx = .3 * K; this.hz = .3 * K; this.body = [[0, .34 * K]]; this.top = 3.3 * K; this.reach = 2.2 * K; this.root.scale.setScalar(K); this.view = Math.max(12, 10 * K); }
+  setScale(K) { this.K = K; this.cartB = scaleBucket(this.snow ? SNOW : CART, K); this.cartB.cap = Math.max(6, Math.round((this.snow ? SNOW : CART).cap * Math.pow(K, 1.3))); this.B = NONE; this.hx = .3 * K; this.hz = .3 * K; this.body = [[0, .34 * K]]; this.top = 3.3 * K; this.reach = 2.2 * K; this.root.scale.setScalar(K); this.view = Math.max(12, 10 * K); }
   reset(x, z) {
     this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = this.vx = this.vz = this.turn = 0; this.mode = 'open'; this.modeT = 0; this.held = false; this.settle = 0; this.loadN = 0; this.drag = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.on = true;
     this.sw = null; this.next = null; this.ph = 0; this.head = REST.slice(); this.jab = 0; this.cur = [1.2, 0]; this.y = .02; this.lean = 0; this.recoil = 0; this.setPush(false); this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);

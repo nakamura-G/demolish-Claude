@@ -11,7 +11,7 @@ export const MAT_OF = []; for (const k of [H.CHUNK, H.BLOCK, H.SLAB, H.SPLIT, H.
 export const TOOLS = [
   { id: 'hammer', name: '大槌', cls: 'man', price: 0, feel: '一振りごとに壁を崩す', text: '両手で振るう鉄の大槌。タップした所を殴る。', stat: [1, 1, 1] },
   { id: 'drill', name: '電動ハンマー', cls: 'man', price: 90000, feel: '倒した方向を連続で砕く', text: '右のパッドを倒した方向へ向いて、休まず砕き続ける。', stat: [2, 1, 2] },
-  { id: 'mini', name: 'ミニショベル', cls: 'exc', price: 380000, size: .5, speed: 5.6, max: 1.0, feel: '引っかいて、すくって、運ぶ', text: '小さくてもアームの力は人の何十倍。手前に引くとがっつり削れる。', stat: [3, 2, 3] },
+  { id: 'mini', name: 'ミニショベル', cls: 'exc', price: 380000, size: .5, capx: 3.2, speed: 5.6, max: 1.0, feel: '引っかいて、すくって、運ぶ', text: '小さくてもアームの力は人の何十倍。手前に引くとがっつり削れる。', stat: [3, 2, 3] },
   { id: 'rear', name: 'リヤカー', cls: 'car', bed: 'rear', man: true, tab: 'haul', price: 60000, size: .62, speed: 3.6, max: 1.7, feel: '近づくだけで、荷台に山盛り', text: '瓦礫のそばへ押して行くと、勝手に積み上がる。回収口で「投入」。', stat: [0, 2, 3] },
   { id: 'crawl', name: 'クローラー運搬車', cls: 'car', bed: 'crawl', tab: 'haul', price: 650000, size: 1, speed: 5.4, max: 1.6, feel: '瓦礫の上を、ものともせず進む', text: '履帯で瓦礫の山を踏み越え、積みながら走る。', stat: [0, 4, 4] },
   { id: 'skid', name: 'スキッドステアローダー', cls: 'ldr', skid: true, tab: 'haul', price: 900000, size: .5, nim: 2.2, speed: 7.4, max: 1.05, feel: 'その場でくるりと回る', text: '狭い所へ入り込み、すくって、すぐ引き返す。', stat: [1, 3, 7] },

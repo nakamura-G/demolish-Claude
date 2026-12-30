@@ -17,7 +17,7 @@ on('say', say);
 
 // ---------- 次の目標: いま買える、いちばん安い「まだ持っていない物」----------
 export function nextGoal() {
-  const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ name: t.name, price: t.price, kind: 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (!['auto', 'trunk'].includes(g.id) || clears)) c.push({ name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], kind: 'gear' }); }
+  const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ name: t.name, price: t.price, kind: 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (!['auto', 'trunk'].includes(g.id) || clears) && (!g.line || (gear('snow') && !n))) c.push({ name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], kind: 'gear' }); }
   c.sort((a, b) => a.price - b.price); return c[0] || null;
 }
 export function goal() {
@@ -56,7 +56,7 @@ const price = (p, label, cls) => `<button class="btn ${SV.yen >= p ? 'go' : 'no'
 export function shop(t) {
   if (t) tab = t; closeTray(); sheet.hidden = false; const shown = q => q.id === 'rear' ? (gear('snow') > 0 || has('rear')) : true; const gl = q => (q.tab || 'gear') === tab && shown(q), tools = TOOLS.filter(q => (q.tab || 'tool') === tab && shown(q)).map(q => {
     const h = has(q.id), lv = tune(q.id); return `<div class="item"><img src="${img(q.id)}" alt=""><h3>${q.name}${lv ? ` <span class="num" style="color:var(--gold)">改${lv}</span>` : ''}</h3><p class="feel">${q.feel}</p><p>${q.text}</p>${bars(q.stat)}<div class="row" style="grid-column:1/3">${h ? `${q.id === SV.tool ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${q.id}">使う</button>`}${lv < TUNE_MAX ? price(tunePrice(q, lv), `改造${lv + 1}　力と大きさ＋`, `data-tune="${q.id}"`) : '<span class="own">改造完了</span>'}` : price(q.price, '買う', `data-buy="${q.id}"`)}</div></div>`;
-  }).join(''), list = GEAR.filter(gl).map(g => { const n = gear(g.id); return `<div class="item"><img src="assets/m_${g.id}.webp" alt=""><h3>${g.name}${g.max > 1 ? ` <span class="num" style="color:var(--dim)">${n}/${g.max}台</span>` : ''}</h3><p>${g.text}</p><div class="row" style="grid-column:1/3">${n < g.max ? price(g.price[n], '導入する', `data-gear="${g.id}"`) : '<span class="own">導入済み</span>'}</div></div>`; }).join('') + tools;
+  }).join(''), list = GEAR.filter(gl).map(g => { const n = gear(g.id); return `<div class="item"><img src="assets/${g.line ? 'l' : 'm'}_${g.id}.webp" alt=""><h3>${g.name}${g.max > 1 ? ` <span class="num" style="color:var(--dim)">${n}/${g.max}台</span>` : ''}</h3><p>${g.text}</p><div class="row" style="grid-column:1/3">${n < g.max ? price(g.price[n], '導入する', `data-gear="${g.id}"`) : '<span class="own">導入済み</span>'}</div></div>`; }).join('') + tools;
   const y = sheet.querySelector('.body')?.scrollTop || 0; sheet.innerHTML = `<header><h2>道具と重機</h2><span class="num">${yenS(SV.yen)}</span>${X}</header><div class="tabs"><button data-tab="tool" class="${tab === 'tool' ? 'sel' : ''}">壊す</button><button data-tab="haul" class="${tab === 'haul' ? 'sel' : ''}">運ぶ</button><button data-tab="gear" class="${tab === 'gear' ? 'sel' : ''}">自動化</button></div><div class="body">${list}</div>`; if (!t) sheet.querySelector('.body').scrollTop = y;
 }
 sheet.addEventListener('click', e => {

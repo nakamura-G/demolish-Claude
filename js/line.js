@@ -1,8 +1,8 @@
 // 現場のライン。解体している敷地にコンベアを敷き、瓦礫を回収口まで自動で運ばせる。瓦礫は本物の破片がそのままベルトに乗って流れる
 import * as THREE from 'three';
-import { $, clamp, rand, wrap, scene, camera, M, stage, dust, snd, view, look, saveZoom } from './core.js';
-import { SV, on, emit, pay, earn, touch, flush, lotOf, gear } from './state.js';
-import { LINE, GEAR, MAT_OF, yenS } from './data.js';
+import { $, clamp, rand, wrap, scene, camera, M, stage, dust, snd, view, frameOf } from './core.js';
+import { SV, on, emit, touch, flush, lotOf, gear } from './state.js';
+import { LINE, GEAR, MAT_OF } from './data.js';
 import { SITES } from './sites.js';
 import { S, NY } from './physics.js';
 import { kit, chamfer } from './kit.js';
@@ -11,33 +11,26 @@ import { Truck } from './truck.js';
 import * as World from './world.js';
 import * as Play from './play.js';
 import * as Fac from './factory.js';
-import { say } from './ui.js';
 
 const N = 18, TS = 2.1, O = -18.9, DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1], ctr = (x, w = 1) => O + (x + w / 2) * TS, pit = stage.pit, idx = v => Math.floor((v - O) / TS), inside = (x, z) => x >= 0 && z >= 0 && x < N && z < N;
-const flowing = e => e.t === 'belt' || LINE[e.t].gate, cost = t => { const v = LINE[t].price * (SITES[id < 0 ? 0 : id].u / .62) ** 2.35, k = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1); return Math.round(v / k) * k; };
+const flowing = e => e.t === 'belt' || LINE[e.t].gate;
 const speed = () => [2.4, 3.5, 4.8, 6.4, 8.2][gear('speed')], quick = () => 1 + gear('speed') * .4;
-let id = -1, ents = [], grid = new Array(N * N).fill(null), shut = new Uint8Array(N * N), rev = 0, built = -1, fr = 0, mode = null, sel = null, open = false; const solids = [];
+let id = -1, ents = [], grid = new Array(N * N).fill(null), shut = new Uint8Array(N * N), rev = 0, built = -1, fr = 0, mode = null, open = false; const solids = [];
 const MAX = Play.D.max, rk = new Uint8Array(MAX), tg = new Uint8Array(MAX), gt = new Uint8Array(MAX), win = { n: 0, y: 0, t: 0, rn: 0, ry: 0 };
 const at = (x, z) => inside(x, z) ? grid[x + z * N] : null;
 // 回収口と、右手の搬出コンベアの下には置けない
 const pitTile = (x, z) => { const a = ctr(x), b = ctr(z); return pit.dist(a, b) < TS / 2 - .15 || (a > pit.x + pit.hx - .5 && Math.abs(b - pit.z) < pit.hz + 1.9); };
-// 置いた物の履歴（ひとつ戻す用）。1回の操作（1本のなぞり・おまかせ・1個）が1まとまり
-let hist = [], rec = null;
-const log = b => { if (b.length) { hist.push(b); if (hist.length > 60) hist.shift(); } };
-const act = f => { rec = []; try { return f(); } finally { log(rec); rec = null; } };
-const stroke = () => { if (rec) log(rec); rec = null; };
+// 敷いている物は [種類,x,z,向き] の一覧で表す。apply で一覧どおりに直す（変わらない物には触らない）
+const item = e => [e.t, e.x, e.z, e.r], list = () => ents.map(item), same = (a, b) => a.length === b.length && a.map(String).sort().join(';') === b.map(String).sort().join(';');
+function apply(L) { const want = new Set(L.map(String)); for (const e of [...ents]) if (!want.has(String(item(e)))) drop(e); const have = new Set(ents.map(e => String(item(e)))); for (const q of L) if (!have.has(String(q))) put(...q, true); changed(); }
+// 「完成」を押すまでの履歴。1回の操作ごとに、その前の一覧を丸ごと覚える（上限なし）
+let hist = []; const commit = base => { if (!same(base, list())) hist.push(base); bar(); palette(); };
+const owned = t => gear(t), left = t => owned(t) - ents.filter(e => e.t === t).length;
 function survey() { shut.fill(0); const C = Play.C; for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) if (pitTile(x, z)) shut[x + z * N] = 2; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] * S < 2) { const a = idx(C.x[i]), b = idx(C.z[i]); if (inside(a, b) && !shut[a + b * N]) shut[a + b * N] = 1; } }
 const free = (x, z) => inside(x, z) && !shut[x + z * N] && !grid[x + z * N];
 const side = (x, z) => x === N - 2 ? 0 : z === N - 2 ? 1 : x === 0 ? 2 : z === 0 ? 3 : -1;
 function can(t, x, z) { const F = LINE[t]; if (F.gate) { const q = at(x, z); return !!q && q.t === 'belt'; } for (let a = 0; a < F.s; a++) for (let b = 0; b < F.s; b++) if (!free(x + a, z + b)) return false; return !F.edge || side(x, z) >= 0; }
-function put(t, x, z, r, quiet) { let was = null; if (LINE[t].gate) { const q = at(x, z); if (q) { r = q.r; was = q; drop(q); } } const s = LINE[t].s, e = { t, x, z, r, s, spin: Math.random() * 6, was }; if (t === 'crane') Object.assign(e, { yaw: 0, rad: 5, h: 3, s0: 0, T: 0, load: [] }); if (t === 'dump') Object.assign(e, { r: side(x, z), n: 0, st: 'here', T: 0, d: 0 }); for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) grid[x + a + (z + b) * N] = e; ents.push(e); if (rec) rec.push(e); if (!quiet) changed(); return e; }
-// ひとつ戻す: 直前の操作で置いた物を外し、代金を戻す（ゲートは下のコンベアを戻す）
-function undo() {
-  let b, v = 0, n = 0; while (!n && (b = hist.pop())) for (const e of b) { if (!ents.includes(e)) continue; v += cost(e.t); n++; const was = e.was; drop(e); if (was) put('belt', was.x, was.z, was.r, true); }
-  if (!n) { say('戻せるものはありません', 2); return; } earn(v, 0, 0, 'sell'); changed(); snd.tick(); bar(); palette(); say(`ひとつ戻しました。<b>${yenS(v)}</b> が戻りました`, 3);
-}
-// ぜんぶ撤去: ラインの設備をすべて外し、全額戻す
-function clearAll() { const v = refund(); if (!v) return; earn(v, 0, 0, 'sell'); reset(); changed(); snd.metal(.5); bar(); palette(); say(`ラインの設備をぜんぶ撤去しました。<b>${yenS(v)}</b> が戻りました`, 4); }
+function put(t, x, z, r, quiet) { if (LINE[t].gate) { const q = at(x, z); if (q) { r = q.r; drop(q); } } const s = LINE[t].s, e = { t, x, z, r, s, spin: Math.random() * 6 }; if (t === 'crane') Object.assign(e, { yaw: 0, rad: 5, h: 3, s0: 0, T: 0, load: [] }); if (t === 'dump') Object.assign(e, { r: side(x, z), n: 0, st: 'here', T: 0, d: 0 }); for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) grid[x + a + (z + b) * N] = e; ents.push(e); if (!quiet) changed(); return e; }
 function drop(e) { for (let a = 0; a < e.s; a++) for (let b = 0; b < e.s; b++) grid[e.x + a + (e.z + b) * N] = null; ents.splice(ents.indexOf(e), 1); if (e.load) for (const f of e.load) letGo(f.i); }
 function changed() { rev++; if (id >= 0) { lotOf(id).line = ents.map(e => [e.t, e.x, e.z, e.r]); touch(); } link(); }
 // どこへ流れるか。回収口・ダンプ積み場まで続いている物だけが動く
@@ -136,7 +129,12 @@ function draw(dt, time) {
     if (a.head) { a.head.rotation.y = e.yaw; a.car.position.x = a.rope.position.x = a.claw.position.x = e.rad; const y = e.h - 3.3; a.claw.position.y = y; a.rope.scale.y = Math.max(.05, .3 - y - .9); }
     if (m.T) { const s = e.r, o2 = 19.95, c = [ctr(e.x, 2), ctr(e.z, 2)], d = e.st === 'here' ? 0 : e.st === 'out' ? e.d : -(24 - e.d), X = s & 1 ? c[0] + d : DX[s] * o2, Z = s & 1 ? DZ[s] * o2 : c[1] + d, k = .82; m.T.setFill(e.st === 'in' ? 0 : clamp(e.n / (90 * quick()), 0, 1)); m.T.root.visible = Math.abs(d) < 23.5; m.T.place(X + (s & 1 ? 1.0 : 0), 0, Z + (s & 1 ? 0 : 1.0), s & 1 ? 0 : -Math.PI / 2, k, e.st === 'here' ? 0 : (e.v || 0) * dt); }
   }
-  if (ghost) ghost.position.y = .02 + Math.sin(time * 5) * .03;
+  if (markRev !== rev) marks();
+}
+
+// 敷いている間だけ、流れる向きの矢印を出す。つながっていれば緑、途切れていれば赤
+let mk = null, markRev = -1; function marks() {
+  markRev = rev; if (!mk) { mk = new THREE.InstancedMesh(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthTest: false, transparent: true }), N * N); mk.renderOrder = 7; mk.frustumCulled = false; root.add(mk); } mk.visible = open; if (!open) return; let n = 0; const c = new THREE.Color(); for (const e of ents) if (flowing(e) || e.t === 'rake') { o3.position.set(ctr(e.x, e.s), .45, ctr(e.z, e.s)); o3.rotation.set(0, -e.r * Math.PI / 2, 0); o3.scale.setScalar(e.s === 1 ? .8 : 1.5); o3.updateMatrix(); mk.setMatrixAt(n, o3.matrix); mk.setColorAt(n++, c.setHex(e.live ? 0x6fe39a : 0xff5a36)); } o3.scale.setScalar(1); mk.count = n; mk.instanceMatrix.needsUpdate = true; if (mk.instanceColor) mk.instanceColor.needsUpdate = true;
 }
 
 // ---------- 幹線コンベア: 回収口から、いちばん近い自分の工場まで高架でつなぐ ----------
@@ -152,36 +150,68 @@ function trunk(dt) {
 export function update(dt, time) { draw(dt, time); trunk(dt); }
 
 // ================= 敷地の出入り =================
-function reset() { hist = []; rec = null; for (const e of ents) if (e.load) for (const f of e.load) letGo(f.i); ents = []; grid.fill(null); rk.fill(0); tg.fill(0); gt.fill(0); solids.length = 0; win.rn = win.ry = win.n = win.y = 0; rev++; }
+function reset() { hist = []; for (const e of ents) if (e.load) for (const f of e.load) letGo(f.i); ents = []; grid.fill(null); rk.fill(0); tg.fill(0); gt.fill(0); solids.length = 0; win.rn = win.ry = win.n = win.y = 0; rev++; }
 on('site', i => { reset(); id = i; const l = lotOf(i); if (l.st !== 'ruin') return; survey(); for (const [t, x, z, r] of l.line || []) if (LINE[t]) { const F = LINE[t]; let ok = true; for (let a = 0; a < F.s; a++) for (let b = 0; b < F.s; b++) if (!inside(x + a, z + b) || at(x + a, z + b)) ok = false; if (ok) { const g = F.gate; if (g) { const e = { t, x, z, r, s: 1, spin: 0 }; grid[x + z * N] = e; ents.push(e); } else put(t, x, z, r, true); } } rev++; link(); });
-const refund = () => ents.reduce((s, e) => s + cost(e.t) + (LINE[e.t].gate ? cost('belt') : 0), 0);
-on('clear', () => { if (!ents.length) return; const v = refund(); earn(v, 0, 0, 'sell'); delete lotOf(id).line; touch(); setTimeout(() => { reset(); say(`ラインの設備を回収しました。<b>${yenS(v)}</b> が戻りました`, 6); }, 2300); });
-export const count = () => ents.length, value = refund, cells = () => ents;
+on('clear', () => { if (!ents.length) return; delete lotOf(id).line; touch(); setTimeout(reset, 2300); });
+export const count = () => ents.length, cells = () => ents;
 
-// ================= 敷く =================
-const focus = { x: 0, z: 0 }, ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), ptr = new Map(); let one = null, ghost = null, net = null;
+// ================= 敷く（真上から見て、指で描く。お金はかからない。「完成」まで何度でも戻せる） =================
+const focus = { x: 0, z: 0, k: 1 }, ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), ptr = new Map(); let one = null, ghost = null, net = null, yaw0 = 0, fr2 = 0;
 export const active = () => open;
-export function enter() { open = true; survey(); view.yaw = 0; focus.x = 0; focus.z = 1.5; view.glide = 1.4; setMode(null); showNet(); hud(); say(ents.length ? '壊した所まで、ラインを<b>のばせます</b>' : '<b>おまかせ配線</b>なら、瓦礫の多い所から回収口まで一度につながります', 6); }
-export function leave() { open = false; setMode(null); if (net) { root.remove(net); net = null; } view.glide = 1.4; $('pal').innerHTML = $('fbar').innerHTML = ''; flush(true); }
-function showNet() { if (net) root.remove(net); const P = [], C = []; for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const s = shut[x + z * N]; if (s === 2) continue; const a = O + x * TS + .06, b = O + z * TS + .06, w = TS - .12, y = .06, c = s ? [.75, .2, .12] : [.95, .9, .8]; for (const [p, q] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) { P.push(a + p * w, s ? .1 : y, b + q * w); C.push(...c, s ? .3 : .13); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); net = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false })); net.renderOrder = 6; root.add(net); }
-export function cam(dt) { if (open && (fr2 = (fr2 + 1) % 45) === 0) { const k = shut.join(''); survey(); if (shut.join('') !== k) showNet(); } view.base = 1.0; view.floor = null; look(dt || .016, focus.x, .6, focus.z, 40, 0, 0, true); view.trauma = 0; } let fr2 = 0;
-const ground = (px, py) => { v2.set(px / view.w * 2 - 1, 1 - py / view.h * 2); ray.setFromCamera(v2, camera); const a = ray.ray.origin, d = ray.ray.direction, t = -a.y / d.y; return [a.x + d.x * t, a.z + d.z * t]; }, tile = (px, py, s = 1) => { const [x, z] = ground(px, py); return [Math.floor((x - O) / TS - (s - 1) / 2), Math.floor((z - O) / TS - (s - 1) / 2)]; };
-const gMat = new THREE.MeshBasicMaterial({ color: 0xffc93c, transparent: true, opacity: .45, depthWrite: false }), arrow = new THREE.Shape([[-.9, -.28], [.2, -.28], [.2, -.7], [1.0, 0], [.2, .7], [.2, .28], [-.9, .28]].map(q => new THREE.Vector2(...q)));
-function setMode(t) { mode = t; sel = null; if (ghost) { root.remove(ghost); ghost = null; } if (t && t !== 'belt') { const F = LINE[t], s = F.s * TS; ghost = new THREE.Group(); const p = new THREE.Mesh(new THREE.BoxGeometry(s - .1, 1.4, s - .1), gMat.clone()); p.position.y = .72; ghost.add(p); if (t === 'rake' || t === 'crane') { const c = new THREE.Mesh(new THREE.RingGeometry(t === 'rake' ? 6.0 : 9.3, t === 'rake' ? 6.2 : 9.6, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35c, side: THREE.DoubleSide, transparent: true, opacity: .8, depthTest: false })); c.position.y = .2; ghost.add(c); } const a = new THREE.Mesh(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1d1a14, side: THREE.DoubleSide, depthTest: false })); a.position.y = 1.5; a.scale.setScalar(F.s === 1 ? .7 : 1.4); a.renderOrder = 9; a.visible = t !== 'crane' && !F.gate; ghost.add(a); ghost.u = { p, x: 0, z: 0, r: 0 }; root.add(ghost); const c = F.gate ? ents.find(e => e.t === 'belt') : null; moveGhost(...(c ? [c.x, c.z] : [idx(focus.x) - 1, idx(focus.z)])); } bar(); palette(); }
-function moveGhost(x, z) { const u = ghost.u, F = LINE[mode]; x = clamp(x, 0, N - F.s); z = clamp(z, 0, N - F.s); if (F.edge) { const d = [N - 2 - x, N - 2 - z, x, z], k = d.indexOf(Math.min(...d)); if (k === 0) x = N - 2; else if (k === 1) z = N - 2; else if (k === 2) x = 0; else z = 0; u.r = side(x, z); } u.x = x; u.z = z; ghost.position.set(ctr(x, F.s), 0, ctr(z, F.s)); ghost.rotation.y = -u.r * Math.PI / 2; u.p.material.color.setHex(can(mode, x, z) ? 0xffc93c : 0xe0523a); bar(); }
-export const touchIn = {
-  down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); one = ptr.size === 1 ? { id: e.pointerId, far: 0, last: mode === 'belt' ? tile(e.clientX, e.clientY) : null } : null; if (one && mode === 'belt') { rec = rec || []; lay(one.last, null); } },
-  move(e) {
-    const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; if (ptr.size >= 2) { const q = [...ptr.entries()].find(a => a[0] !== e.pointerId)[1], a0 = Math.atan2(p.y - q.y, p.x - q.x), l0 = Math.hypot(p.x - q.x, p.y - q.y); p.x = e.clientX; p.y = e.clientY; view.yaw += wrap(Math.atan2(p.y - q.y, p.x - q.x) - a0); view.zoom = clamp(view.zoom * l0 / Math.max(20, Math.hypot(p.x - q.x, p.y - q.y)), .35, 1.6); saveZoom(); return; }
-    const A = ground(p.x, p.y), B = ground(e.clientX, e.clientY); p.x = e.clientX; p.y = e.clientY; if (!one) return; one.far += Math.hypot(dx, dy);
-    if (mode === 'belt') { const t = tile(p.x, p.y); while (t[0] !== one.last[0] || t[1] !== one.last[1]) { const l = one.last, ax = t[0] - l[0], az = t[1] - l[1], n = Math.abs(ax) >= Math.abs(az) ? [l[0] + Math.sign(ax), l[1]] : [l[0], l[1] + Math.sign(az)]; lay(l, n); one.last = n; } return; }
-    if (ghost && one.far > 8) { moveGhost(...tile(p.x, p.y, LINE[mode].s)); return; } if (one.far > 6) { focus.x = clamp(focus.x + A[0] - B[0], -17, 17); focus.z = clamp(focus.z + A[1] - B[1], -17, 20); }
-  },
-  up(e) { ptr.delete(e.pointerId); if (!one || one.id !== e.pointerId) return; if (one.far < 9 && mode !== 'belt') { const t = tile(e.clientX, e.clientY, ghost ? LINE[mode].s : 1); if (ghost) moveGhost(...t); else { sel = at(...t); snd.tick(); bar(); } } one = null; if (mode === 'belt') { hud(); if (!ptr.size) stroke(); } }, clear() { ptr.clear(); one = null; stroke(); }, get n() { return ptr.size; },
-};
-function lay(a, b) {
-  const r = b ? (b[0] > a[0] ? 0 : b[0] < a[0] ? 2 : b[1] > a[1] ? 1 : 3) : (one && one.dir) ?? 0, one2 = (x, z, d) => { const q = at(x, z); if (q) { if (flowing(q) && b && q.r !== d && one && one.was !== q) { q.r = d; changed(); } return; } if (!free(x, z)) return; if (!pay(cost('belt'))) { say('お金が足りません', 2); return; } put('belt', x, z, d); snd.clank(); }; if (one) one.dir = r; one2(a[0], a[1], r); if (b && !sinkTile(...b)) { const q = at(...b); if (!q) one2(b[0], b[1], r); }
+export function enter() { open = true; hist = []; survey(); yaw0 = view.yaw; focus.x = focus.z = 0; focus.k = 1; setMode('belt'); showNet(); rev++; }
+export function leave() { cancel(); open = false; hist = []; setMode(null); if (net) { root.remove(net); net = null; } view.cut = 0; view.yaw = yaw0; view.glide = 1.4; $('pal').innerHTML = $('fbar').innerHTML = ''; rev++; flush(true); }
+function showNet() { if (net) { root.remove(net); net.geometry.dispose(); net.material.dispose(); } const P = [], C = []; for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const s = shut[x + z * N], goal = sinkTile(x, z); if (s === 2 && !goal) continue; const a = O + x * TS + .06, b = O + z * TS + .06, w = TS - .12, y = goal ? .25 : s ? .1 : .06, c = goal ? [1, .72, .1, .5] : s ? [.75, .16, .1, .42] : [.95, .9, .8, .16]; for (const [p, q] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) { P.push(a + p * w, y, b + q * w); C.push(...c); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); net = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false })); net.renderOrder = 6; root.add(net); }
+// 真上から敷地全体を映す。手前の切り取り面(near)を地面の少し上に置き、屋根や重機に隠れず間取り図のように見せる
+export function cam(dt, fly) {
+  if ((fr2 = (fr2 + 1) % 45) === 0 && !one) { const k = shut.join(''); survey(); if (shut.join('') !== k) showNet(); }
+  const t = Math.tan(camera.fov * Math.PI / 360), foot = 178, H = Math.max(20.4 / (t * camera.aspect), 20.4 / (t * (1 - (foot + 20) / view.h))) * focus.k, px = 2 * H * t / view.h;
+  camera.position.set(focus.x, H, focus.z + (foot - 20) / 2 * px); camera.rotation.set(-Math.PI / 2, 0, 0); view.dist = H; view.cut = fly ? 0 : H - 3.2; frameOf(H); camera.updateMatrixWorld(); view.trauma = 0;
 }
+const ground = (px, py) => { v2.set(px / view.w * 2 - 1, 1 - py / view.h * 2); ray.setFromCamera(v2, camera); const a = ray.ray.origin, d = ray.ray.direction, t = -a.y / d.y; return [a.x + d.x * t, a.z + d.z * t]; }, tile = (px, py, s = 1) => { const [x, z] = ground(px, py); return [Math.floor((x - O) / TS - (s - 1) / 2), Math.floor((z - O) / TS - (s - 1) / 2)]; };
+const gMat = new THREE.MeshBasicMaterial({ color: 0xffc93c, transparent: true, opacity: .5, depthWrite: false, depthTest: false }), arrow = new THREE.Shape([[-.9, -.28], [.2, -.28], [.2, -.7], [1.0, 0], [.2, .7], [.2, .28], [-.9, .28]].map(q => new THREE.Vector2(...q)));
+function setMode(t) { mode = t; if (ghost) { root.remove(ghost); ghost = null; } if (t && LINE[t] && t !== 'belt') { const F = LINE[t], s = F.s * TS; ghost = new THREE.Group(); const p = new THREE.Mesh(new THREE.PlaneGeometry(s - .1, s - .1).rotateX(-Math.PI / 2), gMat.clone()); p.position.y = .4; p.renderOrder = 8; ghost.add(p); if (t === 'rake' || t === 'crane') { const c = new THREE.Mesh(new THREE.RingGeometry(t === 'rake' ? 6.0 : 9.3, t === 'rake' ? 6.2 : 9.6, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35c, transparent: true, opacity: .8, depthTest: false })); c.position.y = .3; c.renderOrder = 8; ghost.add(c); } const a = new THREE.Mesh(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1d1a14, side: THREE.DoubleSide, depthTest: false })); a.position.y = .5; a.scale.setScalar(1.4); a.renderOrder = 9; a.visible = t === 'rake'; ghost.add(a); ghost.visible = false; ghost.p = p; root.add(ghost); } bar(); palette(); }
+
+// ---- コンベア: なぞった道を、回収口や動いているラインへ流れる向きに自動でそろえる ----
+// g: 0 通れない / 1 空き / 2 今あるコンベア / 3 回収口
+function begin(t) { const base = list(), g = new Uint8Array(N * N), M = new Map(), hot = new Set(); for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const e = at(x, z), k = x + z * N; g[k] = sinkTile(x, z) ? 3 : e ? flowing(e) ? 2 : 0 : shut[k] ? 0 : 1; if (g[k] === 2) { M.set(k, item(e)); if (e.live) hot.add(k); } if (g[k] === 3 || (e && e.t === 'dump')) hot.add(k); } return { base, g, M, hot, path: g[t[0] + t[1] * N] && inside(...t) ? [t] : [] }; }
+const K = t => t[0] + t[1] * N;
+function reach(st, from, stop, far, avoid) {   // from から stop を満たす最も近いマスまでの道。曲がりは少ない方を選ぶ
+  const cost = new Float32Array(N * N).fill(1e9), par = new Int16Array(N * N).fill(-1), dir = new Int8Array(N * N).fill(-1), Q = [K(from)]; cost[K(from)] = 0; while (Q.length) { let b = 0; for (let i = 1; i < Q.length; i++) if (cost[Q[i]] < cost[Q[b]]) b = i; const k = Q.splice(b, 1)[0]; if (k !== K(from) && stop(k)) { const P = []; for (let q = k; q !== K(from); q = par[q]) P.push([q % N, q / N | 0]); return P.reverse(); } if (cost[k] > far || (st.g[k] === 3 && k !== K(from))) continue; const x = k % N, z = k / N | 0; for (let r = 0; r < 4; r++) { const X = x + DX[r], Z = z + DZ[r], q = X + Z * N; if (!inside(X, Z) || (!st.g[q] && !st.hot.has(q)) || avoid.has(q)) continue; if (!st.g[q] && !stop(q)) continue; const c = cost[k] + (st.g[q] === 2 ? 2.2 : 1) + (dir[k] >= 0 && dir[k] !== r ? .05 : 0); if (c < cost[q] - 1e-4) { if (cost[q] > 1e8) Q.push(q); cost[q] = c; par[q] = k; dir[q] = r; } } } return null;
+}
+function extend(st, t) { if (!inside(...t) || !st.g[K(t)]) return false; if (!st.path.length) { st.path = [t]; return true; } const i = st.path.findIndex(q => K(q) === K(t)); if (i >= 0) { if (i === st.path.length - 1) return false; st.path.length = i + 1; return true; } const l = st.path[st.path.length - 1]; if (st.g[K(l)] === 3 && st.path.length > 1) return false; const P = reach(st, l, k => k === K(t), Math.abs(t[0] - l[0]) + Math.abs(t[1] - l[1]) + 16, new Set(st.path.map(K))); if (!P) return false; st.path.push(...P); return true; }
+const to = (a, b) => b[0] > a[0] ? 0 : b[0] < a[0] ? 2 : b[1] > a[1] ? 1 : 3;
+function lines(st, end) {
+  let P = st.path.slice(); if (!P.length) return st.base; const score = t => st.hot.has(K(t)) ? 2 : [0, 1, 2, 3].some(r => inside(t[0] + DX[r], t[1] + DZ[r]) && st.hot.has(t[0] + DX[r] + (t[1] + DZ[r]) * N)) ? 1 : 0; if (P.length > 1 && score(P[0]) > score(P[P.length - 1])) P.reverse();
+  const cutAt = P.findIndex((t, i) => i && st.hot.has(K(t))); if (cutAt > 0) P.length = cutAt + 1; let z = P[P.length - 1]; if (end && P.length > 1 && score(z) === 0) { const E = reach(st, z, k => st.hot.has(k), 4, new Set(P.map(K))); if (E) { P.push(...E); z = P[P.length - 1]; } }
+  const out = new Map(st.base.map(q => [q[1] + q[2] * N, q])); P.forEach((t, i) => {
+    const k = K(t), old = st.M.get(k); if (st.g[k] === 3 || !st.g[k]) return; let r; if (i < P.length - 1) r = to(t, P[i + 1]); else { if (old) return; const come = i ? to(P[i - 1], t) : 0, ok = q => { const X = t[0] + DX[q], Z = t[1] + DZ[q], h = inside(X, Z) && st.hot.has(X + Z * N), m = h && st.M.get(X + Z * N); return h && !(i && q === ((come + 2) & 3)) && !(m && m[3] === ((q + 2) & 3)); }; r = [come, (come + 1) & 3, (come + 3) & 3, (come + 2) & 3].find(ok) ?? come; } out.set(k, old ? [old[0], old[1], old[2], r] : ['belt', t[0], t[1], r]);
+  }); return [...out.values()];
+}
+// ---- 設備: 指の近くで、ちゃんとつながる所へ吸い付く ----
+function snap(t, x, z) {
+  const F = LINE[t]; x = clamp(x, 0, N - F.s); z = clamp(z, 0, N - F.s); if (F.edge) { const d = [N - 2 - x, N - 2 - z, x, z], k = d.indexOf(Math.min(...d)); if (k === 0) x = N - 2; else if (k === 1) z = N - 2; else if (k === 2) x = 0; else z = 0; }
+  let b = null, bv = 1e9; const W = F.gate || t === 'rake' ? 3 : 1; for (let j = -W; j <= W; j++) for (let i = -W; i <= W; i++) { const X = x + i, Z = z + j; if (!can(t, X, Z)) continue; const d = Math.hypot(i, j); for (let r = 0; r < (t === 'rake' ? 4 : 1); r++) { let v = d + r * .001; if (t === 'rake' && !outOf({ x: X, z: Z, r }).some(([a, c]) => { const q = at(a, c); return sinkTile(a, c) || (q && ((flowing(q) && q.live && q.r !== ((r + 2) & 3)) || q.t === 'dump')); })) v += 2.6; if (v < bv) { bv = v; b = [t, X, Z, F.edge ? side(X, Z) : F.gate ? at(X, Z).r : r]; } } } return b;
+}
+function showGhost(q, t) { const F = LINE[mode]; ghost.visible = true; ghost.q = q; const [x, z, r] = q ? [q[1], q[2], q[3]] : [t[0], t[1], 0]; ghost.position.set(ctr(x, F.s), 0, ctr(z, F.s)); ghost.rotation.y = -r * Math.PI / 2; ghost.p.material.color.setHex(q ? 0xffc93c : 0xe0523a); }
+function rub(t) { const e = at(...t); if (!e) return; const L = list().filter(q => String(q) !== String(item(e))); if (LINE[e.t].gate) L.push(['belt', e.x, e.z, e.r]); apply(L); snd.tick(); }
+function cancel() { if (one && one.base) apply(one.base); one = null; if (ghost) ghost.visible = false; }   // 2本指になった・画面を離れた時は、やりかけを無かったことにする
+export const touchIn = {
+  down(e) {
+    ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size > 1) { cancel(); return; } survey(); const t = tile(e.clientX, e.clientY); one = { id: e.pointerId, far: 0, x: e.clientX, y: e.clientY, t, base: list() };
+    if (mode === 'belt') { one.st = begin(t); if (one.st.path.length && one.st.g[K(t)] === 1) { apply(lines(one.st)); snd.clank(); } } else if (mode === 'del') rub(t); else if (mode) { const q = at(...t), old = q && q.t === mode ? q : left(mode) > 0 ? null : ents.find(k => k.t === mode); one.pick = q && q.t === mode ? item(q) : null; if (old) { const L = list().filter(k => String(k) !== String(item(old))); if (LINE[mode].gate) L.push(['belt', old.x, old.z, old.r]); apply(L); } const g = tile(e.clientX, e.clientY, LINE[mode].s); showGhost(snap(mode, ...g), g); }
+  },
+  move(e) {
+    const p = ptr.get(e.pointerId); if (!p) return; if (ptr.size >= 2) { const q = [...ptr.entries()].find(a => a[0] !== e.pointerId)[1], l0 = Math.hypot(p.x - q.x, p.y - q.y), A = ground((p.x + q.x) / 2, (p.y + q.y) / 2); p.x = e.clientX; p.y = e.clientY; const B = ground((p.x + q.x) / 2, (p.y + q.y) / 2); focus.k = clamp(focus.k * l0 / Math.max(20, Math.hypot(p.x - q.x, p.y - q.y)), .35, 1); const m = 19 * (1 - focus.k); focus.x = clamp(focus.x + A[0] - B[0], -m, m); focus.z = clamp(focus.z + A[1] - B[1], -m, m); return; }
+    p.x = e.clientX; p.y = e.clientY; if (!one) return; one.far = Math.max(one.far, Math.hypot(p.x - one.x, p.y - one.y)); if (mode === 'belt') { const a = one.px || [one.x, one.y], n = Math.max(1, Math.ceil(Math.hypot(p.x - a[0], p.y - a[1]) / 9)); let ch = false; for (let i = 1; i <= n; i++) ch = extend(one.st, tile(a[0] + (p.x - a[0]) * i / n, a[1] + (p.y - a[1]) * i / n)) || ch; one.px = [p.x, p.y]; if (ch) { apply(lines(one.st)); snd.clank(); } } else if (mode === 'del') rub(tile(p.x, p.y)); else if (ghost) { const g = tile(p.x, p.y, LINE[mode].s); showGhost(snap(mode, ...g), g); }
+  },
+  up(e) {
+    ptr.delete(e.pointerId); if (!one || one.id !== e.pointerId) return; const o = one; one = null; if (e.type === 'pointercancel') { apply(o.base); if (ghost) ghost.visible = false; return; }
+    if (mode === 'belt') { const q = o.st.path.length === 1 && o.st.M.get(K(o.st.path[0])); if (q && o.far < 12) apply(o.base.map(k => String(k) === String(q) ? [k[0], k[1], k[2], (k[3] + 1) & 3] : k)); else if (o.st.path.length) apply(lines(o.st, true)); }   // コンベアをタップ＝向きを変える
+    else if (ghost && mode !== 'del') { ghost.visible = false; const q = ghost.q; if (o.pick && o.far < 12 && mode === 'rake') apply(o.base.map(k => String(k) === String(o.pick) ? [k[0], k[1], k[2], (k[3] + 1) & 3] : k)); else if (q) { put(...q); snd.metal(.7); snd.stamp(); } else { apply(o.base); snd.impact(.3); } }
+    commit(o.base);
+  },
+  clear() { ptr.clear(); cancel(); }, get n() { return ptr.size; },
+};
 // ---------- おまかせ配線: 瓦礫と建物の多い所を選び、回収口か今あるラインまで最短でつなぐ ----------
 function plan() {
   const D = Play.D, C = Play.C, heat = new Float32Array(N * N), add = (x, z, v) => { const a = idx(x), b = idx(z); for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (inside(a + i, b + j)) heat[a + i + (b + j) * N] += v / (1 + Math.hypot(i, j)); }; for (let i = 0; i < D.hi; i++) if (D.alive[i] && !D.held[i]) add(D.x[i], D.z[i], 1); for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] < 8) add(C.x[i], C.z[i], .5);
@@ -192,14 +222,20 @@ function plan() {
   const used = new Set(L.map(q => q[1] + ',' + q[2])); let rake = null, rv = -1; for (let r = 0; r < 4; r++) for (const [sx, sz] of [[0, 0], [0, 1]]) { const [bx, bz] = [best.x, best.z], X = r === 0 ? bx - 2 : r === 2 ? bx + 1 : bx - sx - sz, Z = r === 1 ? bz - 2 : r === 3 ? bz + 1 : bz - sx - sz; let ok = L[0][3] !== ((r + 2) & 3), h = 0; for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) if (!free(X + a, Z + b) || used.has((X + a) + ',' + (Z + b))) ok = false; else h += heat[X + a + (Z + b) * N]; if (ok && h > rv) { rv = h; rake = ['rake', X, Z, r]; } }
   return { L, rake };
 }
-let plans = null; const bill = p => p ? p.L.length * cost('belt') + (p.rake ? cost('rake') : 0) : 0;
-function auto() { survey(); let p = plan(); if (!p) { say('いま届く所には、もう瓦礫がありません。壊してから<b>のばして</b>ください', 4); return; } if (p.rake && SV.yen < bill(p)) p = { L: p.L, rake: null }; if (!pay(bill(p))) { snd.impact(.3); say(`あと <b>${yenS(bill(p) - SV.yen)}</b> 足りません`, 2.5); return; } act(() => { for (const q of p.L) put(...q, true); if (p.rake) put(...p.rake, true); }); changed(); snd.buy(); setMode(null); hud(); say(p.rake ? 'つながりました。<b>かき込み機</b>が周りの瓦礫を集めます' : 'つながりました。瓦礫を<b>ベルトに押し込む</b>と、勝手に流れます', 6); emit('lined'); }
-function palette() { if (!open) return; plans = plan(); const b = (k, im, n, c, s) => `<button data-k="${k}" class="${s ? 'sel' : ''}"><img src="assets/${im}.webp" alt="">${n}<span class="num">${yenS(c)}</span></button>`, y = $('pal').scrollLeft, sp = GEAR.find(g => g.id === 'speed'), n = gear('speed'); $('pal').innerHTML = (plans ? b('+auto', 'f_plan', 'おまかせ配線', bill(plans)) : '') + Object.entries(LINE).map(([k, f]) => b(k, k === 'belt' ? 'f_belt' : 'l_' + k, f.name, cost(k), mode === k)).join('') + (n < sp.max ? b('+speed', 'f_tier', `高速化 ${n + 1}`, sp.price[n]) : ''); $('pal').scrollLeft = y; hud(); }
-$('pal').addEventListener('click', e => { if (!open) return; const b = e.target.closest('button'); if (!b) return; snd.start(); snd.tick(); const k = b.dataset.k; if (k === '+auto') { auto(); return; } if (k === '+speed') { emit('buygear', 'speed'); palette(); return; } if (LINE[k].gate && !ents.some(q => q.t === 'belt')) { say('先に<b>コンベア</b>を敷いてください', 3); return; } setMode(mode === k ? null : k); if (mode) say(`<b>${LINE[k].name}</b>　${LINE[k].text}`, 6); });
-function bar() {
-  const f = $('fbar'); if (!open) return; if (mode === 'belt') { f.innerHTML = '<button class="btn go" data-a="done">できあがり</button>'; return; } if (mode) { const u = ghost.u, F = LINE[mode], ok = can(mode, u.x, u.z); f.innerHTML = `${F.edge || F.gate || mode === 'crane' ? '' : '<button class="btn" data-a="turn">回す</button>'}<button class="btn ${ok && SV.yen >= cost(mode) ? 'go' : 'no'}" data-a="put">ここに置く<span class="num">${yenS(cost(mode))}</span></button><button class="btn" data-a="done">やめる</button>`; return; }
-  const bg = 'style="background:rgba(70,66,56,.95)"'; if (sel) { f.innerHTML = `<span class="btn" style="background:rgba(24,23,20,.9)">${LINE[sel.t].name}</span>${LINE[sel.t].edge || sel.t === 'crane' ? '' : `<button class="btn" data-a="rot" ${bg}>回す</button>`}<button class="btn" data-a="del" ${bg}>撤去<span class="num">+${yenS(cost(sel.t))}</span></button>`; return; } const last = hist[hist.length - 1], uv = last ? last.reduce((s, e) => s + (ents.includes(e) ? cost(e.t) : 0), 0) : 0; f.innerHTML = (last ? `<button class="btn" data-a="undo" ${bg}>ひとつ戻す<span class="num">+${yenS(uv)}</span></button>` : '') + (ents.length ? `<button class="btn" data-a="clearall" ${bg}>ぜんぶ撤去<span class="num">+${yenS(refund())}</span></button>` : '');
+let plans = null;
+function auto() { survey(); const p = plan(), base = list(); if (!p) { snd.impact(.3); return; } apply([...base, ...p.L, ...(p.rake && left('rake') > 0 ? [p.rake] : [])]); snd.buy(); commit(base); emit('lined'); }
+const ICON = { auto: 'M4 18h5a3 3 0 003-3V9a3 3 0 013-3h5M17 3l3 3-3 3M5 4l.8 2.2L8 7l-2.2.8L5 10l-.8-2.2L2 7l2.2-.8z', del: 'M9 19h11M4 14l9-10 7 6-8 9H8z', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10H9' }, svg = k => `<svg viewBox="0 0 24 24">${`<path d="${ICON[k]}"/>`}</svg>`;
+function palette() {
+  if (!open) return; plans = plan(); const b = (k, im, n, c = '', off) => `<button data-k="${k}" class="${mode === k ? 'sel' : ''}" ${off ? 'style="opacity:.4"' : ''}>${im}<em>${n}${c}</em></button>`, img = k => `<img src="assets/${k}.webp" alt="">`, y = $('pal').scrollLeft;
+  $('pal').innerHTML = b('auto', svg('auto'), 'おまかせ', '', !plans) + b('belt', img('f_belt'), 'コンベア') + b('del', svg('del'), '消す', '', !ents.length) + Object.keys(LINE).filter(k => k !== 'belt' && owned(k)).map(k => b(k, img('l_' + k), LINE[k].name, ` ${left(k)}`)).join(''); $('pal').scrollLeft = y;
 }
-$('fbar').addEventListener('click', e => { if (!open) return; const b = e.target.closest('button'); if (!b) return; snd.start(); const a = b.dataset.a; if (a === 'done') { snd.tick(); setMode(null); } if (a === 'turn') { snd.tick(); ghost.u.r = (ghost.u.r + 1) & 3; moveGhost(ghost.u.x, ghost.u.z); } if (a === 'put') { const u = ghost.u; survey(); if (!can(mode, u.x, u.z)) { snd.impact(.3); say(LINE[mode].gate ? '<b>コンベアの上</b>に置けます' : LINE[mode].edge ? '敷地の<b>端の空き</b>に置けます' : 'ここには置けません', 2.5); return; } if (!pay(cost(mode))) { snd.impact(.3); say(`あと <b>${yenS(cost(mode) - SV.yen)}</b> 足りません`, 2.5); return; } const n = act(() => put(mode, u.x, u.z, u.r)); snd.metal(.7); snd.stamp(); if (mode === 'rake' && !n.live) say('矢印の先に<b>コンベア</b>をつないでください', 4); setMode(null); flush(); } if (a === 'undo') { undo(); } if (a === 'clearall') { snd.tick(); clearAll(); } if (a === 'rot' && sel) { snd.clank(); sel.r = (sel.r + 1) & 3; changed(); } if (a === 'del' && sel) { const g = LINE[sel.t].gate, { x, z, r } = sel; earn(cost(sel.t), 0, 0, 'sell'); drop(sel); if (g) put('belt', x, z, r, true); sel = null; changed(); snd.metal(.5); bar(); } palette(); });
-export function hud() { if (!open) return; const off = ents.filter(e => flowing(e) && !e.live).length; $('fst').innerHTML = `<div><i>ラインの稼ぎ</i><br><span class="num">${yenS(win.ry)}</span><i>/分</i></div><div><i>流れた瓦礫</i> ${Math.round(win.rn)}個/分</div><div><i>残りの瓦礫</i> ${Play.D.count}個</div>${off ? `<div style="color:#ff9d7a">つながっていない ${off}マス</div>` : ''}`; for (const b of $('pal').children) { const k = b.dataset.k, c = k === '+auto' ? bill(plans) : k === '+speed' ? GEAR.find(g => g.id === 'speed').price[gear('speed')] : cost(k); b.style.opacity = SV.yen >= c ? 1 : .55; } }
+$('pal').addEventListener('click', e => { if (!open) return; const b = e.target.closest('button'); if (!b) return; snd.start(); snd.tick(); const k = b.dataset.k; if (k === 'auto') auto(); else setMode(k); });
+function bar() { if (!open) return; $('fbar').innerHTML = `<button class="btn" data-a="undo" ${hist.length ? '' : 'disabled'}>${svg('undo')}もどす</button><button class="btn" data-a="none" ${ents.length ? '' : 'disabled'}>全部消す</button><button class="btn go" data-a="done">完成</button>`; }
+$('fbar').addEventListener('click', e => { if (!open) return; const b = e.target.closest('button'); if (!b || b.disabled) return; snd.start(); snd.tick(); const a = b.dataset.a; if (a === 'done') { emit('endfac'); return; } if (a === 'undo' && hist.length) { apply(hist.pop()); bar(); palette(); } if (a === 'none') { const base = list(); apply([]); commit(base); } });
+export function hud() { }
+// ---- 2.11 までの保存: 置くたびに払っていた代金を精算し、置いてあった設備は買った物として引き継ぐ ----
+if (!SV.lineU) {
+  const own = {}, seen = {}; let paid = 0; for (const [k, l] of Object.entries(SV.lots)) { if (!l.line || +k.split(':')[0] !== SV.gen) continue; const c = {}, q = SITES[+k.split(':')[1]]; for (const [t] of l.line) if (LINE[t]) { const f = (q.u / .62) ** 2.35; paid += (LINE[t].price + (LINE[t].gate ? LINE.belt.price : 0)) * f; c[t] = (c[t] || 0) + 1; } for (const t in c) own[t] = Math.max(own[t] || 0, c[t]); }
+  for (const t in own) { const g = GEAR.find(q => q.id === t); if (!g) continue; const n = Math.min(g.max, own[t]); SV.gear[t] = Math.max(gear(t), n); seen[t] = n; for (let i = 0; i < n; i++) paid -= g.price[i]; } if (paid > 0) SV.yen += Math.round(paid); SV.lineU = 1; touch();
+}
 export { put, changed, auto };

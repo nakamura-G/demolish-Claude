@@ -40,7 +40,7 @@ export const GEAR = [
 ];
 // まとめて運ぶほど高く売れる: 続けて入れた個数 → 上乗せ
 export const BULK = [[10, .05], [30, .1], [80, .2], [200, .35], [450, .5]]; export const bulk = n => { let b = 0; for (const [k, v] of BULK) if (n >= k) b = v; return b; };
-// 現場に敷くラインの設備。値段は最初の敷地のもの（大きな敷地ほど高い）
+// 現場に敷くラインの設備。price は 2.11 までの保存を精算する時だけ使う（今の値段は GEAR）
 export const LINE = {
   belt: { name: 'コンベア', price: 2500, s: 1, text: '指でなぞって回収口までつなぐ。瓦礫を押し込めば、あとは勝手に運ぶ' },
   rake: { name: 'かき込み機', price: 45000, s: 2, text: '周りの瓦礫を腕でかき寄せ、矢印の先のコンベアへ流す' },
@@ -50,6 +50,8 @@ export const LINE = {
   dump: { name: 'ダンプ積み場', price: 700000, s: 2, edge: true, text: '敷地の端に置く、もう1つの出口。ダンプが遠くの処理場へ運び、30%高く売れる' },
   scan: { name: 'AI選別ゲート', price: 1400000, s: 1, gate: true, bonus: .25, mats: [0, 1, 2, 3, 4], text: 'コンベアの上に置く。すべての瓦礫の値段が25%上がる' },
 };
+// 設備は店で買い切り。どの敷地でも、持っている台数だけ何度でも置ける（コンベアは最初から使い放題）
+GEAR.splice(1, 0, ...Object.entries({ rake: [120000, 250000, 600000, 1500000, 4000000, 10000000], crush: [300000, 3000000], mag: [450000, 4500000], crane: [900000, 6000000, 40000000], dump: [1500000, 12000000], scan: [4000000, 40000000] }).map(([id, price]) => ({ id, name: LINE[id].name, line: true, max: price.length, price, text: LINE[id].text })));
 // 工場の設備
 export const yen = n => '¥' + Math.round(n).toLocaleString('ja-JP');
 export const yenS = n => n >= 1e8 ? '¥' + (n / 1e8).toFixed(n >= 1e9 ? 1 : 2) + '億' : n >= 1e6 ? '¥' + Math.round(n / 1e4).toLocaleString('ja-JP') + '万' : yen(n);

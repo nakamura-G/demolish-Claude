@@ -38,7 +38,7 @@ export function look(dt, x, y, z, need, lead = 1, side = 0, flat = false) {
   camera.updateMatrixWorld();
 }
 // 見える奥行きと、かすみ方。どの敷地の縮尺でも同じ見え方にそろえる
-export function frameOf(dist) { const n = clamp(dist * .05, .25, 12), f = 4300 / view.u; if (Math.abs(camera.near - n) > n * .02 || camera.far !== f) { camera.near = n; camera.far = f; camera.updateProjectionMatrix(); } view.fk = (view.fk ?? 1) + (clamp(Math.pow(view.u, -.42), .42, 1) - (view.fk ?? 1)) * .03; scene.fog.density = .00076 * view.u * view.fk; }
+export function frameOf(dist) { const n = view.cut || clamp(dist * .05, .25, 12), f = 4300 / view.u; if (Math.abs(camera.near - n) > n * .02 || camera.far !== f) { camera.near = n; camera.far = f; camera.updateProjectionMatrix(); } view.fk = (view.fk ?? 1) + (clamp(Math.pow(view.u, -.42), .42, 1) - (view.fk ?? 1)) * .03; scene.fog.density = .00076 * view.u * view.fk; }
 
 // ---------- 画質の自動調整 ----------
 // 重い端末では細かさを下げる。効き目がなければ（30コマ制限の省電力モードなど）元に戻して、それ以上は下げない。決まった細かさは次の起動でも使う

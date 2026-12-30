@@ -243,14 +243,15 @@ const nextFrame = () => new Promise(r => document.hidden ? setTimeout(r, 0) : re
 // 次に入る敷地を、遊びながら少しずつ組み立てる。rush なら一気に
 let job = null; export const preparing = () => job && job.id;
 export function prep(id, rush) { if (B.id === id && B.ready) return Promise.resolve(); if (job) { if (job.id === id) { job.rush = job.rush || rush; return job.p; } job.rush = true; return job.p.then(() => prep(id, rush)); } const j = job = { id, rush }; j.p = build(j).finally(() => { if (job === j) job = null; }); return j.p; }
+const FEW = .5;   // 破片の数の倍率。減らした分だけ1個が重く、高く売れる（敷地の合計は変わらない）
 async function build(j) {
   const b = B, id = j.id, q = SITES[id], st = lotOf(id), ruin = st.st === 'ruin'; let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 < (j.rush ? 45 : 5)) return; await nextFrame(); t0 = performance.now(); };
   if (b.id >= 0) { World.hideMesh(-1); World.show(b.id, true); } b.root.visible = false; b.id = id; b.ready = false; b.mark = ''; const saved = ruin ? await getLot(key(id)) : null; await rest(); let ok = null, r = null, fell = [];
   within(b, () => {
     clearBuf(); const u = q.u; Object.assign(G, { u, brokeN: 0, n: 0, finish: false, done: !ruin, time: st.time || 0, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
-    r = buildSite(plan, id, SV.gen); fell = plan.commit(C, r); G.dens = clamp(3300 / (C.standing * 1.42), .3, id ? u < .7 ? .62 : .85 : .5); if (saved) try { ok = readLot(saved); if (ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
+    r = buildSite(plan, id, SV.gen); fell = plan.commit(C, r); G.dens = clamp(3300 / (C.standing * 1.42), .3, id ? u < .7 ? .62 : .85 : .5) * FEW; if (saved) try { ok = readLot(saved); if (ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
     if (ok) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !ok.up(i)) C.drop(i); for (const p of ok.P) { const i = spawn(p[0], p[1], p[5], p[2], p[3], p[4], 0, 0, 0); if (i >= 0) { D.seed[i] = p[6]; D.fresh[i] = 0; } } }
-    else { const n = Math.min(clamp(fell.length * .5, 90, 330), 900 * G.dens); for (let k = 0; k < n && fell.length; k++) { const i = fell[r() * fell.length | 0]; let x = C.x[i] + (r() - .5) * 2.4; const z = C.z[i] + r() * 3.4 - .6, y = .4 + Math.min(C.y[i], 5) * .5 * r(); if (pit0(x, z) < .6) x -= 7; for (const p of pieces(C.type[i], C.skin[i]).slice(0, 1)) spawn(p[0], p[1], p[2] * u ** 3, clamp(x, -17, 17), y, clamp(z, -17, 17), 0, 0, 0); } }   // 崩れ落ちた分の瓦礫を、足元に積もらせる
+    else { const n = Math.min(clamp(fell.length * .5, 90, 330) * FEW, 900 * G.dens); for (let k = 0; k < n && fell.length; k++) { const i = fell[r() * fell.length | 0]; let x = C.x[i] + (r() - .5) * 2.4; const z = C.z[i] + r() * 3.4 - .6, y = .4 + Math.min(C.y[i], 5) * .5 * r(); if (pit0(x, z) < .6) x -= 7; for (const p of pieces(C.type[i], C.skin[i]).slice(0, 1)) spawn(p[0], p[1], p[2] * u ** 3 / FEW, clamp(x, -17, 17), y, clamp(z, -17, 17), 0, 0, 0); } }   // 崩れ落ちた分の瓦礫を、足元に積もらせる
   }); await rest();
   if (ruin) { for (let k = 0; k < b.cm.chunks.length; k++) { b.cm.rebuild(k); await rest(); } b.cm.dirty.clear(); b.C.gone.length = 0; within(b, () => dress(q.d, r)); await rest(); envB.cells = b.C; for (let i = 0; i < (ok ? 24 : 110); i++) { b.D.step(envB); await rest(); } b.D.updateHeight(); within(b, () => { C.gone.length = 0; G.kg0 = ok ? ok.kg0 : remain(); G.prog = clamp(1 - remain() / G.kg0, 0, 1); }); }
   else for (const m of b.cm.chunks) m.visible = false;

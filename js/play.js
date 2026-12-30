@@ -341,27 +341,36 @@ export function track() {   // アームを輪の所へ動かす。壊すのは�
 const spot = () => { const m = Math.min(1.5, pit.hx - .6); return { x: clamp(ex.x, pit.x - pit.hx + m, pit.x + pit.hx - m), y: 0, z: clamp(ex.z, pit.z - pit.hz + m, pit.z + pit.hz - m), kind: 'hopper' }; };
 export function canDump() { if (ex.kind === 'exc') { const t = spot(), d = Math.hypot(t.x - ex.x, t.z - ex.z); return d < ex.reach - .05 && d > 3.2 * ex.K; } const P = ex.pose; return pit.dist(P.x + .5 * ex.K * P.dx, P.z + .5 * ex.K * P.dz) < -.25; }
 
-// ---------- 指の操作（右側）----------
-const pad = $('pad'), padBox = $('arm');
+// ---------- 指の操作。固定のパッド=アーム、それ以外の画面=カメラ（大槌はタップで殴る）----------
+const pad = $('pad'), padBox = $('arm'); let pid = null, px0 = 0, py0 = 0, pcx = 0, pcy = 0, tapN = 0;
+padBox.addEventListener('pointerdown', e => {
+  e.preventDefault(); if (pid !== null) return; snd.start(); pid = e.pointerId; try { padBox.setPointerCapture(pid); } catch (_) { } const r = padBox.getBoundingClientRect(); pcx = r.left + r.width / 2; pcy = r.top + r.height / 2; px0 = e.clientX; py0 = e.clientY;
+  aim = { id: pid, mv: -9 }; if (ex.kind === 'exc') ex.planted = false; G.auto = false; padBox.classList.add('on'); knobTo(e);
+});
+function knobTo(e) { let x = e.clientX - pcx, y = e.clientY - pcy; const m = padBox.offsetWidth * .32, l = Math.hypot(x, y); if (l > m) { x *= m / l; y *= m / l; } pad.style.transform = `translate(${x}px,${y}px)`; }
+padBox.addEventListener('pointermove', e => {   // 指はパッドの外へ出てもよい。動かした分だけ動く
+  if (e.pointerId !== pid) return; const dx = e.clientX - px0, dy = e.clientY - py0; px0 = e.clientX; py0 = e.clientY; knobTo(e); if (!aim) return;
+  if (ex.kind === 'exc' || ex.kind === 'crn') moveCursor(dx, dy); else if (ex.kind === 'ldr') input.lift = clamp(input.lift - dy * .016, -1, 3.5);   // ローダーは指の上下でバケットを上げ下げ
+  else if (ex.kind === 'man' && !ex.push && ex.tool === 'drill') { const k = view.dist * 2 * Math.tan(camera.fov * Math.PI / 360) / view.h / ex.K * 1.35, c = Math.cos(wrap(ex.yaw - Math.PI / 2 - view.yaw)); ex.drillMove(dx * k * (Math.abs(c) > .3 ? c : 1), dy * k * 1.2); }
+});
+function padUp() { if (pid === null) return; pid = null; aim = null; input.lift = 0; pad.style.transform = ''; padBox.classList.remove('on'); }
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) padBox.addEventListener(t, e => { if (e.pointerId === pid) padUp(); });
 export const touchIn = {
-  down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size === 1) { aim = { id: e.pointerId, x: e.clientX, y: e.clientY, mv: -9, sx: 0, sy: 0, t0: performance.now(), far: 0 }; if (ex.kind === 'exc') ex.planted = false; G.auto = false; if (!padBox.hidden) { const r = padBox.getBoundingClientRect(); pad.style.transform = `translate(${e.clientX - r.left - r.width / 2}px,${e.clientY - r.top - r.height / 2}px)`; padBox.classList.add('on'); } } else { aim = null; input.lift = 0; } },
+  down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0, t: performance.now() }); if (ptr.size > 1) for (const p of ptr.values()) p.far = 99; },
   move(e) {
     const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
-    if (ptr.size >= 2) {   // 2本指: 回す・広げる・そろえて上下で見下ろす角度
-      const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], a0 = Math.atan2(p.y - o.y, p.x - o.x), l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY; const da = wrap(Math.atan2(p.y - o.y, p.x - o.x) - a0), l1 = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)); view.yaw += da; view.zoom = clamp(view.zoom * l0 / l1, .25, 1.6); if (Math.abs(da) < .02 && Math.abs(l1 - l0) < 5) view.tilt = clamp(view.tilt + dy * .0016, -.4, .5); saveZoom(); return;
+    if (ptr.size >= 2) {   // 2本指: 回す・広げる
+      const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], a0 = Math.atan2(p.y - o.y, p.x - o.x), l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY; const l1 = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)); view.yaw += wrap(Math.atan2(p.y - o.y, p.x - o.x) - a0); view.zoom = clamp(view.zoom * l0 / l1, .25, 1.6); saveZoom(); return;
     }
-    p.x = e.clientX; p.y = e.clientY; if (!aim || aim.id !== e.pointerId) return; aim.far += Math.hypot(dx, dy);
-    if (ex.kind === 'exc' || ex.kind === 'crn') moveCursor(dx, dy); else if (ex.kind === 'ldr') input.lift = clamp(input.lift - dy * .016, -1, 3.5);   // ローダーは指の上下でバケットを上げ下げ
-    else if (ex.kind === 'man' && !ex.push) {
-      if (ex.tool === 'drill') { const k = view.dist * 2 * Math.tan(camera.fov * Math.PI / 360) / view.h / ex.K * 1.35, a = wrap(ex.yaw - Math.PI / 2 - view.yaw), c = Math.cos(a), s = Math.sin(a); ex.drillMove(dx * k * (Math.abs(c) > .3 ? c : 1) , dy * k * 1.2 + dx * k * s * .0); }
-      else { aim.sx += dx; aim.sy += dy; const l = Math.hypot(aim.sx, aim.sy); if (l > (aim.did ? 46 : 22)) { swing(aim.sx, aim.sy); aim.did = true; aim.sx = aim.sy = 0; } else { aim.sx *= .97; aim.sy *= .97; } }
-    }
+    p.x = e.clientX; p.y = e.clientY; p.far += Math.hypot(dx, dy); if (p.far < 10) return;   // タップの小さなぶれでは回さない
+    view.yaw = wrap(view.yaw - dx * .0062); view.tilt = clamp(view.tilt + dy * .0032, -.4, .5); G.looked = (G.looked || 0) + Math.abs(dx); saveZoom();
   },
-  up(e) { ptr.delete(e.pointerId); if (!aim || aim.id !== e.pointerId) return; input.lift = 0; if (ex.kind === 'man' && !ex.push && !aim.did && aim.far < 12) { if (ex.tool === 'hammer') { faceTap(e.clientX, e.clientY); ex.swing('down'); } else ex.jab = .25; } aim = null; pad.style.transform = ''; padBox.classList.remove('on'); },
-  clear() { ptr.clear(); aim = null; input.lift = 0; }, get n() { return ptr.size; },
+  up(e) { const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (!p || e.type === 'pointercancel' || p.far >= 10 || performance.now() - p.t > 400 || ex.kind !== 'man' || ex.push || G.off || G.done) return; if (ex.tool === 'hammer') hitTap(e.clientX, e.clientY); else { faceTap(e.clientX, e.clientY); ex.jab = .25; } },
+  clear() { ptr.clear(); padUp(); }, get n() { return ptr.size + (pid === null ? 0 : 1); },
 };
-function swing(dx, dy) { const a = Math.abs(dx) > Math.abs(dy) * 1.1; ex.swing(a ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'); }
-function faceTap(x, y) { const p = pick(x, y), d = Math.hypot(p.x - ex.x, p.z - ex.z); if (p.kind === 'cell' && d < 3 * ex.K && d > .2) ex.yaw = ex.track = Math.atan2(-(p.z - ex.z), p.x - ex.x); }
+// 大槌: タップした所の高さに合わせて、振り方を選ぶ
+function hitTap(x, y) { const p = faceTap(x, y), h = p.kind === 'cell' ? p.y / ex.K : 1; ex.swing(h > 1.6 ? 'up' : h < .7 ? 'down' : tapN++ & 1 ? 'left' : 'right'); }
+function faceTap(x, y) { const p = pick(x, y), d = Math.hypot(p.x - ex.x, p.z - ex.z); if (p.kind === 'cell' && d < 3 * ex.K && d > .2) ex.yaw = ex.track = Math.atan2(-(p.z - ex.z), p.x - ex.x); return p; }
 export function action() {
   if (ex.kind === 'man') { ex.setPush(!ex.push); refit(); snd.clank(); emit('push', ex.push); }
   else if (ex.kind === 'exc' || ex.kind === 'ldr') { const over = ex.kind === 'ldr' && canDump(); if (ex.mode === 'open' && !(over && G.load.n > 3)) { ex.scoop(); snd.clank(); } else if (ex.mode !== 'dump') { if (ex.kind === 'exc' && canDump() && pit.dist(ex.pose.x, ex.pose.z) > -.5) { G.auto = true; aim = null; } else { ex.dump(); snd.clank(); } } }   // 投入: ショベルは腕を回収口の上まで回してからあける

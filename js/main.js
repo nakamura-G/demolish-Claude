@@ -61,9 +61,9 @@ function keyStick() { if (sid !== null) return; const x = (keys.KeyD || keys.Arr
 
 // ---------- 最小限の案内。やってみせた事は出さない ----------
 const T = { i: -1, n: 0, t: 0 }, STEPS = [
-  { k: 'move', cls: 'man', text: '<b>左下</b>を倒して、廃屋へ歩く', ok: () => Play.G.moved > 1.2 }, { k: 'swing', cls: 'man', text: '<b>右側</b>を払うと、大槌を振る。払った向きに振り抜く', ok: () => Play.G.brokeN > 24 }, { k: 'push', cls: 'man', text: '瓦礫がたまったら<b>集める</b>。押し板に持ち替える', ok: () => Play.ex.push }, { k: 'pit', cls: 'man', text: '瓦礫を押して、縞の<b>回収口</b>へ落とす', ok: () => Play.G.n > 5 }, { k: 'loop', cls: 'man', text: '<b>壊す</b>を押すと大槌に戻る。お金がたまったら新しい道具へ', ok: () => T.t > 6 },
-  { k: 'arm', cls: 'exc', text: '<b>右側</b>をなぞって腕を伸ばし、<b>手前に引く</b>とがっつり削れる', ok: () => Play.G.brokeN - T.n > 40 }, { k: 'scoop', cls: 'exc', text: '瓦礫も手前に引いて集め、<b>すくう</b>。回収口の近くで<b>投入</b>', ok: () => Play.ex.mode === 'dump' },
-  { k: 'load', cls: 'ldr', text: '走るだけで瓦礫がたまる。<b>すくう</b>→ 回収口で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'doz', cls: 'doz', text: '押して、そのまま<b>回収口</b>へ流し込む', ok: () => Play.G.popN > 8 }, { k: 'ball', cls: 'crn', text: '<b>右側</b>で腕先を振ると、鉄球が遅れて突っ込む。左右に大きく', ok: () => Play.G.brokeN - T.n > 60 },
+  { k: 'move', cls: 'man', text: '<b>左下</b>を倒して、廃屋へ歩く', ok: () => Play.G.moved > 1.2 }, { k: 'look', cls: 'man', text: '<b>右側</b>をスライドすると、見る向きが変わる', ok: () => (Play.G.looked || 0) > 60 }, { k: 'swing2', cls: 'man', text: '壁に近づいて<b>タップ</b>すると、大槌で殴る', ok: () => Play.G.brokeN > 24 }, { k: 'push', cls: 'man', text: '瓦礫がたまったら<b>集める</b>。押し板に持ち替える', ok: () => Play.ex.push }, { k: 'pit', cls: 'man', text: '瓦礫を押して、縞の<b>回収口</b>へ落とす', ok: () => Play.G.n > 5 }, { k: 'loop', cls: 'man', text: '<b>壊す</b>を押すと大槌に戻る。お金がたまったら新しい道具へ', ok: () => T.t > 6 },
+  { k: 'arm2', cls: 'exc', text: '右の<b>アーム</b>をなぞって腕を伸ばし、<b>手前に引く</b>とがっつり削れる', ok: () => Play.G.brokeN - T.n > 40 }, { k: 'scoop', cls: 'exc', text: '瓦礫も手前に引いて集め、<b>すくう</b>。回収口の近くで<b>投入</b>', ok: () => Play.ex.mode === 'dump' },
+  { k: 'load', cls: 'ldr', text: '走るだけで瓦礫がたまる。<b>すくう</b>→ 回収口で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'doz', cls: 'doz', text: '押して、そのまま<b>回収口</b>へ流し込む', ok: () => Play.G.popN > 8 }, { k: 'ball', cls: 'crn', text: '右の<b>アーム</b>で腕先を振ると、鉄球が遅れて突っ込む。左右に大きく', ok: () => Play.G.brokeN - T.n > 60 },
 ];
 function teach() { T.i = -1; } on('help', () => { SV.seen = {}; T.i = -1; touch(); });
 function teaching(dt) {

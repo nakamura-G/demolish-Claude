@@ -21,3 +21,5 @@ export function packLot(C, D, kg0) {
 export function readLot(buf) {
   const v = new DataView(buf), cn = v.getUint32(0), n = v.getUint32(4), kg0 = v.getFloat32(8), nb = Math.ceil(cn / 8), up = i => v.getUint8(16 + (i >> 3)) >> (i & 7) & 1, P = []; let o = 16 + nb; const q = (a, lo, hi) => lo + v.getUint16(o + a) / 65535 * (hi - lo); for (let i = 0; i < n; i++) { P.push([v.getUint8(o), v.getUint8(o + 1) / 400, q(2, -20, 20), q(4, 0, 20), q(6, -20, 20), v.getFloat32(o + 8), v.getUint16(o + 12) / 65535]); o += 14; } return { cn, kg0, up, P };
 }
+// デバッグの「完全に最初から」: 今の保存・前の版の保存・全敷地の壊れ具合をすべて消す
+export function wipeAll() { wipe(); store.del(OLD); try { for (const k of Object.keys(localStorage)) if (k.startsWith('kaitai2.lot.')) localStorage.removeItem(k); } catch (e) { } return idb().then(d => d && new Promise(ok => { const t = d.transaction('lots', 'readwrite'); t.objectStore('lots').clear(); t.oncomplete = ok; t.onerror = ok; })).catch(() => { }); }

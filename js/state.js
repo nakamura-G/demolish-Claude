@@ -1,5 +1,5 @@
 // 進み具合（保存される値）と、画面へ知らせる合図
-import { fresh, load, save, wipe, store } from './save.js';
+import { fresh, load, save, wipe, wipeAll, store } from './save.js';
 import { MATS, MAT_KEYS, TOOL, GEAR, tunePrice, TUNE_MAX } from './data.js';
 export const SV = load() || fresh();
 export const first = !store.get('kaitai3.save');
@@ -8,6 +8,7 @@ let dirty = false; export const touch = () => { dirty = true; };
 export const flush = force => { if (dirty || force) { dirty = false; save(SV); } };
 export function adopt(o) { Object.assign(SV, o); dirty = true; emit('money'); }
 export function restart() { wipe(); location.reload(); }
+export async function restartAll() { await wipeAll(); location.reload(); }
 export const lotOf = id => SV.lots[SV.gen + ':' + id] || (SV.lots[SV.gen + ':' + id] = { st: 'ruin', p: 0 });
 export function earn(yen, kg, mat, tag) { SV.yen += yen; SV.earned += yen; if (kg) { SV.kg += kg; SV.mats[mat] += kg; } dirty = true; emit('earn', yen, tag); }
 export function pay(yen) { if (SV.yen < yen) return false; SV.yen -= yen; dirty = true; emit('money'); return true; }

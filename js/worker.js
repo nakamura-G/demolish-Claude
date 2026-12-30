@@ -32,12 +32,13 @@ export class Worker {
   // 指を払った向きに一振り。振っている途中なら、次の一振りとして1つだけ覚える
   swing(dir) { if (this.push || this.tool !== 'hammer') return; if (this.sw) { if (this.sw.t > .16) this.next = dir; return; } this.sw = { t: 0, dir, hit: false, from: this.head.slice() }; }
   // 電動ハンマー: 指の動きで、壁の上の当て先をずらす（m）
-  drillMove(dx, dy) { this.cur[1] = clamp(this.cur[1] + dx, -1.3, 1.3); this.cur[0] = clamp(this.cur[0] - dy, .25, 2.35); this.jab = .12; }
+  // 電動: 向く方角(face)と、砕く所 [高さ, 横]。手先はなめらかに寄せる
+  drillAt(h, w) { this.cur[0] += (clamp(h, .25, 2.35) - this.cur[0]) * .35; this.cur[1] += (clamp(w, -1.3, 1.3) - this.cur[1]) * .35; this.jab = .12; }
 
   update(dt, input, env) {
     copyPose(this.prev, this.pose); const K = this.K, m = Math.hypot(input.move.x, input.move.z), sw = this.sw;
     const top = this.top * (sw ? .35 : this.push ? .92 / (1 + this.drag * .35) : 1), k = 34 * K * dt; this.vx += clamp(input.move.x * top - this.vx, -k, k); this.vz += clamp(input.move.z * top - this.vz, -k, k);
-    this.turn = 0; if (m > .12 && !sw) { const da = wrap(Math.atan2(-input.move.z, input.move.x) - this.yaw); this.turn = clamp(da * 13, -1, 1) * (this.push ? 6 : 11) * Math.min(1, Math.abs(da) * 3 + .2); this.yaw = wrap(this.yaw + clamp(this.turn * dt, -Math.abs(da), Math.abs(da))); this.cur[1] *= .9; }
+    this.turn = 0; if (this.face !== null && this.face !== undefined) { const da = wrap(this.face - this.yaw); this.turn = clamp(da * 6, -8, 8); this.yaw = wrap(this.yaw + clamp(da, -16 * dt, 16 * dt)); } else if (m > .12 && !sw) { const da = wrap(Math.atan2(-input.move.z, input.move.x) - this.yaw); this.turn = clamp(da * 13, -1, 1) * (this.push ? 6 : 11) * Math.min(1, Math.abs(da) * 3 + .2); this.yaw = wrap(this.yaw + clamp(this.turn * dt, -Math.abs(da), Math.abs(da))); this.cur[1] *= .9; }
     this.track = this.yaw; const px = this.x, pz = this.z; this.x += this.vx * dt; this.z += this.vz * dt; this.syncPose(); env.blockChassis(this);
     const gx = (this.x - px) / dt, gz = (this.z - pz) / dt; this.vel = Math.hypot(gx, gz); if (this.vel < Math.hypot(this.vx, this.vz) * .5) { this.vx = gx; this.vz = gz; } this.moving = this.vel > .05; this.ph += this.vel / K * dt * 3.6; this.syncPose();
     this.speed = Math.hypot(this.pose.x - this.prev.x, this.pose.z - this.prev.z) / dt / Math.sqrt(K);

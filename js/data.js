@@ -10,7 +10,7 @@ export const MAT_OF = []; for (const k of [H.CHUNK, H.BLOCK, H.SLAB, H.SPLIT, H.
 // 道具と重機。size は中型ショベルを1とした実寸の倍率
 export const TOOLS = [
   { id: 'hammer', name: '大槌', cls: 'man', price: 0, feel: '一振りごとに壁を崩す', text: '両手で振るう鉄の大槌。タップした所を殴る。', stat: [1, 1, 1] },
-  { id: 'drill', name: '電動ハンマー', cls: 'man', price: 90000, feel: 'なぞった所を連続で砕く', text: '右のパッドでなぞった線に沿って、休まず砕き続ける。', stat: [2, 1, 2] },
+  { id: 'drill', name: '電動ハンマー', cls: 'man', price: 90000, feel: '倒した方向を連続で砕く', text: '右のパッドを倒した方向へ向いて、休まず砕き続ける。', stat: [2, 1, 2] },
   { id: 'mini', name: 'ミニショベル', cls: 'exc', price: 380000, size: .5, speed: 5.6, max: 1.0, feel: '引っかいて、すくって、運ぶ', text: '小さくてもアームの力は人の何十倍。手前に引くとがっつり削れる。', stat: [3, 2, 3] },
   { id: 'loader', name: 'ホイールローダー', cls: 'ldr', price: 1300000, size: .72, speed: 6.2, max: 1.2, feel: '走るだけで瓦礫が山になる', text: '壊すのは苦手。集めて運ぶ速さは別次元。', stat: [1, 4, 5] },
   { id: 'mid', name: '中型ショベル', cls: 'exc', price: 4200000, size: 1, speed: 4.7, max: 1.42, feel: '壁を部屋ごとえぐり取る', text: '主力機。二階建てなら屋根まで届く。', stat: [5, 4, 3] },

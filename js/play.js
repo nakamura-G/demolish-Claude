@@ -331,7 +331,7 @@ function syncCursor() {
 }
 let curN = 0, farN = 0;
 export function track() {   // アームを輪の所へ動かす。壊すのは、なぞった時だけ（moveCursor）
-  cur.on = false; const E = ex.kind === 'exc', Cn = ex.kind === 'crn'; if (!E && !Cn) { input.target = null; return; }
+  drillPad(); cur.on = false; const E = ex.kind === 'exc', Cn = ex.kind === 'crn'; if (!E && !Cn) { input.target = null; return; }
   if (G.auto) { if (ex.mode !== 'closed') G.auto = false; else { input.target = spot(); return; } }
   if (aim && aim.raw) cur.p = aim.p; else if (aim || !cur.p || curN++ % 4 === 0) { const q = toScreen(ex.x + cur.x, 0, ex.z + cur.z); cur.p = aimAt(clamp(q[0], 4, view.w - 4), clamp(q[1], 4, view.h - 4), aim && aim.dig); }
   cur.on = true; const live = aim && (aim.raw || G.t - aim.mv < .13); if (!live) { input.target = null; if (E) ex.path.length = 0; if (!aim) syncCursor(); return; }   // 指が動いている間だけ
@@ -347,13 +347,21 @@ padBox.addEventListener('pointerdown', e => {
   e.preventDefault(); if (pid !== null) return; snd.start(); pid = e.pointerId; try { padBox.setPointerCapture(pid); } catch (_) { } const r = padBox.getBoundingClientRect(); pcx = r.left + r.width / 2; pcy = r.top + r.height / 2; px0 = e.clientX; py0 = e.clientY;
   aim = { id: pid, mv: -9 }; if (ex.kind === 'exc') ex.planted = false; G.auto = false; padBox.classList.add('on'); knobTo(e);
 });
-function knobTo(e) { let x = e.clientX - pcx, y = e.clientY - pcy; const m = padBox.offsetWidth * .32, l = Math.hypot(x, y); if (l > m) { x *= m / l; y *= m / l; } pad.style.transform = `translate(${x}px,${y}px)`; }
+function knobTo(e) { let x = e.clientX - pcx, y = e.clientY - pcy; const m = padBox.offsetWidth * .32, l = Math.hypot(x, y); tilt = l > 12 ? [x / l, y / l] : null; if (l > m) { x *= m / l; y *= m / l; } pad.style.transform = `translate(${x}px,${y}px)`; }
 padBox.addEventListener('pointermove', e => {   // 指はパッドの外へ出てもよい。動かした分だけ動く
   if (e.pointerId !== pid) return; const dx = e.clientX - px0, dy = e.clientY - py0; px0 = e.clientX; py0 = e.clientY; knobTo(e); if (!aim) return;
   if (ex.kind === 'exc' || ex.kind === 'crn') moveCursor(dx, dy); else if (ex.kind === 'ldr') input.lift = clamp(input.lift - dy * .016, -1, 3.5);   // ローダーは指の上下でバケットを上げ下げ
-  else if (ex.kind === 'man' && !ex.push && ex.tool === 'drill') { const k = view.dist * 2 * Math.tan(camera.fov * Math.PI / 360) / view.h / ex.K * 1.35, c = Math.cos(wrap(ex.yaw - Math.PI / 2 - view.yaw)); ex.drillMove(dx * k * (Math.abs(c) > .3 ? c : 1), dy * k * 1.2); }
 });
-function padUp() { if (pid === null) return; pid = null; aim = null; input.lift = 0; pad.style.transform = ''; padBox.classList.remove('on'); }
+// 電動ハンマー: パッドを倒した方角（カメラから見た向き）へ体ごと向き、倒している間、前の壁を近い所から砕く
+let tilt = null, sweep = 0;
+function drillPad() {
+  if (ex.kind !== 'man') return; if (!tilt || ex.tool !== 'drill' || ex.push || G.off || G.done) { ex.face = null; return; }
+  const c = Math.cos(view.yaw), s = Math.sin(view.yaw), X = c * tilt[0] + s * tilt[1], Z = -s * tilt[0] + c * tilt[1]; ex.face = Math.atan2(-Z, X); if (Math.abs(wrap(ex.face - ex.yaw)) > .5) return;
+  const P = ex.pose, K = ex.K; let b = null, bd = 1e9; for (let h = .3; h < 2.36; h += .3) for (let w = -.9; w < 1; w += .3) for (let f = .3; f < 3.4; f += .16) { const x = ex.x + (P.dx * f + P.sx * w) * K, z = ex.z + (P.dz * f + P.sz * w) * K; if (C.at(Math.floor((x + 24) / S), Math.floor(h * K / S), Math.floor((z + 24) / S)) < 0) continue; const d = f + Math.abs(h - ex.cur[0]) * .25 + Math.abs(w - ex.cur[1]) * .25 + Math.abs(w) * .15; if (d < bd) { bd = d; b = [h, w]; } break; }
+  if (b && bd > 1.5) { ex.x += P.dx * 1.6 * K / 60; ex.z += P.dz * 1.6 * K / 60; }   // 届かない分は、壁へにじり寄る
+  if (b) ex.drillAt(b[0], b[1]); else { sweep += .06; ex.drillAt(1.2, Math.sin(sweep) * .3); }
+}
+function padUp() { tilt = null; if (pid === null) return; pid = null; aim = null; input.lift = 0; pad.style.transform = ''; padBox.classList.remove('on'); }
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) padBox.addEventListener(t, e => { if (e.pointerId === pid) padUp(); });
 export const touchIn = {
   down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0, t: performance.now() }); if (ptr.size > 1) for (const p of ptr.values()) p.far = 99; },

@@ -11,8 +11,8 @@ export const MAT_OF = []; for (const k of [H.CHUNK, H.BLOCK, H.SLAB, H.SPLIT, H.
 export const TOOLS = [
   { id: 'hammer', name: '大槌', cls: 'man', price: 0, feel: '一振りごとに壁を崩す', text: '両手で振るう鉄の大槌。タップした所を殴る。', stat: [1, 1, 1] },
   { id: 'drill', name: '電動ハンマー', cls: 'man', price: 90000, feel: '倒した方向を連続で砕く', text: '右のパッドを倒した方向へ向いて、休まず砕き続ける。', stat: [2, 1, 2] },
-  { id: 'mini', name: 'ミニショベル', cls: 'exc', price: 380000, size: .5, capx: 3.2, speed: 5.6, max: 1.0, feel: '引っかいて、すくって、運ぶ', text: '小さくてもアームの力は人の何十倍。手前に引くとがっつり削れる。', stat: [3, 2, 3] },
-  { id: 'rear', name: 'リヤカー', cls: 'car', bed: 'rear', man: true, tab: 'haul', price: 60000, size: .62, speed: 3.6, max: 1.7, feel: '近づくだけで、荷台に山盛り', text: '瓦礫のそばへ押して行くと、勝手に積み上がる。回収口で「投入」。', stat: [0, 2, 3] },
+  { id: 'mini', name: 'ミニショベル', cls: 'exc', price: 600000, size: .5, speed: 5.6, max: 1.0, feel: '引っかいて、すくって、運ぶ', text: '小さくてもアームの力は人の何十倍。手前に引くとがっつり削れる。', stat: [3, 2, 3] },
+  { id: 'rear', name: 'リヤカー', cls: 'car', bed: 'rear', man: true, tab: 'haul', price: 300000, size: .62, speed: 3.6, max: 1.7, feel: '近づくだけで、荷台に山盛り', text: '瓦礫のそばへ押して行くと、勝手に積み上がる。回収口で「投入」。', stat: [0, 2, 3] },
   { id: 'crawl', name: 'クローラー運搬車', cls: 'car', bed: 'crawl', tab: 'haul', price: 650000, size: 1, speed: 5.4, max: 1.6, feel: '瓦礫の上を、ものともせず進む', text: '履帯で瓦礫の山を踏み越え、積みながら走る。', stat: [0, 4, 4] },
   { id: 'skid', name: 'スキッドステアローダー', cls: 'ldr', skid: true, tab: 'haul', price: 900000, size: .5, nim: 2.2, speed: 7.4, max: 1.05, feel: 'その場でくるりと回る', text: '狭い所へ入り込み、すくって、すぐ引き返す。', stat: [1, 3, 7] },
   { id: 'loader', tab: 'haul', name: 'ホイールローダー', cls: 'ldr', price: 1300000, size: .72, speed: 6.2, max: 1.2, feel: '走るだけで瓦礫が山になる', text: '壊すのは苦手。集めて運ぶ速さは別次元。', stat: [1, 4, 5] },
@@ -32,7 +32,7 @@ export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 export const TUNE_MAX = 3, tunePrice = (t, lv) => Math.round((t.price || 60000) * [.35, .6, 1][lv] / 10000) * 10000;   // 改造: 1段ごとに力・速さ・量が上がる
 // 現場の設備（どの敷地にも付いてくる）
 export const GEAR = [
-  { id: 'snow', name: 'スノーダンプ', tab: 'haul', max: 1, price: [25000], text: '大きなちりとり。「集める」で押す板がこれに替わり、一度に倍以上を押し運べる。' },
+  { id: 'snow', name: 'スノーダンプ', tab: 'haul', max: 1, price: [80000], text: '小さなちりとり。手で抱える代わりに、瓦礫を押してまとめて運べる。' },
   { id: 'rolls', name: '破砕ローラー', max: 1, price: [650000], text: '回収口の底で、瓦礫をかみ砕く。買い取り額が25%上がる。' },
   { id: 'auto', name: '自動回収車', max: 3, price: [2600000, 14000000, 80000000], text: '人の乗らない小型ローダー。散らばった瓦礫を拾って回収口へ運び続ける。' },
   { id: 'speed', name: 'コンベアの高速化', max: 4, price: [250000, 2200000, 18000000, 150000000], text: '現場に敷いたコンベア・かき込み機・自動グラップルが、すべて速くなる。' },

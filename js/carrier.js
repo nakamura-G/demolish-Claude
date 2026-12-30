@@ -7,17 +7,17 @@ import { Worker } from './worker.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 // 荷台: x=前の縁(ちょうつがい), y=底の高さ, L=奥行き, W=幅, H=あおり。R=拾う範囲, rate=1秒に積む個数
 export const BEDS = {
-  rear: { x: 1.75, y: .62, L: 1.6, W: 1.0, H: .34, cap: 36, R: 1.7, rate: 26, hx: 1.0, hz: .6, body: [[1.05, .62], [.2, .4]] },
+  rear: { x: 1.75, y: .62, L: 1.6, W: 1.0, H: .34, cap: 20, R: 1.7, rate: 26, hx: 1.0, hz: .6, body: [[1.05, .62], [.2, .4]] },
   crawl: { x: 1.6, y: .82, L: 2.3, W: 1.45, H: .5, cap: 60, R: 2.2, rate: 60, hx: 1.6, hz: .85, body: [[.8, .92], [-.8, .92]] },
   vac: { x: 2.6, y: 1.0, L: 2.4, W: 1.3, H: 1, cap: 110, R: 4.6, rate: 110, hx: 2.1, hz: 1.0, body: [[1.0, 1.1], [-1.0, 1.1]], tank: true, small: .3 },
 };
 export class Carrier {
   constructor(M, o) {
     this.kind = 'car'; this.id = 1; this.o = o; this.bed = BEDS[o.bed]; this.root = new THREE.Group(); this.buildModel(o.paint ? { ...M, paint: o.paint } : M);
-    if (o.bed === 'rear') { const W = this.man = new Worker(M); W.setPush(true); W.cart.visible = false; this.extra = [W.root]; }
+    if (o.bed === 'rear') { const W = this.man = new Worker(M); W.pull = true; W.setPush(true); this.extra = [W.root]; }
     this.pose = makePose(); this.prev = makePose(); this.fly = []; this.setScale(1); this.reset(0, 0);
   }
-  setScale(K) { const b = this.bed; this.K = K; this.cap = Math.max(12, Math.round(b.cap * Math.pow(K, 1.3) * (this.o.big || 1) * (this.bonus || 1))); this.B = { ...CART, pts: CART.pts, hw: 0, rad: 0, reach2: -9, cap: this.cap }; this.hx = b.hx * K; this.hz = b.hz * K; this.body = b.body.map(q => [q[0] * K, q[1] * K]); this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = this.man ? Math.max(13, 11 * K) : 15 + 14 * K; if (this.man) this.man.setScale(K), this.man.setPush(true), this.man.cart.visible = false; }
+  setScale(K) { const b = this.bed; this.K = K; this.cap = Math.max(12, Math.round(b.cap * Math.pow(K, 1.3) * (this.o.big || 1) * (this.bonus || 1))); this.B = { ...CART, pts: CART.pts, hw: 0, rad: 0, reach2: -9, cap: this.cap }; this.hx = b.hx * K; this.hz = b.hz * K; this.body = b.body.map(q => [q[0] * K, q[1] * K]); this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = this.man ? Math.max(13, 11 * K) : 15 + 14 * K; if (this.man) this.man.setScale(K), this.man.setPush(true); }
   reset(x, z) { this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = this.vx = this.vz = this.turn = 0; this.c = 0; this.mode = 'open'; this.modeT = 0; this.held = false; this.settle = 0; this.drag = 0; this.loadN = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.trackPos = 0; this.rev = false; this.revT = 0; this.on = true; this.wait = null; this.fly.length = 0; this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0); }
   syncPose() { const P = this.pose, r = this.bed.x * this.K; P.yaw = this.yaw; P.c = this.c; P.x = this.x + Math.cos(this.yaw) * r; P.z = this.z - Math.sin(this.yaw) * r; P.y = this.bed.y * this.K + (this.gy || 0); finishPose(P); }
   scoop() { } dump() { if (this.mode === 'open') { this.mode = 'tip'; this.modeT = 0; } }

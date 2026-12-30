@@ -32,7 +32,7 @@ export function look(dt, x, y, z, need, lead = 1, side = 0, flat = false) {
   view.pitch += (clamp(view.base + view.tilt, .2, 1.35) - view.pitch) * Math.min(1, dt * 4);
   const portrait = view.w < view.h, t = Math.tan(camera.fov * Math.PI / 360), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), E = view.pitch; if (!portrait) need *= 2.5;
   const dist = need / (2 * t * camera.aspect) * view.zoom, ahead = .09 * need * view.zoom * lead; view.dist = dist; camV.set(x - sy * ahead + cy * side, y, z - cy * ahead - sy * side); if (camF.x > 1e8) camF.copy(camV); view.glide = Math.max(0, view.glide - dt); camF.lerp(camV, 1 - Math.exp(-dt * (view.glide ? 4 : 11)));
-  const h = Math.sin(E) * dist, r = Math.cos(E) * dist, q = clamp((E - .66) / .5, 0, 1), P = E - (flat ? 0 : (portrait ? .30 : .27) * (1 - q * q * (3 - 2 * q))); camera.position.set(camF.x + sy * r, camF.y + h, camF.z + cy * r); if (view.floor) { const g = view.floor(camera.position.x, camera.position.z) + dist * .09; if (camera.position.y < g) camera.position.y = g; }
+  const h = Math.sin(E) * dist, r = Math.cos(E) * dist, q = clamp((E - .66) / .5, 0, 1), P = E - (flat ? 0 : .17 * (1 - q * q * (3 - 2 * q))); camera.position.set(camF.x + sy * r, camF.y + h, camF.z + cy * r); if (view.floor) { const g = view.floor(camera.position.x, camera.position.z) + dist * .09; if (camera.position.y < g) camera.position.y = g; }
   camera.rotation.set(-P, view.yaw, 0, 'YXZ'); frameOf(dist);
   if (!calm && view.shake && view.trauma > .05) { const k = view.trauma * view.trauma * [0, .0022, .006, .0135][view.shake] * dist, q2 = performance.now() * .001; camera.position.x += Math.sin(q2 * 27) * k; camera.position.y += Math.sin(q2 * 33 + 2) * k; }
   camera.updateMatrixWorld();

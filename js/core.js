@@ -26,13 +26,14 @@ export const M = makeMaterials(), aoSky = new Sky(), stage = new Stage(scene, M,
 // ---------- 視点 ----------
 export const view = { yaw: 0, zoom: clamp(+store.get('kaitai2.zoom') || 1, .25, 1.6), pitch: .56, base: .56, tilt: 0, u: 1, floor: null, glide: 0, w: 1, h: 1, shake: 1, trauma: 0, dist: 40 }, camF = new THREE.Vector3(1e9, 0, 0); const camV = new THREE.Vector3();
 export const saveZoom = () => store.set('kaitai2.zoom', view.zoom.toFixed(2));
-export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = view.w < view.h ? 52 : 40; camera.updateProjectionMatrix(); }
+export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = view.w < view.h ? 52 : 50;   // 横画面でも、奥の巨大廃墟が画面の上に入る広さ
+  camera.updateProjectionMatrix(); }
 // (x,z) を画面の手前側に置き、その先に街と地平線が入るように映す。need: 横に何単位映すか, lead: 先へどれだけ寄せるか。flat=true は見下ろすだけ（工場・見渡し）
 export function look(dt, x, y, z, need, lead = 1, side = 0, flat = false) {
   view.pitch += (clamp(view.base + view.tilt, .2, 1.35) - view.pitch) * Math.min(1, dt * 4);
-  const portrait = view.w < view.h, t = Math.tan(camera.fov * Math.PI / 360), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), E = view.pitch; if (!portrait) need *= 2.5;
+  const portrait = view.w < view.h, t = Math.tan(camera.fov * Math.PI / 360), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), E = view.pitch; if (!portrait) need *= 2.7;
   const dist = need / (2 * t * camera.aspect) * view.zoom, ahead = .09 * need * view.zoom * lead; view.dist = dist; camV.set(x - sy * ahead + cy * side, y, z - cy * ahead - sy * side); if (camF.x > 1e8) camF.copy(camV); view.glide = Math.max(0, view.glide - dt); camF.lerp(camV, 1 - Math.exp(-dt * (view.glide ? 4 : 11)));
-  const h = Math.sin(E) * dist, r = Math.cos(E) * dist, q = clamp((E - .66) / .5, 0, 1), P = E - (flat ? 0 : .17 * (1 - q * q * (3 - 2 * q))); camera.position.set(camF.x + sy * r, camF.y + h, camF.z + cy * r); if (view.floor) { const g = view.floor(camera.position.x, camera.position.z) + dist * .09; if (camera.position.y < g) camera.position.y = g; }
+  const h = Math.sin(E) * dist, r = Math.cos(E) * dist, q = clamp((E - .66) / .5, 0, 1), P = E - (flat ? 0 : (portrait ? .17 : .22) * (1 - q * q * (3 - 2 * q))); camera.position.set(camF.x + sy * r, camF.y + h, camF.z + cy * r); if (view.floor) { const g = view.floor(camera.position.x, camera.position.z) + dist * .09; if (camera.position.y < g) camera.position.y = g; }
   camera.rotation.set(-P, view.yaw, 0, 'YXZ'); frameOf(dist);
   if (!calm && view.shake && view.trauma > .05) { const k = view.trauma * view.trauma * [0, .0022, .006, .0135][view.shake] * dist, q2 = performance.now() * .001; camera.position.x += Math.sin(q2 * 27) * k; camera.position.y += Math.sin(q2 * 33 + 2) * k; }
   camera.updateMatrixWorld();

@@ -17,17 +17,17 @@ const rough = (x, y, z, s) => noise(x * .22, y * .22, z * .22, s) * 1.7 + noise(
 
 export class Plan {
   constructor() { const n = NX * NY * NZ; this.t = new Uint8Array(n); this.e = new Uint8Array(n); this.h = new Uint8Array(n); this.s = new Uint8Array(n); this.b = new Uint8Array(n); this.reset(); }
-  reset() { this.t.fill(0); this.blds = []; this.cuts = []; this.late = []; this.decor = []; this.bi = 0; }
+  reset() { this.ox = 0; this.x0 = 0; this.x1 = NX; this.t.fill(0); this.blds = []; this.cuts = []; this.late = []; this.decor = []; this.bi = 0; }
   bld(o) { this.blds.push({ limit: 8, ratio: .02, cuts: [], ...o }); this.bi = this.blds.length - 1; return this.blds[this.bi]; }
-  put(a, b, c, t, e = 0, h = 0, s = 0) { if (a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ) return; const k = idx(a, b, c); if (this.t[k] && this.b[k] !== this.bi) return; this.t[k] = t; this.e[k] = e; this.h[k] = h; this.s[k] = s; this.b[k] = this.bi; }
+  put(a, b, c, t, e = 0, h = 0, s = 0) { if (a < this.x0 || a >= this.x1 || a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ) return; const k = idx(a, b, c); if (this.t[k] && this.b[k] !== this.bi) return; this.t[k] = t; this.e[k] = e; this.h[k] = h; this.s[k] = s; this.b[k] = this.bi; }
   del(a, b, c) { if (a >= 0 && b >= 0 && c >= 0 && a < NX && b < NY && c < NZ) this.t[idx(a, b, c)] = 0; }
   at(a, b, c) { return a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ ? 0 : this.t[idx(a, b, c)]; }
   // 崩れ方。どれも「正なら無い」を返す関数。壁・床・柱で残り方が違う
   cut(f) { this.blds[this.bi].cuts.push(f); }
   // 平面で斜めに切る。n は外向き、(x,y,z) を通る
-  plane(x, y, z, nx, ny, nz, amp = 1, sd = 1) { const l = Math.hypot(nx, ny, nz); this.cut((a, b, c) => ((a - x) * nx + (b - y) * ny + (c - z) * nz) / l + rough(a, b, c, sd) * amp); }
+  plane(x, y, z, nx, ny, nz, amp = 1, sd = 1) { const l = Math.hypot(nx, ny, nz), ox = this.ox; this.cut((a, b, c) => ((a - x) * nx + (b - y) * ny + (c - z) * nz) / l + rough(a + ox, b, c, sd) * amp); }
   // かたまりでえぐる
-  bite(x, y, z, rx, ry, rz, amp = 1, sd = 1) { const m = Math.min(rx, ry, rz); this.cut((a, b, c) => (1 - Math.hypot((a - x) / rx, (b - y) / ry, (c - z) / rz)) * m + rough(a, b, c, sd) * amp); }
+  bite(x, y, z, rx, ry, rz, amp = 1, sd = 1) { const m = Math.min(rx, ry, rz), ox = this.ox; this.cut((a, b, c) => (1 - Math.hypot((a - x) / rx, (b - y) / ry, (c - z) / rz)) * m + rough(a + ox, b, c, sd) * amp); }
   // 崩れた床板が斜めに寄りかかる。(x,y,z) から (dx,dz) の向きへ下り、幅 w
   slab(x, y, z, dx, dz, drop, w, t = T.SLAB, s = SKIN.RC) { this.late.push({ x, y, z, dx, dz, drop, w, t, s, b: this.bi }); }
 
@@ -56,6 +56,7 @@ export const tint = (n, k = 1) => TINTS[n].map(v => v * k);
 export function rc(P, r, o) {
   const { x, z, w, d, n, fh = 4, bay = 5, skin = SKIN.RC, wall = T.WALL } = o, H = n * fh, B = P.bld({ limit: o.limit || 9, tint: o.tint, inTint: o.inTint, frame: o.frame, ivy: o.ivy, roofTint: o.roofTint });
   const win = o.win || ((s, k, len, f, b) => k % bay && k % bay !== bay - 1 && b >= 1 && b <= fh - 2), brick = wall === T.BRICK;
+  if (o.y) { const q = P; P = { put: (a, b, ...v) => q.put(a, b + o.y, ...v) }; }   // y: 何段目の上に載せるか
   const parts = []; for (let k = bay; k < w - 2; k += bay) if (r() < .6) parts.push([0, k]); if (d > 9 && r() < .8) parts.push([1, d >> 1]);
   const doorF = Array.from({ length: n * 9 }, () => r());
   for (let b = 0; b < H; b++) {

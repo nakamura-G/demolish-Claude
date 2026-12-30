@@ -1,10 +1,12 @@
 // 建物。0.6m角のセルの集まりで、壊れると瓦礫になる。
-// 支えを失った部分は塊のまま傾いて落ち、地面や瓦礫にぶつかった所から砕けていく。
+// 支えを失った小さな塊は傾いて落ち、ぶつかった所から砕ける。大きな塊は砕けず、まっすぐ沈んで着地し、また立つ（SINK）。
+// だから足元だけをなぞっても建物は減らない。沈んできた分を、最後まで自分で壊すことになる。
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 
 export const T = { WALL: 1, COL: 2, SLAB: 3, BRICK: 4, WIN: 5, ROOF: 6, WOOD: 7, STEEL: 8, SHEET: 9 };
 // 硬さ。柱も壁も床もれんがも同じ（作者の希望。素材で差をつけない）
 const HP = [0, 1, 1, 1, 1, 0.05, 1, 1, 1, 1];
+const SINK = 24;   // これ以上の数の塊は、沈んでまた立つ
 // 薄くする面（thin）をどれだけ内側へ寄せるか（セルに対する割合）
 export const INS = [0, .38, 0, .42, .28, 0, .3, .5, .28, .66];
 export const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -19,7 +21,7 @@ export class Cells {
     this.hx = F(); this.hy = F(); this.hz = F();
     this.type = U(); this.hp = F(); this.state = U(); this.bld = U();
     this.orig = U(); this.ext = U(); this.thin = U(); this.skin = U();
-    this.cost = new Int16Array(max); this.comp = new Int32Array(max);
+    this.cost = new Int16Array(max); this.dn = U();   // dn: 設計の位置から何マス沈んだか
     this.reset();
   }
   reset() {
@@ -35,7 +37,7 @@ export class Cells {
     const i = this.n++;
     this.grid[k] = i; this.gx[i] = a; this.gy[i] = b; this.gz[i] = c;
     this.type[i] = type; this.hp[i] = HP[type]; this.state[i] = 1; this.bld[i] = bld; this.ext[i] = ext;
-    this.thin[i] = thin; this.skin[i] = skin; this.orig[i] = 0;
+    this.thin[i] = thin; this.skin[i] = skin; this.orig[i] = 0; this.dn[i] = 0;
     const t = INS[type] * S, v = (p, n) => [(S - (thin & p ? t : 0) - (thin & n ? t : 0)) / 2, ((thin & n ? t : 0) - (thin & p ? t : 0)) / 2];
     const [hx, dx] = v(1, 2), [hy, dy] = v(4, 8), [hz, dz] = v(16, 32);
     this.x[i] = OX + (a + .5) * S + dx; this.y[i] = (b + .5) * S + dy; this.z[i] = OZ + (c + .5) * S + dz; this.hx[i] = hx; this.hy[i] = hy; this.hz[i] = hz;
@@ -49,6 +51,10 @@ export class Cells {
   }
   // 音も瓦礫も出さずに取り除く（最初から崩れている所）
   drop(i) { if (this.state[i] !== 1) return; this.state[i] = 3; this.standing--; this.grid[idx(this.gx[i], this.gy[i], this.gz[i])] = -1; }
+  // 保存しておいた沈み具合を戻す
+  shift(dn) { const L = []; for (let i = 0; i < this.n; i++) if (dn[i] && this.state[i] === 1) { this.grid[idx(this.gx[i], this.gy[i], this.gz[i])] = -1; L.push(i); } for (const i of L) { this.lower(i, dn[i]); this.grid[idx(this.gx[i], this.gy[i], this.gz[i])] = i; } if (L.length) this.relayer(); }
+  lower(i, k) { this.gy[i] -= k; this.y[i] -= k * S; this.dn[i] += k; }
+  relayer(only) { this.blds.forEach((b, n) => { if (only && !only.has(n)) return; b.layers = []; for (const i of b.cells) if (this.state[i] === 1 && this.isVert(i)) { const g = this.gy[i]; b.layers[g] = (b.layers[g] || 0) + 1; } }); }
   finish() {
     this.total = this.standing; this.gone.length = 0;
     this.blds.forEach(b => { b.cells = []; b.layers = []; });
@@ -257,8 +263,26 @@ export class Cells {
       };
     }
     if (n < 4) { for (const i of cells) this.crush(I, i); return; }
+    if (!from && n >= SINK && !this.blds[this.bld[cells[0]]].tall) { I.sink = 1; I.v[0] = I.v[2] = 0; I.w = [0, 0, 0]; I.gap = this.gaps(cells); }
     this.islands.push(I);
     if (!from) this.on.release(n, cx, cy, cz, big);
+  }
+
+  // 塊の下に、あと何マス落ちられる空きがあるか。[最小の空き, 最初に触れるセル]。ガラスは支えにならないので素通り
+  gaps(cells) {
+    const own = new Set(); for (const i of cells) own.add(idx(this.gx[i], this.gy[i], this.gz[i])); let k = 99, touch = [];
+    for (const i of cells) { if (this.type[i] === T.WIN) continue; const a = this.gx[i], c = this.gz[i]; let b = this.gy[i] - 1, n = 0, self = false; for (; b >= 0; b--, n++) { const q = idx(a, b, c); if (own.has(q)) { if (this.type[i] !== T.WIN) self = true; break; } const j = this.grid[q]; if (j >= 0 && this.type[j] !== T.WIN) break; if (n > k) break; } if (self) continue; if (n < k) { k = n; touch = [i]; } else if (n === k) touch.push(i); }
+    return [k === 99 ? 0 : k, touch];
+  }
+  // 着地: 当たった所と、ひびの入った所だけが砕け、残りはその高さでまた立つ
+  land(I, bodies) {
+    const [k, touch] = this.gaps(I.cells), hit = new Set(touch), v = Math.abs(I.v[1]), pc = Math.min(.5, .15 + v * .05), pa = Math.min(.02, v * .002), blds = new Set(), keep = []; let sx = 0, sz = 0, sy = 1e9;
+    for (const i of I.cells) {
+      const y = this.y[i] - k * S; let dead = this.type[i] === T.WIN ? Math.random() < .5 : Math.random() < (hit.has(i) ? pc : pa); if (!dead) for (const m of bodies) if (y < 3 * (m.K || 1)) { const dx = this.x[i] - m.x, dz = this.z[i] - m.z; if (Math.abs(dx * m.c - dz * m.s) < m.hx + .4 && Math.abs(dx * m.s + dz * m.c) < m.hz + .4) { dead = true; break; } }   // 重機や人の真上は、穴があいて閉じ込めない
+      this.lower(i, k); if (dead) { this.state[i] = 3; this.on.broke(i, this.x[i], this.y[i], this.z[i], (Math.random() - .5) * 3, -.5, (Math.random() - .5) * 3, v, true); } else keep.push(i);
+    }
+    for (const i of keep) { const q = idx(this.gx[i], this.gy[i], this.gz[i]), j = this.grid[q]; if (j >= 0) { this.last = this.bld[j]; this.state[j] = 3; this.standing--; this.on.broke(j, this.x[j], this.y[j], this.z[j], 0, -.5, 0, v, true); } this.grid[q] = i; this.state[i] = 1; this.standing++; this.gone.push(i); blds.add(this.bld[i]); sx += this.x[i]; sz += this.z[i]; sy = Math.min(sy, this.y[i]); }
+    this.relayer(blds); for (const b of blds) this.needSolve.add(b); I.done = true; I.p[1] = I.c[1] - k * S; if (keep.length) this.on.land(keep, k, sx / keep.length, sy, sz / keep.length, v);
   }
 
   crush(I, i, dx = 0, dz = 0) {
@@ -279,6 +303,7 @@ export class Cells {
     const next = [];
     for (const I of list) {
       I.t += dt;
+      if (I.sink) { I.v[1] -= 10.5 * dt; I.p[1] += I.v[1] * dt; if (I.c[1] - I.p[1] >= I.gap[0] * S) this.land(I, bodies); else next.push(I); continue; }
       I.v[1] -= 10.5 * dt;
       for (let k = 0; k < 3; k++) I.p[k] += I.v[k] * dt;
       rot(I.q, I.w, dt);

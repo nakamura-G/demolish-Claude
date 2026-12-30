@@ -30,14 +30,14 @@ const res = [0, 0, 0], gr = [0, 0, 0];
 function corner(a, b, c, k) {
   const base = li(a, b, c); let n = 0, gx = 0, gy = 0, gz = 0;
   for (let q = 0; q < 8; q++) { const i = occ[q] = loc[base - (q & 1 ? 0 : 1) - (q & 2 ? 0 : LX) - (q & 4 ? 0 : LX * LY)]; if (i >= 0) { n++; gx += q & 1 ? 1 : -1; gy += q & 2 ? 1 : -1; gz += q & 4 ? 1 : -1; } }
-  const gm = Math.max(Math.abs(gx), Math.abs(gy), Math.abs(gz), 1), f = .5 - n / 8; gr[0] = gx / gm; gr[1] = gy / gm; gr[2] = gz / gm; let jag = 0, roof = null, under = false, ring = null;
+  const gm = Math.max(Math.abs(gx), Math.abs(gy), Math.abs(gz), 1), f = .5 - n / 8; gr[0] = gx / gm; gr[1] = gy / gm; gr[2] = gz / gm; let jag = 0, roof = null, under = false, ring = null, sunk = 0;
   for (let ax = 0; ax < 3; ax++) {
     const bit = 1 << ax, dp = 1 << (ax * 2), dn = 2 << (ax * 2); let lock = 0, off = 0, open = 0;
     for (let q = 0; q < 8; q++) {
       if (q & bit) continue; const i = occ[q], j = occ[q | bit]; if ((i < 0) === (j < 0)) continue;
       const k2 = i >= 0 ? i : j, d = i >= 0 ? dp : dn;   // i が残っていれば +側の面、j が残っていれば -側の面
       if (C.orig[k2] & d) open++;
-      else if (ax !== 1 && C.blds[C.bld[k2]].ring) ring = C.blds[C.bld[k2]].ring;   // 丸い塔・タンクは、本当の半径にそろえる
+      else if (ax !== 1 && C.blds[C.bld[k2]].ring) ring = C.blds[C.bld[k2]].ring, sunk = C.dn[k2];   // 丸い塔・タンクは、本当の半径にそろえる
       else { lock++; if (C.thin[k2] & d) off += (i >= 0 ? -1 : 1) * INS[C.type[k2]] * S; if (ax === 1 && C.type[k2] === T.ROOF) { const B = C.blds[C.bld[k2]]; if (B.roofY) { if (i >= 0) { roof = B; under = false; } else if (!roof) { roof = B; under = true; } } } }
     }
     let v = 0;
@@ -45,7 +45,7 @@ function corner(a, b, c, k) {
     else if (open) { v = (gr[ax] * f * 1.25 + (h1(a * 3 + ax, b * 5 + 1, c * 7) - .5) * .5) * S; v = v > .27 ? .27 : v < -.27 ? -.27 : v; jag = 1; }
     res[ax] = v;
   }
-  if (ring && !jag) { const dx = a - ring.x, dz = c - ring.z, l = Math.hypot(dx, dz) || 1, q = ring.R(b), t = l > q - ring.t * .55 ? q + .35 : q - ring.t + .35; res[0] = (ring.x + dx / l * t - a) * S; res[2] = (ring.z + dz / l * t - c) * S; }
+  if (ring && !jag) { const dx = a - ring.x, dz = c - ring.z, l = Math.hypot(dx, dz) || 1, q = ring.R(b + sunk), t = l > q - ring.t * .55 ? q + .35 : q - ring.t + .35; res[0] = (ring.x + dx / l * t - a) * S; res[2] = (ring.z + dz / l * t - c) * S; }
   const p = k * 3, X = Q[p] = a * S + OX + res[0], Z = Q[p + 2] = c * S + OZ + res[2];
   Q[p + 1] = roof ? roof.roofY((X - OX) / S, (Z - OZ) / S) * S - (under ? .3 : 0) : b * S + res[1]; F[k] = jag;   // 屋根は、傾いた面そのものの高さにそろえる
 }
@@ -148,9 +148,9 @@ function emit(list, lod) {
     if (t === T.WIN) { window_(i, a, b, c, lod); continue; }
     const lk = li(a, b, c), sk = SKINS[C.skin[i]], ext = C.ext[i], tint = B.tint || GREY, od = C.orig[i];
     for (let d = 0; d < 6; d++) {
-      if (d === 3 && b === 0) continue; if (loc[lk + (d & 1 ? -1 : 1) * STR[d >> 1]] >= 0) continue; const br = (od >> d & 1) === 1; if (lod && !br && !(ext >> d & 1) && (d !== 2 || C.at(a, b + 3, c) >= 0 || C.at(a, b + 5, c) >= 0)) continue;
+      if (d === 3 && b === 0) continue; if (loc[lk + (d & 1 ? -1 : 1) * STR[d >> 1]] >= 0) continue; const br = (od >> d & 1) === 1; if (lod && !br && !(ext >> d & 1) && (d !== 2 || C.at(a, b + 3, c) >= 0 || C.at(a, b + 5, c) >= 0) && !(B.deep && !plain && c > 18 && d !== 5)) continue;
       if (br) pen(sk.cut, GREY); else if (ext >> d & 1) { pen(d === 2 ? sk.top : sk.ext, d === 2 ? B.roofTint || GREY : tint); } else pen(d === 2 ? sk.floor : d === 3 ? sk.under : sk.in, d > 3 || d < 2 ? B.inTint || GREY : GREY);
-      if (lod && (br || !(ext >> d & 1))) col = br ? [120, 118, 112] : [62, 62, 60];   // 遠景は影を計算しないので、中を暗く塗っておく
+      if (lod && (br || !(ext >> d & 1))) col = br ? [120, 118, 112] : B.deep ? [40, 40, 39] : [62, 62, 60];   // 遠景は影を計算しないので、中を暗く塗っておく
       face(a, b, c, d, br, lod);
       if (lod) continue;
       if (br && sk.rebar) rebar(a, b, c, d, i); if (br && sk.lath) lath(a, b, c, d, i);
@@ -203,15 +203,17 @@ export class CellMesh {
   update(budget = 3) {
     const Ce = this.C; for (const i of Ce.gone) this.touch(Ce.gx[i], Ce.gy[i], Ce.gz[i]); Ce.gone.length = 0;
     let n = 0; const t0 = performance.now(); for (const k of this.dirty) { this.dirty.delete(k); this.rebuild(k); if (++n >= budget && performance.now() - t0 > 5) break; }
-    for (const I2 of this.live) if (!Ce.islands.includes(I2)) { this.scene.remove(I2.mesh); I2.mesh.geometry.dispose(); this.live.delete(I2); }
+    for (const I2 of this.live) if (!Ce.islands.includes(I2)) { if (I2.done && this.dirty.size && (I2.wait = (I2.wait || 0) + 1) < 40) { I2.mesh.matrix.makeTranslation(0, I2.p[1] - I2.c[1], 0); I2.mesh.matrixWorldNeedsUpdate = true; continue; }   // 着地した塊は、組み直しが済むまで見せておく
+      this.scene.remove(I2.mesh); I2.mesh.geometry.dispose(); this.live.delete(I2); }
     for (const I2 of Ce.islands) { I2.age = (I2.age || 0) + 1; if (!I2.mesh || (I2.dirty && I2.age > (I2.cells.length > 300 ? 4 : 2))) this.island(I2); M4.compose(VV.set(I2.p[0], I2.p[1], I2.p[2]), QQ.set(I2.q[0], I2.q[1], I2.q[2], I2.q[3]), ONE); M4.multiply(T4.makeTranslation(-I2.c[0], -I2.c[1], -I2.c[2])); I2.mesh.matrix.copy(M4); I2.mesh.matrixWorldNeedsUpdate = true; }
     if (n) this.cost += (performance.now() - t0 - this.cost) * .2; return n > 0 || Ce.islands.length > 0;
   }
 }
 const M4 = new THREE.Matrix4(), T4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), VV = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
 // 遠くに置く廃墟: 粗い形を1枚にまとめて返す
-export function farGeometry(cells) {
-  at = (a, b, c) => cells.at(a, b, c); nv = ni = 0; let first = true;
+let plain = false;   // true なら、中の面をさらに省く（巨大廃墟を遠くから見る時）
+export function farGeometry(cells, far) {
+  plain = !!far;  at = (a, b, c) => cells.at(a, b, c); nv = ni = 0; let first = true;
   for (let x = 0; x < NX; x += CX) for (let y = 0; y < NY; y += CY) for (let z = 0; z < NZ; z += CZ) { const L = []; for (let b = y; b < y + CY; b++) for (let c = z; c < z + CZ; c++) for (let a = x; a < x + CX; a++) { const i = cells.grid[idx(a, b, c)]; if (i >= 0) L.push(i); } if (!L.length) continue; const v = nv, e = ni; begin(cells, x, y, z); if (!first) { nv = v; ni = e; } first = false; emit(L, true); }
   return bake(null, true);
 }

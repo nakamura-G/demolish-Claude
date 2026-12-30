@@ -2,7 +2,7 @@
 // 止まった瓦礫は眠らせ、動いているものだけを計算する。
 
 export const S = 0.6;                       // 建物セルの一辺(m)
-export const NX = 80, NY = 40, NZ = 80;     // セル格子
+export const NX = 80, NY = 60, NZ = 80;     // セル格子
 export const OX = -24, OZ = -24;            // 格子の原点
 export const LIMIT = 18.9, CORNER = 32.6;   // 隅は斜めに切る（押し込んだ瓦礫がたまって取れなくなるのを防ぐ）
 //                // 瓦礫が転がる範囲。柵から離し、隅までバケットが届くようにする

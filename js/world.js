@@ -20,14 +20,14 @@ export function setFrame(id) { const q = SITES[id]; F.id = id; F.u = q.u; F.x = 
 export const wx = x => x * F.u + F.x, wz = z => z * F.u + F.z, lx = X => (X - F.x) / F.u, lz = Z => (Z - F.z) / F.u, ly = Y => (Y - F.y) / F.u;
 
 // ---------- 道 ----------
-const MAIN = [[8, 74], [8.5, 45], [7.8, 18], [7, -10], [5, -44], [2.4, -78], [.6, -118], [1, -146], [1, -184], [0, -212], [-.4, -250], [0, -300], [-.5, -350], [1, -400], [3, -440], [4, -500], [3, -560], [4, -620], [9, -664]];
+const MAIN = [[8, 74], [8.5, 45], [7.8, 18], [7, -10], [5, -44], [2.4, -78], [.6, -118], [1, -146], [1, -184], [0, -212], [-.4, -250], [0, -300], [-.5, -350], [1, -400], [3, -440], [4, -500], [3, -560], [4, -620], [9, -664], [12, -740], [8, -830], [10, -936]];
 export const ROADS = [
-  { id: 'main', p: MAIN, w: z => z > -186 ? 3.4 : 4.4, need: z => z > -12 ? 0 : z > -44 ? 1 : z > -80 ? 3 : z > -122 ? 4 : z > -130 ? 5 : z > -243 ? 7 : z > -276 ? 9 : z > -322 ? 11 : z > -380 ? 13 : z > -484 ? 15 : z > -590 ? 17 : z > -640 ? 18 : 20 },
+  { id: 'main', p: MAIN, w: z => z > -186 ? 3.4 : 4.4, need: z => z > -12 ? 0 : z > -44 ? 1 : z > -80 ? 3 : z > -122 ? 4 : z > -130 ? 5 : z > -243 ? 7 : z > -276 ? 9 : z > -322 ? 11 : z > -380 ? 13 : z > -484 ? 15 : z > -590 ? 17 : z > -640 ? 18 : 22 },
   { id: 'eki', p: [[5.2, -43.8], [20, -43.6], [42, -43.4]], w: () => 2.6, need: () => 4 }, { id: 'hw', p: [[4, -51.6], [-20, -51.6], [-43, -52]], w: () => 2.7, need: () => 5 },
   { id: 'ind', p: [[-.3, -231], [40, -231], [74, -230], [80, -224]], w: () => 3.6, need: () => 9 }, { id: 'port', p: [[-.3, -253.6], [-50, -253.6], [-92, -254]], w: () => 3.6, need: () => 10 },
 ];
 // 塀ぎわの敷地どうしをつなぐ通り抜け（道は描かない）
-const LINKS = [[-4, -545, -26, -545, 16, 18], [98, -232, 103, -250, 10, 10], [105, -288, 107, -306, 10, 11], [-119, -286, -119, -300, 12, 12], [-121, -346, -121, -360, 12, 13], [-66, -80, -66, -88, 9, 6], [-66, -128, -66, -136, 9, 7], [-40, -820, -84, -880, 26, 21], [48, -818, 62, -930, 28, 25], [222, -1050, 242, -1050, 40, 25], [-312, -985, -330, -980, 40, 23], [80, -818, 200, -880, 30, 22], [200, -880, 262, -950, 30, 22]];
+const LINKS = [[-4, -545, -26, -545, 16, 18], [98, -232, 103, -250, 10, 10], [105, -288, 107, -306, 10, 11], [-119, -286, -119, -300, 12, 12], [-121, -346, -121, -360, 12, 13], [-66, -80, -66, -88, 9, 6], [-66, -128, -66, -136, 9, 7], ...[0, 1, 2, 3].map(k => [10 + (k - 2) * 231 + 60, -1000, 10 + (k - 1) * 231 - 60, -1000, 44, 22])];
 for (const R of ROADS) { const c = new THREE.CatmullRomCurve3(R.p.map(q => new THREE.Vector3(q[0], 0, q[1])), false, 'catmullrom', .4), n = Math.ceil(c.getLength() / 3); c.arcLengthDivisions = n * 6; R.pts = c.getSpacedPoints(n).map(v => [v.x, v.z, 0]); R.len = c.getLength(); }
 const RAIL = { p: [[84, 90], [86, 20], [87, -60], [91, -110], [103, -160], [128, -200], [142, -260], [150, -330], [156, -420], [176, -540], [220, -700], [300, -900]], w: () => 2.4 }, RIVER = [[460, -96], [300, -138], [200, -150], [120, -152], [40, -159], [-10, -165], [-46, -188], [-96, -211], [-150, -213], [-260, -205]];
 const RP = (() => { const c = new THREE.CatmullRomCurve3(RIVER.map(q => new THREE.Vector3(q[0], 0, q[1]))); return c.getSpacedPoints(110).map(v => [v.x, v.z]); })();
@@ -43,7 +43,7 @@ const WATER = -6; export const SEA = WATER;
 function natural(x, z) {
   let h = 3 + (fbm(x * .011, z * .011) - .5) * 3.4 * sm(0, 90, Math.abs(x) + 30) + (vn(x * .07, z * .07) - .5) * .5; h += 5.2 * sm(-92, 4, z); 
   h += sm(175, 430, x) * (26 + 60 * fbm(x * .004 + 3, z * .004)) * sm(-1500, -200, -Math.abs(z + 380) - 400 + 600) ;   // 右手の丘
-  { const dx = (x + 20) / 640, dz = (z + 1060) / 330, q = Math.max(0, 1 - dx * dx - dz * dz); h += 58 * sm(0, .55, q) + 10 * (fbm(x * .008, z * .008) - .5) * sm(0, .3, q); }   // 巨大廃墟の丘
+  { const dx = (x - 10) / 860, dz = (z + 1060) / 330, q = Math.max(0, 1 - dx * dx - dz * dz); h += 74 * sm(0, .55, q) + 10 * (fbm(x * .008, z * .008) - .5) * sm(0, .3, q); }   // 巨大廃墟の丘
   h += 46 * sm(120, 520, z) * fbm(x * .005 + 2, z * .005) * 1.6;
   const c = coast(z), far = sm(-1230, -1720, z); if (x < c + 26) h = h + (-15 - h) * sm(26, -14, x - c);
   { const m = far * (60 + 300 * fbm(x * .0016 + 7, z * .0022)) * (.45 + .55 * sm(-900, 900, x)); if (m > 0) h = Math.max(h, m - 20 * (1 - far)); }   // 遠い山並み
@@ -57,7 +57,7 @@ const lerpP = (P, t) => { const i = Math.min(P.length - 2, t | 0), f = t - i; re
 // 平らにした後の高さ。河はそのまま残す（橋は ground で足す）
 export function H(x, z) {
   let h = natural(x, z); const wet = h < WATER + 5.5;
-  if (!wet || z > -100) for (const R of ROADS) { if (x < -110 || x > 100 || z > 80 || z < -690) break; const [d, t] = seg(x, z, R.pts), w = R.w(z) + .8; if (d < w + 9) h = h + (lerpP(R.pts, t) - h) * sm(w + 9, w, d); }
+  if (!wet || z > -100) for (const R of ROADS) { if (x < -110 || x > 100 || z > 80 || z < -970) break; const [d, t] = seg(x, z, R.pts), w = R.w(z) + .8; if (d < w + 9) h = h + (lerpP(R.pts, t) - h) * sm(w + 9, w, d); }
   if (x > 60 && x < 330 && z > -930) { const [d, t] = seg(x, z, RAIL.pts); if (d < 15 && !wet) h = h + (lerpP(RAIL.pts, t) - .35 - h) * sm(15, 3.6, d); }
   for (const q of SITES) { const m = 4 + 5 * q.u, d = Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) - q.half; if (d < m) h = h + (q.y - h) * sm(m, .2, d); } return h;
 }
@@ -81,12 +81,12 @@ export const rectDist = (q, x, z) => Math.max(Math.abs(x - q.x), Math.abs(z - q.
 
 // ---------- トラックの通り道 ----------
 // 幹線に接していない敷地は、手前の敷地の端を通って入る
-const VIA = { 6: ['eki'], 8: ['hw'], 9: ['hw', [-44.5, -62], [-44.5, -100]], 10: ['hw', [-44.5, -62], [-44.5, -146]], 14: ['ind'], 15: ['ind', [78, -228], [79, -262]], 18: ['ind', [78, -228], [80, -290], [84, -318]], 16: ['port'], 19: ['port', [-93, -258], [-94, -314]], 22: ['port', [-93, -258], [-94, -346], [-94, -376]], 28: [[-60, -672], [-66, -816], [-86, -888]], 31: [[84, -672], [86, -818], [66, -932]], 29: [[84, -672], [88, -818], [200, -880], [250, -950]], 30: [[-60, -672], [-66, -816], [-200, -860], [-330, -940]] };
+const VIA = { 6: ['eki'], 8: ['hw'], 9: ['hw', [-44.5, -62], [-44.5, -100]], 10: ['hw', [-44.5, -62], [-44.5, -146]], 14: ['ind'], 15: ['ind', [78, -228], [79, -262]], 18: ['ind', [78, -228], [80, -290], [84, -318]], 16: ['port'], 19: ['port', [-93, -258], [-94, -314]], 22: ['port', [-93, -258], [-94, -346], [-94, -376]], 27: [[-14, -932], [-452, -932]], 28: [[-14, -932], [-221, -932]], 30: [[34, -932], [241, -932]], 31: [[34, -932], [472, -932]] };
 viaCaps();
 const mainAt = z => { const P = ROADS[0].pts; let b = 0; for (let i = 0; i < P.length; i++) if (Math.abs(P[i][1] - z) < Math.abs(P[b][1] - z)) b = i; return b; };
 function branch(id) {   // [幹線の番号, 幹線から敷地の門までの点の列]
   const q = SITES[id], v = VIA[id], M0 = ROADS[0].pts; if (v) { const o = []; let i = M0.length - 1; for (const p of v) if (typeof p === 'string') { const R = ROADS.find(r => r.id === p).pts; i = mainAt(R[0][1]); o.push(...R.slice(1)); } else o.push(p); const l = o[o.length - 1], h = q.u * 18.5; o.push([clamp(l[0], q.x - h, q.x + h), clamp(l[1], q.z - h, q.z + h)]); return [i, o]; }
-  const z = clamp(q.z + q.half * .5, -662, 20), i = mainAt(z), s = Math.sign(M0[i][0] - q.x) || 1; if (id === 27) return [M0.length - 1, [[10, q.z + q.u * 18.5]]]; return [i, [[q.x + s * q.u * 18.5, z]]];
+  const z = clamp(q.z + q.half * .5, -662, 20), i = mainAt(z), s = Math.sign(M0[i][0] - q.x) || 1; if (id === 29) return [M0.length - 1, [[10, q.z + q.u * 18.5]]]; return [i, [[q.x + s * q.u * 18.5, z]]];
 }
 // from=-1 は街の外（手前）。side: 左側通行のずらし
 export function route(from, to, side = .5) {
@@ -102,7 +102,7 @@ function landGeometry() {
   for (let j = 0, k = 0; j < nz; j++) for (let i = 0; i < nx; i++, k++) {
     const x = X[i], z = Zs[j]; let h = H(x, z), dirt = .1, urb = .12, dm = 1e9, low = 0; const st = Math.max(i ? X[i] - X[i - 1] : 0, j ? Math.abs(Zs[j] - Zs[j - 1]) : 0);
     for (const q of SITES) { const d = rectDist(q, x, z); dm = Math.min(dm, d / (6 + q.u * 5)); if (d < -.7 * st - .4) low = Math.max(low, 2.7 * q.u); }
-    let rd = 1e9; if (x > -120 && x < 110 && z > -700) for (const R of ROADS) rd = Math.min(rd, seg(x, z, R.pts)[0] - R.w(z)); const near = Math.max(sm(1, 0, dm), sm(7, .5, rd)); dirt = .12 + .42 * near + .2 * (vn(x * .06, z * .06) - .5); urb = .1 + .6 * near; const rail = x > 60 && z > -930 ? sm(5, 2, seg(x, z, RAIL.pts)[0]) : 0;
+    let rd = 1e9; if (x > -120 && x < 110 && z > -970) for (const R of ROADS) rd = Math.min(rd, seg(x, z, R.pts)[0] - R.w(z)); const near = Math.max(sm(1, 0, dm), sm(7, .5, rd)); dirt = .12 + .42 * near + .2 * (vn(x * .06, z * .06) - .5); urb = .1 + .6 * near; const rail = x > 60 && z > -930 ? sm(5, 2, seg(x, z, RAIL.pts)[0]) : 0;
     let grass = (.68 + .3 * fbm(x * .02, z * .02)) * (1 - .40 * near) * (1 - .8 * rail), rock = h < -4.5 ? .75 : h < -1 ? .4 : sm(60, 130, h) * .25; if (z < -760 && dm < 1.6) { rock = Math.max(rock, .5 * sm(1.6, .2, dm)); grass *= .7; } P[k * 3] = x; P[k * 3 + 1] = h - low; P[k * 3 + 2] = z; G[k * 4] = clamp(grass, 0, 1) * 255; G[k * 4 + 1] = clamp(urb, 0, 1) * 255; G[k * 4 + 2] = clamp(dirt + rail * .5, 0, 1) * 255; G[k * 4 + 3] = clamp(rock, 0, 1) * 255;
     if (i && j) { const a = k - nx - 1, b = k - nx, c = k - 1; if (hs(i, j) < .5) I.push(a, c, b, b, c, k); else I.push(a, c, k, a, k, b); }
   }
@@ -130,10 +130,10 @@ export function buildLand() {
 export function hidePad(id) { const p = pads.geometry.attributes.position; for (const q of SITES) for (let k = 0; k < 4; k++) p.setY(q.id * 4 + k, q.id === id ? -400 : q.y + .03); p.needsUpdate = true; }
 
 // ---------- 敷地の建物の遠景（同じ設計図から作るので、近づいても同じ形）----------
-const TC = new Cells(12000), TP = new Plan();
+const TC = new Cells(40000), TP = new Plan();
 export function makeFar(id, gen, C, rubble, saved) {   // C を渡せば、壊れ具合のとおりに作り直す
-  const q = SITES[id], f = far[id]; let fell = null; if (!C) { TC.reset(); TC.on = {}; const r = buildSite(TP, id, gen); fell = TP.commit(TC, r); C = TC; if (saved && saved.cn === C.n) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !saved.up(i)) C.drop(i); rubble = saved.P.map(p => [p[2], p[3], p[4], p[1], shapeType[p[0]]]); } } drop(f, 'mesh'); drop(f, 'rub'); drop(f, 'low');
-  if (C.standing) { const g = farGeometry(C); g.computeBoundingSphere(); { let t = 0; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] > t) t = C.gy[i]; f.top = (t + 1) * S; } const o = f.mesh = new THREE.Mesh(g, farMat); place(o, q); o.castShadow = o.receiveShadow = true; if (!q.mega) { const g2 = coarseGeometry(C); g2.computeBoundingSphere(); const o2 = f.low = new THREE.Mesh(g2, farMat); place(o2, q); o2.visible = false; } }
+  const q = SITES[id], f = far[id]; let fell = null; if (!C) { TC.reset(); TC.on = {}; const r = buildSite(TP, id, gen); fell = TP.commit(TC, r); C = TC; if (saved && saved.cn === C.n) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !saved.up(i)) C.drop(i); if (saved.dn) C.shift(saved.dn); rubble = saved.P.map(p => [p[2], p[3], p[4], p[1], shapeType[p[0]]]); } } drop(f, 'mesh'); drop(f, 'rub'); drop(f, 'low');
+  if (C.standing) { const g = farGeometry(C); g.computeBoundingSphere(); { let t = 0; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] > t) t = C.gy[i]; f.top = (t + 1) * S; } const o = f.mesh = new THREE.Mesh(g, farMat); place(o, q); o.castShadow = o.receiveShadow = true; { const g2 = q.mega ? farGeometry(C, true) : coarseGeometry(C); g2.computeBoundingSphere(); const o2 = f.low = new THREE.Mesh(g2, farMat); place(o2, q); o2.visible = false; } }
   const list = rubble || (fell ? guess(C, fell, q) : []); if (list.length) { const o = f.rub = new THREE.Mesh(rubbleGeo(list, q.mega ? 200 : 420), farMat); place(o, q); o.castShadow = o.receiveShadow = true; } bakePad(id, C, list); show(id, id !== F.id || !live); return f;
 }
 // 重機と視点の間に入った、よその建物を透かす
@@ -143,7 +143,7 @@ let live = false; export const setLive = v => { live = v; };
 const place = (o, q) => { o.position.set(q.x, q.y, q.z); o.scale.setScalar(q.u); o.updateMatrix(); o.matrixAutoUpdate = false; W.add(o); o.updateMatrixWorld(true); }, drop = (f, k) => { if (f[k]) { W.remove(f[k]); f[k].geometry.dispose(); f[k] = null; } };
 export function show(id, v) { far[id].on = v; lod(id); }
 // 遠さに応じて、細かい形と粗い形を切り替える
-function lod(id) { const f = far[id], q = SITES[id], d = Math.hypot(wx(camera.position.x) - q.x, wz(camera.position.z) - q.z, camera.position.y * F.u) - q.half, lo = !q.mega && d > (f.lo ? 600 : 625); f.lo = lo; const m = f.on && id !== bare, ro = 1 + clamp(d, 0, 1900) / 1000; for (const o of [f.mesh, f.low, f.rub]) if (o) { o.renderOrder = ro; o.receiveShadow = d < 40; } if (f.mesh) f.mesh.visible = m && !lo; if (f.low) f.low.visible = m && lo; if (f.rub) f.rub.visible = f.on && d < (q.mega ? 420 : 170); }
+function lod(id) { const f = far[id], q = SITES[id], d = Math.hypot(wx(camera.position.x) - q.x, wz(camera.position.z) - q.z, camera.position.y * F.u) - q.half, lo = d > (q.mega ? f.lo ? 330 : 350 : f.lo ? 600 : 625); f.lo = lo; const m = f.on && id !== bare, ro = 1 + clamp(d, 0, 1900) / 1000; for (const o of [f.mesh, f.low, f.rub]) if (o) { o.renderOrder = ro; o.receiveShadow = d < 40; } if (f.mesh) f.mesh.visible = m && !lo; if (f.low) f.low.visible = m && lo; if (f.rub) f.rub.visible = f.on && d < (q.mega ? 420 : 170); }
 export function clearFar(id) { drop(far[id], 'mesh'); drop(far[id], 'rub'); drop(far[id], 'low'); bakePad(id, null, []); }
 // 足元の瓦礫（まだ入っていない敷地）
 function guess(C, fell, q) { const r = RND(q.id * 77 + 5), o = [], n = Math.min(fell.length * .4, q.mega ? 420 : 300); for (let k = 0; k < n; k++) { const i = fell[r() * fell.length | 0], t = C.type[i], x = clamp(C.x[i] + (r() - .5) * 3, -17, 17), z = clamp(C.z[i] + r() * 3.4 - .6, -17, 17); if (Math.abs(x - 12.6) < 4 && Math.abs(z - 7.6) < 4) continue; o.push([x, .12 + r() * .5, z, .22 + r() * .26, t]); } return o; }

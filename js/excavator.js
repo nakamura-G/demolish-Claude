@@ -1,5 +1,6 @@
 // ショベルカー。見た目のモデル、関節(IK)、足回り、バケットの動きをまとめる。
 import * as THREE from 'three';
+import { giantDeck } from './giant.js';
 import { mergeStatic } from './looks.js';
 import { chamfer, kit, setCyl, circ } from './kit.js';
 import { BUCKET, scaleBucket, makePose, finishPose, copyPose } from './physics.js';
@@ -285,6 +286,8 @@ export class Excavator {
     for (const s of [-1, 1]) for (const t of [.22, .33]) EX([[-.15, -.02], [.66, -.02], [.6, .3], [.4, .36], [.1, .16], [-.15, .15]], .05, dark, K, .01, s * t);
     CY(.09, .09, .86, steel, 0, 0, 0, K, 'z', 16); CY(.08, .08, .86, steel, .46, .24, 0, K, 'z', 14); V(.7, .06, .9, worn, .3, .02, 0, K);
 
+    if (this.o.giant) { giantDeck(M, H, U); cab.scale.setScalar(.5); cab.position.set(1.0, 1.32, -.95); }
+
     // ---- 油圧シリンダー ----
     this.cBoom = [cyl(.105, H), cyl(.105, H)]; this.cArm = cyl(.115, H); this.cBucket = cyl(.095, H);
     this.link1 = V(1, .09, .07, dark, 0, 0, 0, H, .01); this.link2 = V(1, .12, .34, dark, 0, 0, 0, H, .012);
@@ -294,7 +297,7 @@ export class Excavator {
 
   updateModel(time) {
     const k = this.solveIK(), R = this.root;
-    R.position.set(this.x, this.bob, this.z); R.rotation.x = this.tilt[0]; R.rotation.z = this.tilt[1];
+    R.position.set(this.x, this.bob + (this.gy || 0), this.z); R.rotation.x = this.tilt[0] + (this.sl ? this.sl[0] : 0); R.rotation.z = this.tilt[1] + (this.sl ? this.sl[1] : 0);
     this.shoes.geometry = this.shoeGeo[this.far ? 1 : 0]; this.under.rotation.y = this.track; this.house.rotation.y = this.yaw;
     this.boom.rotation.z = k.a;
     this.arm.position.set(k.kx, k.ky, 0); this.arm.rotation.z = k.b;

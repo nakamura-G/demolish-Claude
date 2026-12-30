@@ -47,7 +47,7 @@ export class Dozer {
     this.cy = [cyl(.1, G), cyl(.1, G)]; const c = this.cy.map(q => q.g); this.root.updateMatrixWorld(true); this.root.attach(this.beacon); mergeStatic(B); mergeStatic(G, [B, this.shoes, ...c]); G.attach(this.beacon); void rubber; void bolt;
   }
   updateModel(time) {
-    this.root.position.set(this.x, this.bob, this.z); this.root.rotation.set(this.tilt[0], 0, this.tilt[1]); this.g.rotation.y = this.yaw; this.blade.position.set(FRONT, this.y, 0); this.cy.forEach((c, i) => setCyl(c, 1.75, 1.5, FRONT - .28, this.y + .95, i ? .42 : -.42, .5));
+    { const sl = this.sl || [0, 0]; this.root.position.set(this.x, this.bob + (this.gy || 0), this.z); this.root.rotation.set(this.tilt[0] + sl[0], 0, this.tilt[1] + sl[1]); } this.g.rotation.y = this.yaw; this.blade.position.set(FRONT, this.y, 0); this.cy.forEach((c, i) => setCyl(c, 1.75, 1.5, FRONT - .28, this.y + .95, i ? .42 : -.42, .5));
     const n = 48, a = 1.55, R0 = .46, len = 4 * a + 2 * Math.PI * R0, o = _o; for (let s = 0; s < 2; s++) for (let i = 0; i < n; i++) { let t = ((i / n * len + this.trackPos[s]) % len + len) % len, x, y, r; if (t < 2 * a) { x = -a + t; y = .95; r = 0; } else if (t < 2 * a + Math.PI * R0) { const f = (t - 2 * a) / R0; x = a + Math.sin(f) * R0; y = .49 + Math.cos(f) * R0; r = -f; } else if (t < 4 * a + Math.PI * R0) { x = a - (t - 2 * a - Math.PI * R0); y = .03; r = Math.PI; } else { const f = (t - 4 * a - Math.PI * R0) / R0; x = -a - Math.sin(f) * R0; y = .49 - Math.cos(f) * R0; r = Math.PI - f; } o.position.set(x, y, s ? 1.12 : -1.12); o.rotation.set(0, 0, r); o.updateMatrix(); this.shoes.setMatrixAt(s * n + i, o.matrix); } this.shoes.instanceMatrix.needsUpdate = true;
     this.beacon.visible = (time * 2.2 % 1) < .5;
   }

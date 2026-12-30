@@ -1,13 +1,14 @@
-// 更地に建てる工場。瓦礫を受け入れ、砕き、分け、固めて出荷する。どの敷地の工場も裏で動き続ける
+// 更地に建てる工場。瓦礫を受け入れ、砕き、分け、固めて出荷する。世界の中でいつも動いていて、隣で解体しながら眺められる
 import * as THREE from 'three';
-import { $, clamp, rand, wrap, scene, camera, M, stage, sky, dust, snd, view, camF, look, saveZoom } from './core.js';
+import { $, clamp, rand, wrap, scene, camera, M, dust, snd, view, camF, look, saveZoom } from './core.js';
 import { SV, earn, pay, touch, flush, lotOf, emit } from './state.js';
 import { MATS, MAT_KEYS, yen, yenS, ton } from './data.js';
-import { LOTS } from './sites.js';
+import { SITES } from './sites.js';
+import * as World from './world.js';
 import { kit, chamfer, setCyl } from './kit.js';
-import { mergeStatic, photo, gearMaterial, label, L, SHAPES as H, machineShadow } from './looks.js';
+import { mergeStatic, photo, gearMaterial, label, L, SHAPES as H } from './looks.js';
 import { Truck, pileGeometry, pileMaterial } from './truck.js';
-import { SG, C, D } from './play.js';
+import * as Play from './play.js';
 import { say } from './ui.js';
 
 const N = 12, TS = 2.6, O = -N * TS / 2, DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1], ctr = (x, w = 1) => O + (x + w / 2) * TS;
@@ -16,6 +17,8 @@ export const FAC = {
   belt: { name: 'コンベア', price: 12000, s: 1, text: '指でなぞった道すじに並ぶ' }, intake: { name: '受入ホッパー', price: 300000, s: 2, edge: true, text: '現場の瓦礫をダンプが運び込む。道路に面した所に置く' }, crusher: { name: '破砕機', price: 600000, s: 2, T: .42, text: 'コンクリートを砂利に、木材をチップに砕く' }, ship: { name: '出荷場', price: 250000, s: 2, edge: true, text: '届いた物をトラックで売る。道路に面した所に置く' },
   magnet: { name: '磁力選別機', price: 1500000, s: 2, T: .3, text: '鉄だけを吸い付けて横へ出す' }, press: { name: '金属圧縮機', price: 3200000, s: 2, T: 1.0, text: '鉄と銅を固めた塊にする。値段が跳ね上がる' }, sorter: { name: '木材選別機', price: 2800000, s: 2, T: .32, text: '振動でふるい、木材だけを横へ出す' }, mill: { name: '木材加工機', price: 4500000, s: 2, T: .45, text: '木材を板材に固める' }, block: { name: 'ブロック製造機', price: 6500000, s: 2, T: .8, text: '砂利を建材ブロックに固める' },
 };
+// 土地が大きいほど設備も大きい。流す量は体積、値段はそれより少し控えめに増える
+export const vol = id => (SITES[id].u / .62) ** 3, pf = id => (SITES[id].u / .62) ** 2.35; const nice = v => { const k = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1); return Math.round(v / k) * k; }, cost = t => nice(FAC[t].price * pf(cur.id)), tierCost = t => nice(t.price * pf(cur.id));
 export const TIER = [{ kg: 35, price: 0 }, { kg: 115, price: 4000000 }, { kg: 400, price: 32000000 }, { kg: 1400, price: 240000000 }, { kg: 5000, price: 1500000000 }];
 // 品物: 瓦礫の種類(0-4)と段階(0=そのまま 1=砕いた 2=製品)。値段は元の瓦礫の何倍か
 const MUL = [[.7, 2.4, 6.5], [.7, 2.2, 5], [.8, 2.3, 5.5], [.8, 1.8, 4.5], [1, 1.8, 4.5]], NAMES = [['コンクリート片', '再生砂利', '建材ブロック'], ['れんが片', '砕石', '建材ブロック'], ['廃材', '木材チップ', '板材'], ['鉄骨・鉄筋', '鉄くず', '鉄の塊'], ['銅線', '銅くず', '銅の塊']];
@@ -50,7 +53,7 @@ class Plant {
   room(q) { return q.t === 'belt' ? !q.items.length || q.items[q.items.length - 1].p > .34 : q.in.length < 5; }
   give(q, i, r) { if (q.t === 'belt') { i.p = 0; i.f = r; q.items.push(i); } else { i.p = 0; q.in.push(i); } }
   step(dt) {
-    const S = this.S, kg0 = TIER[S.tier].kg; this.win[2] += dt;
+    const S = this.S, kg0 = TIER[S.tier].kg * vol(this.id); this.win[2] += dt;
     for (const e of this.ents) {
       if (e.t === 'belt') {
         const q = this.at(e.x + DX[e.r], e.z + DZ[e.r]), ok = q && this.takes(q, e.r); let lim = ok && this.room(q) ? 2 : .97; for (let k = 0; k < e.items.length; k++) { const i = e.items[k]; i.p = Math.min(i.p + dt * 1.55, Math.max(i.p, lim)); lim = i.p - .34; }
@@ -77,7 +80,8 @@ function draw_(kg) {   // たまっている瓦礫から、種類の割合に応
   const P = SV.pool, s = P.reduce((a, b) => a + b, 0); if (s < 5) return null; let r = Math.random() * s, m = 0; for (; m < 4 && (r -= P[m]) > 0; m++); if (P[m] < 1) m = P.indexOf(Math.max(...P)); const q = Math.min(kg, P[m]); P[m] -= q; touch(); return { m, k: 0, kg: q, p: 0, s: Math.random() };
 }
 const plants = new Map(); const plant = (id, gen = SV.gen) => { const k = gen + ':' + id; if (!plants.has(k)) plants.set(k, new Plant(id, k)); return plants.get(k); };
-let bgT = 0; export function background(dt) { bgT += dt; if (bgT < .1) return; const d = Math.min(.25, bgT); bgT = 0; for (const p of plants.values()) if (p !== cur) p.step(d); }
+let bgT = 0; export function background(dt) { bgT += dt; if (bgT < .1) return; const d = Math.min(.25, bgT); bgT = 0; for (const p of plants.values()) if (!p.live) p.step(d); }
+
 export const total = () => { let r = 0; for (const p of plants.values()) r += p.S.rate; return r; };
 export function boot() { for (const k in SV.fac) { const [g, id] = k.split(':'); if (SV.fac[k].e.length) plant(+id, +g); } }
 // 留守の間の分: 直前の流れる速さで、たまっていた瓦礫を処理したことにする（4時間まで）
@@ -86,21 +90,21 @@ export function catchUp() {
 }
 
 // ================= 見た目 =================
-let cur = null, G = null, rev = -1, ghost = null, mode = null, sel = null, trucks = [], models = new Map(), beltTop = null, statics = null; const focus = { x: 0, z: 2 }, uT = { value: 0 };
-const beltMat = photo({}, { key: 'belt', vcommon: 'attribute float aU; varying float vU2; varying vec3 vR3;', vert: 'vec3 transformed=position; vU2=aU; vR3=position;', fcommon: 'uniform float uT; varying float vU2; varying vec3 vR3;', frag: 'float f=fract(vU2*4.-uT*4.); float c=smoothstep(.0,.06,f)*smoothstep(.2,.14,f); float d=dot(pc(vR3.xz*.5,7.),vec3(.33)); pCol=mix(vec3(.022,.022,.023),vec3(.075,.074,.07),c)+d*.10*vn(vR3.xz*2.); pRough=.85;' }); beltMat.userData.uniforms = { uT };
+let cur = null, V0 = null, ghost = null, mode = null, sel = null; const views = new Map(), focus = { x: 0, z: 2 };
+const beltMat = photo({}, { key: 'belt', vcommon: 'attribute float aU; varying float vU2; varying vec3 vR3;', vert: 'vec3 transformed=position; vU2=aU; vR3=position;', fcommon: 'varying float vU2; varying vec3 vR3;', frag: 'float f=fract(vU2*4.-uT*6.2); float c=smoothstep(.0,.06,f)*smoothstep(.2,.14,f); float d=dot(pc(vR3.xz*.5,7.),vec3(.33)); pCol=mix(vec3(.022,.022,.023),vec3(.075,.074,.07),c)+d*.10*vn(vR3.xz*2.); pRough=.85;' });
 const pave = gearMaterial({ name: 'pave', layer: L.ASPHALT, rep: .2, tint: [1.55, 1.52, 1.44], grime: .12, bump: .6 }), BASE = 'BASE';
 // 品物の形
 const KIND = []; const items = []; const o = new THREE.Object3D(), Z0 = new THREE.Matrix4().makeScale(0, 0, 0);
 function itemKinds() {
-  const raw = [H.BLOCK, H.CLUSTER, H.PLANK, H.BEAM, H.CABLE], heap = (tint, layer) => [pileGeometry(1.25, 1.1, .5, 6), gearMaterial({ name: 'hp' + layer + tint[0], layer, rep: 1.1, tint, grime: .15 })], mk = (g, m, n = 260, seed) => { if (seed) g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, Math.random), 1)); const q = new THREE.InstancedMesh(g, m, n); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; q.visible = false; q.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(q); return q; };
-  const rawG = s => { const g = new THREE.BufferGeometry(); for (const k in SG[s].geo.attributes) g.setAttribute(k, SG[s].geo.attributes[k]); g.setDrawRange(0, SG[s].hi); return g; };
+  const raw = [H.BLOCK, H.CLUSTER, H.PLANK, H.BEAM, H.CABLE], heap = (tint, layer) => [pileGeometry(1.25, 1.1, .5, 6), gearMaterial({ name: 'hp' + layer + tint[0], layer, rep: 1.1, tint, grime: .15 })], mk = (g, m, n = 420, seed) => { if (seed) g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, Math.random), 1)); const q = new THREE.InstancedMesh(g, m, n); q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; q.visible = false; q.matrixAutoUpdate = false; q.instanceMatrix.setUsage(THREE.DynamicDrawUsage); World.W.add(q); return q; };
+  const rawG = s => { const g = new THREE.BufferGeometry(); for (const k in Play.SG[s].geo.attributes) g.setAttribute(k, Play.SG[s].geo.attributes[k]); g.setDrawRange(0, Play.SG[s].hi); return g; };
   const box = (w, h, d, n) => { const G2 = new THREE.Group(), K = kit(M, G2); return [G2, K, w, h, d, n]; }; void box;
   const merged = (fn) => { const g2 = new THREE.Group(); fn(kit(M, g2)); mergeStatic(g2); return g2.children.filter(c => c.material.colorWrite !== false)[0].geometry; }, all = g => { const h = new THREE.Mesh(chamfer(1, 1, 1, .1), M.rust), g2 = new THREE.Group(); g2.add(h); mergeStatic(g2); return [g, g2.children[0].material]; };
   const bale = (mat) => merged(({ V }) => { V(1.0, .72, .85, mat, 0, .37, 0, undefined, .06); for (const x of [-.28, 0, .28]) V(.035, .76, .89, M.dark, x, .37, 0, undefined, .004); for (let i = 0; i < 9; i++) { const q = V(.2 + (i % 3) * .08, .06, .3, i & 1 ? M.steel : M.rust, -.36 + (i % 3) * .34, .72, -.26 + (i / 3 | 0) * .26, undefined, .01); q.rotation.set(i, i * .7, .2); } });
   const blocks = merged(({ V }) => { for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) V(.47, .3, .43, M.conc, -.25 + i * .5, .27 + k * .32, -.23 + j * .46, undefined, .03); V(1.05, .1, .95, M.dark, 0, .06, 0, undefined, .01); });
   const wood2 = gearMaterial({ name: 'board', layer: L.TIMBER, rep: .9, tint: [1.15, 1.0, .82], grime: .15 }), boards = merged(({ V }) => { for (let k = 0; k < 5; k++) for (let j = 0; j < 3; j++) V(1.15, .1, .28, wood2, (k * 7 % 3) * .03, .16 + k * .115, -.3 + j * .3, undefined, .008); V(.1, .1, .95, M.dark, -.4, .06, 0, undefined, .008); V(.1, .1, .95, M.dark, .4, .06, 0, undefined, .008); });
   const cop = gearMaterial({ name: 'copper', layer: L.IRON, base: [.55, .23, .09], keep: .1, lum: .3, metal: .7, rough: .8, grime: .35 });
-  for (let m = 0; m < 5; m++) { const r0 = mk(rawG(raw[m]), SG[raw[m]].mat, 260, true); r0.userData.k = [.34, .34, .36, .27, .34][m]; const [hg, hm] = heap([[1.05, 1.07, 1.1], [1.25, .95, .85], [1.45, 1.15, .8], [.62, .55, .52], [1.5, .75, .4]][m], [L.FRAC, L.BRICK, L.TIMBER, L.RUST, L.IRON][m]), r1 = mk(hg, hm); r1.userData.k = 1; const p = m <= 1 ? blocks : m === 2 ? boards : m === 3 ? bale(M.rust) : bale(cop), [g, mt] = all(p), r2 = mk(g, mt); r2.userData.k = 1; KIND[m] = [r0, r1, r2]; }
+  for (let m = 0; m < 5; m++) { const r0 = mk(rawG(raw[m]), Play.SG[raw[m]].mat, 420, true); r0.userData.k = [.34, .34, .36, .27, .34][m]; const [hg, hm] = heap([[1.05, 1.07, 1.1], [1.25, .95, .85], [1.45, 1.15, .8], [.62, .55, .52], [1.5, .75, .4]][m], [L.FRAC, L.BRICK, L.TIMBER, L.RUST, L.IRON][m]), r1 = mk(hg, hm); r1.userData.k = 1; const p = m <= 1 ? blocks : m === 2 ? boards : m === 3 ? bale(M.rust) : bale(cop), [g, mt] = all(p), r2 = mk(g, mt); r2.userData.k = 1; KIND[m] = [r0, r1, r2]; }
 }
 const sign = (t, c = '#27483a') => new THREE.MeshStandardMaterial({ map: label(t, 512, 120, '#e9e4d2', c, '900 78px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .7 });
 // 設備の模型。前(+x)が出口。幅 5.2 四方
@@ -133,55 +137,104 @@ function build(t) {
   if (t !== 'ship') { an.lamp = CY(.09, .09, .18, red.clone(), -2.1, 1.0 + (t === 'intake' ? 1.6 : 0), -2.15, g); keep.push(an.lamp); }
   mergeStatic(g, keep); return { g, an };
 }
-function rebuildScene() {
-  rev = cur.rev; for (const [e, m] of models) if (!cur.ents.includes(e)) { G.remove(m.g); models.delete(e); } for (const e of cur.ents) if (e.t !== 'belt' && !models.has(e)) { const m = build(e.t); m.g.position.set(ctr(e.x, 2), 0, ctr(e.z, 2)); m.g.rotation.y = -(e.t === 'intake' || e.t === 'ship' ? facing(e) : e.r) * Math.PI / 2; G.add(m.g); models.set(e, m); }
+// ---------- 工場1つ分の見た目。世界の中の、その敷地に置く ----------
+const yard = gearMaterial({ name: 'yard', layer: L.ASPHALT, rep: .3, tint: [.66, .66, .65], grime: .22, bump: .8 });
+class View {
+  constructor(p) {
+    this.p = p; this.q = SITES[p.id]; this.rev = -1; this.models = new Map(); this.trucks = []; const G = this.G = new THREE.Group(); G.position.set(this.q.x, this.q.y, this.q.z); G.scale.setScalar(this.q.u); World.W.add(G);
+    const pv = new THREE.Mesh(new THREE.PlaneGeometry(N * TS + .8, N * TS + .8).rotateX(-Math.PI / 2), pave); pv.position.y = .055; pv.receiveShadow = true; G.add(pv);
+    for (const [w, d, x, z] of [[41.6, 5.0, 0, 18.4], [41.6, 5.0, 0, -18.4], [5.0, 31.8, 18.4, 0], [5.0, 31.8, -18.4, 0]]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), yard); q.position.set(x, .05, z); q.receiveShadow = true; G.add(q); }
+    const P = []; for (let i = 0; i <= N; i++) { const a = O + i * TS; P.push(a, .08, O, a, .08, -O, O, .08, a, -O, .08, a); } const gl = this.grid = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x2c2a26, transparent: true, opacity: .32 })); gl.geometry.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); gl.visible = false; G.add(gl);
+    const pg = new THREE.Group(), K = kit(M, pg); for (const [x, z] of [[-16.2, -16.2], [16.2, -16.2], [-16.2, 16.2], [16.2, 16.2]]) { K.CY(.1, .14, 7, M.dark, x, 3.5, z, pg, 'y', 10); K.V(1.3, .3, .5, M.dark, x * .97, 7, z * .97, pg); K.V(1.2, .05, .4, M.lamp, x * .97, 6.83, z * .97, pg); } mergeStatic(pg); G.add(pg); this.rebuild();
+  }
+  rebuild() { rebuildScene(this); solids(); }
+  drop() { World.W.remove(this.G); for (const t of this.trucks) t.free(); }
+}
+function rebuildScene(v) {
+  const cur = v.p, G = v.G, models = v.models; let statics = v.statics, beltTop = v.beltTop;
+  v.rev = cur.rev; for (const [e, m] of models) if (!cur.ents.includes(e)) { G.remove(m.g); models.delete(e); } for (const e of cur.ents) if (e.t !== 'belt' && !models.has(e)) { const m = build(e.t); m.g.position.set(ctr(e.x, 2), 0, ctr(e.z, 2)); m.g.rotation.y = -(e.t === 'intake' || e.t === 'ship' ? facing(e) : e.r) * Math.PI / 2; G.add(m.g); models.set(e, m); }
   for (const [e, m] of models) { const y = -facing(e) * Math.PI / 2; m.g.rotation.y = y; m.g.updateMatrixWorld(true); }
   // コンベア: 枠と脚は1つにまとめ、動く面だけ別の素材にする
   if (statics) { G.remove(statics); statics.traverse(q => q.geometry && q.geometry.dispose()); } if (beltTop) { G.remove(beltTop); beltTop.geometry.dispose(); } statics = new THREE.Group(); const box = (w, h, d, m, x, y, z, ry) => { const q = new THREE.Mesh(chamfer(w, h, d, .02), m); q.position.set(x, y, z); q.rotation.y = ry; q.castShadow = q.receiveShadow = true; statics.add(q); }, P = [], Nn = [], U = [], I = [];
   for (const e of cur.ents) {
-    if (e.t !== 'belt') continue; const f = feed(e), x = ctr(e.x), z = ctr(e.z), c = curve(e, f), n = f === e.r ? 1 : 6, w = .72, k0 = P.length / 3; for (let i = 0; i <= n; i++) { const p = c(i / n), s = [-p[3], p[2]]; for (const q of [-1, 1]) { P.push(p[0] + s[0] * w * q, 1.0, p[1] + s[1] * w * q); Nn.push(0, 1, 0); U.push(i / n); } } for (let i = 0; i < n; i++) { const a = k0 + i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    if (e.t !== 'belt') continue; const f = feed(cur, e), x = ctr(e.x), z = ctr(e.z), c = curve(e, f), n = f === e.r ? 1 : 6, w = .72, k0 = P.length / 3; for (let i = 0; i <= n; i++) { const p = c(i / n), s = [-p[3], p[2]]; for (const q of [-1, 1]) { P.push(p[0] + s[0] * w * q, 1.0, p[1] + s[1] * w * q); Nn.push(0, 1, 0); U.push(i / n); } } for (let i = 0; i < n; i++) { const a = k0 + i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     if (f === e.r) { const ry = -e.r * Math.PI / 2, sx = -DZ[e.r], sz = DX[e.r]; for (const s of [-1, 1]) box(TS + .02, .3, .1, M.green, x + sx * s * .8, .97, z + sz * s * .8, ry); box(TS, .06, 1.4, M.dark, x, .86, z, ry); for (const s of [-1, 1]) box(.14, .86, .14, M.dark, x + sx * s * .72, .43, z + sz * s * .72, ry); if ((e.x + e.z) % 2) box(.1, .1, 1.5, M.steel, x, .55, z, ry); }
     else { const cxz = [x + (DX[e.r] - DX[f]) * TS / 2, z + (DZ[e.r] - DZ[f]) * TS / 2], a0 = Math.atan2(z - DZ[f] * TS / 2 - cxz[1], x - DX[f] * TS / 2 - cxz[0]), da = wrap(Math.atan2(z + DZ[e.r] * TS / 2 - cxz[1], x + DX[e.r] * TS / 2 - cxz[0]) - a0); for (const R of [TS / 2 + .8, TS / 2 - .8]) for (let i = 0; i < 4; i++) { const a = a0 + da * (i + .5) / 4; box(.1, .3, R * Math.abs(da) / 4 + .06, M.green, cxz[0] + Math.cos(a) * R, .97, cxz[1] + Math.sin(a) * R, -a); } box(1.2, .06, 1.2, M.dark, x, .86, z, 0); box(.2, .86, .2, M.dark, x, .43, z, 0); }
   }
-  mergeStatic(statics); G.add(statics); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(U, 1)); g.setIndex(I); beltTop = new THREE.Mesh(g, beltMat); beltTop.receiveShadow = true; beltTop.frustumCulled = false; beltTop.visible = P.length > 0; G.add(beltTop); fleet();
+  mergeStatic(statics); G.add(statics); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('aU', new THREE.Float32BufferAttribute(U, 1)); g.setIndex(I); beltTop = new THREE.Mesh(g, beltMat); beltTop.receiveShadow = true; beltTop.frustumCulled = false; beltTop.visible = P.length > 0; G.add(beltTop); v.statics = statics; v.beltTop = beltTop; for (const e of cur.ents) if (e.t === 'belt') e.c = curve(e, feed(cur, e)); G.updateMatrixWorld(true); fleet(v);
 }
 const facing = e => e.t === 'intake' ? (e.road + 2) & 3 : e.t === 'ship' ? e.road : e.r;
 // 曲がり角: 後ろから来ていなければ、横から来ている向きにつなぐ
-function feed(e) { const back = cur.at(e.x - DX[e.r], e.z - DZ[e.r]), src = (q, r) => q && (q.t === 'belt' ? q.r === r : q.t !== 'ship' && (facing(q) === r || (['magnet', 'sorter'].includes(q.t) && (((q.r + 1) & 3) === r || ((q.r + 3) & 3) === r)))); if (src(back, e.r)) return e.r; for (const r of [(e.r + 1) & 3, (e.r + 3) & 3]) if (src(cur.at(e.x - DX[r], e.z - DZ[r]), r)) return r; return e.r; }
+function feed(cur, e) { const back = cur.at(e.x - DX[e.r], e.z - DZ[e.r]), src = (q, r) => q && (q.t === 'belt' ? q.r === r : q.t !== 'ship' && (facing(q) === r || (['magnet', 'sorter'].includes(q.t) && (((q.r + 1) & 3) === r || ((q.r + 3) & 3) === r)))); if (src(back, e.r)) return e.r; for (const r of [(e.r + 1) & 3, (e.r + 3) & 3]) if (src(cur.at(e.x - DX[r], e.z - DZ[r]), r)) return r; return e.r; }
 function curve(e, f) { const x = ctr(e.x), z = ctr(e.z), h = TS / 2; if (f === e.r) return t => [x + DX[f] * (t - .5) * TS, z + DZ[f] * (t - .5) * TS, DX[f], DZ[f]]; const cx = x + (DX[e.r] - DX[f]) * h, cz = z + (DZ[e.r] - DZ[f]) * h, a0 = Math.atan2(z - DZ[f] * h - cz, x - DX[f] * h - cx), da = wrap(Math.atan2(z + DZ[e.r] * h - cz, x + DX[e.r] * h - cx) - a0), s = Math.sign(da); return t => { const a = a0 + da * t; return [cx + Math.cos(a) * h, cz + Math.sin(a) * h, -Math.sin(a) * s, Math.cos(a) * s]; }; }
 
-// ---------- トラック: 受入と出荷に1台ずつ ----------
-function fleet() { const E = cur.ents.filter(e => FAC[e.t].edge); while (trucks.length < E.length) trucks.push(new Truck(M, scene, trucks.length & 1 ? M.green : null)); trucks.forEach((t, i) => { t.root.visible = i < E.length; const e = E[i]; if (e && t.e !== e) { t.e = e; t.s = 0; t.t = Math.random() * .5; t.setFill(e.t === 'intake' ? 1 : 0); } if (!e) t.e = null; }); }
-function drive(t, dt) {
-  const e = t.e; if (!e) return; const r = e.road, R = 18.6, along = r & 1 ? ctr(e.x, 2) : ctr(e.z, 2), inn = e.t === 'intake', K = .92, sgn = r === 0 || r === 3 ? 1 : -1; let s = 0, mv = 0; const has = SV.pool.reduce((a, b) => a + b, 0) > 5;
-  if (t.s === 0) { t.t += dt / 4; const k = 1 - (1 - Math.min(1, t.t)) ** 2; s = 52 * (1 - k); mv = 26 * (1 - Math.min(1, t.t)) * dt; if (t.t >= 1) { t.s = 1; t.t = 0; } }
-  else if (t.s === 1) { t.t += dt; if (inn) { t.tip = Math.min(.85, t.t * .5); t.setFill(Math.max(0, 1 - t.t * .32)); if (t.t > .4 && t.t < 3 && Math.random() < .5) dust.add(...pos(r, R - 3.2, along, 1.6), rand(1, 2), .35, 1.4, 0, .6, 0); if (t.t > 3.6 && has) { t.s = 2; t.t = 0; } } else { const f = Math.min(1, (e.n - (t.n0 || 0)) / 26); t.setFill(f); if (f >= 1) { t.s = 2; t.t = 0; t.n0 = e.n; } } }
-  else { t.t += dt / 4.6; t.tip = Math.max(0, t.tip - dt * .6); const k = t.t * t.t; s = -60 * k; mv = 26 * t.t * dt; if (t.t >= 1) { t.s = 0; t.t = 0; t.tip = 0; t.setFill(inn && has ? 1 : 0); t.n0 = e.n; } }
-  const p = pos(r, R, along + s * sgn, 0), yaw = Math.atan2(sgn * (r & 1 ? 0 : 1), 0) || 0; void yaw; const dirx = r & 1 ? -sgn : 0, dirz = r & 1 ? 0 : -sgn; t.place(p[0], 0, p[2], Math.atan2(-dirz, dirx), K, mv);
+// ---------- トラック: 受入と出荷に1台ずつ。世界の道を走る ----------
+const pool = [], MAXT = 9;
+function getTruck() { let t = pool.find(q => !q.busy); if (!t && pool.length < MAXT) { t = { T: new Truck(M, World.W, pool.length & 1 ? M.green : null), busy: false }; pool.push(t); } if (t) { t.busy = true; t.T.root.visible = true; } return t; }
+class Haul {
+  constructor(v, e) { this.v = v; this.e = e; this.k = clamp(v.q.u * .92, .57, 2.6); this.s = 'wait'; this.t = Math.random() * 3; this.d = 0; this.P = null; this.fill = 0; this.tip = 0; this.tr = null; this.n0 = e.n; }
+  free() { if (this.tr) { this.tr.busy = false; this.tr.T.root.visible = false; this.tr = null; } }
+  // 道すじ: 道 → 敷地の外周 → 設備の横
+  plan(out) {
+    const e = this.e, q = this.v.q, r = e.road, R = 18.5, al = r & 1 ? ctr(e.x, 2) : ctr(e.z, 2), st = r === 0 ? [R, al] : r === 2 ? [-R, al] : r === 1 ? [al, R] : [al, -R], src = e.t === 'intake' && Play.G.on && !Play.G.done && Play.G.id !== q.id ? Play.G.id : -1;
+    const A = World.route(src, q.id, this.k * .75), g = A[A.length - 1], ring = ringPath((g[0] - q.x) / q.u, (g[1] - q.z) / q.u, st[0], st[1], R).map(p => [q.x + p[0] * q.u, q.z + p[1] * q.u]), P = [...A, ...ring]; if (out) P.reverse(); this.set(P);
+  }
+  set(P) { const L2 = [0]; for (let i = 1; i < P.length; i++) L2.push(L2[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); this.P = P; this.L = L2; this.i = 0; this.d = 0; }
+  at(d) { const { P, L } = this; let i = Math.min(this.i, P.length - 2); while (i < P.length - 2 && L[i + 1] < d) i++; while (i > 0 && L[i] > d) i--; this.i = i; const t = clamp((d - L[i]) / (L[i + 1] - L[i] || 1), 0, 1); return [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t]; }
+  step(dt) {
+    const inn = this.e.t === 'intake', has = SV.pool.reduce((a, b) => a + b, 0) > 5;
+    if (this.s === 'wait') { this.free(); this.t -= dt; if (this.t <= 0 && (!inn || has)) { this.tr = getTruck(); if (!this.tr) { this.t = 3; return; } this.plan(false); this.s = 'in'; this.fill = inn ? 1 : 0; this.tip = 0; this.v0 = 0; this.yaw = undefined; if (!this.first) { this.first = 1; this.d = this.L[this.L.length - 1] * Math.random() * .8; } } return; }
+    let mv = 0; if (this.s === 'load') { this.t += dt; if (inn) { this.tip = Math.min(.85, this.t * .5); this.fill = Math.max(0, 1 - this.t * .32); if (this.t > 3.6) this.go(); } else { this.fill = Math.min(1, (this.e.n - this.n0) / 22); if (this.fill >= 1 || (this.t > 60 && this.fill > .1)) { this.n0 = this.e.n; this.go(); } } }
+    else {
+      const E = this.L[this.L.length - 1], f = this.at(Math.min(E, this.d + 6 * this.k)), pl = Play.ex, near = Math.hypot(f[0] - World.wx(pl.x), f[1] - World.wz(pl.z)) < 3.6 * this.k + pl.K * World.F.u * 2.2, want = near ? 0 : Math.min(11 * Math.sqrt(this.k), Math.sqrt(Math.max(0, E - this.d) * 5) + .25);   // 重機が前に居れば止まって待つ
+      this.v0 += clamp(want - this.v0, -14 * dt, 5 * dt); mv = this.v0 * dt; this.d += mv; this.tip = Math.max(0, this.tip - dt * .6); if (this.d >= E - .06) { if (this.s === 'in') { this.s = 'load'; this.t = 0; } else { this.s = 'wait'; this.t = 1 + Math.random() * 2; this.free(); return; } }
+    }
+    const T = this.tr && this.tr.T; if (!T) return; const k = this.k, a = this.at(Math.max(0, this.d - 1.9 * k)), b = this.at(this.d + 1.9 * k), ya = World.ground(a[0], a[1]), yb = World.ground(b[0], b[1]); if (Math.hypot(b[0] - a[0], b[1] - a[1]) > .2) { const w = Math.atan2(-(b[1] - a[1]), b[0] - a[0]); this.yaw = this.yaw === undefined ? w : this.yaw + wrap(w - this.yaw) * Math.min(1, dt * 7); }
+    T.tip = this.tip; T.setFill(this.fill); T.place((a[0] + b[0]) / 2, (ya + yb) / 2 + .06, (a[1] + b[1]) / 2, this.yaw || 0, k, mv); T.root.rotation.z = Math.atan2(yb - ya, 3.8 * k);
+  }
+  go() { this.s = 'out'; this.v0 = 0; this.plan(true); }
 }
-const pos = (r, d, a, y) => r === 0 ? [d, y, a] : r === 2 ? [-d, y, a] : r === 1 ? [a, y, d] : [a, y, -d];
+// 敷地の外周を、近いほうへ回る
+function ringPath(x0, z0, x1, z1, R) {
+  const per = (x, z) => { const m = Math.max(Math.abs(x), Math.abs(z)) || 1; x = x / m * R; z = z / m * R; return z >= R - 1e-6 && x > -R ? (x + R) / (2 * R) : x >= R - 1e-6 ? 1 + (R - z) / (2 * R) : z <= -R + 1e-6 ? 2 + (R - x) / (2 * R) : 3 + (z + R) / (2 * R); }, pt = s => { s = ((s % 4) + 4) % 4; const k = Math.floor(s), t = (s - k) * 2 * R - R; return k === 0 ? [t, R] : k === 1 ? [R, -t] : k === 2 ? [-t, -R] : [-R, t]; };
+  const a = per(x0, z0), b = per(x1, z1); let d = ((b - a) % 4 + 4) % 4; if (d > 2) d -= 4; const o = [pt(a)], n = Math.max(2, Math.ceil(Math.abs(d) * 9)); for (let i = 1; i < n; i++) o.push(pt(a + d * i / n)); o.push([x1, z1]); return o;
+}
+function fleet(v) { const E = v.p.ents.filter(e => FAC[e.t].edge); v.trucks = v.trucks.filter(t => { if (E.includes(t.e)) return true; t.free(); return false; }); for (const e of E) if (!v.trucks.some(t => t.e === e)) v.trucks.push(new Haul(v, e)); }
 
-// ---------- 出入り ----------
+// ---------- 出入り（建てる時だけ、上から見下ろす）----------
 export function enter(id) {
-  const l = lotOf(id); if (l.st !== 'fac') { l.st = 'fac'; touch(); } SV.lot = id; cur = plant(id); sky.y = -1; sky.step(C, D, true); stage.setLook(LOTS[id].d, 1.15); stage.city(id); stage.cutGround(false); stage.fillMask(true); stage.growWeeds(null, id + 3, true); stage.fence.visible = false; if (!KIND.length) itemKinds();
-  if (!G) { G = new THREE.Group(); scene.add(G); const p = new THREE.Mesh(new THREE.PlaneGeometry(N * TS + .8, N * TS + .8).rotateX(-Math.PI / 2), pave); p.position.y = .02; p.receiveShadow = true; G.add(p); const rd = gearMaterial({ name: 'yard', layer: L.ASPHALT, rep: .3, tint: [.66, .66, .65], grime: .22, bump: .8 }); for (const [w, d, x, z] of [[46, 5.4, 0, 18.6], [46, 5.4, 0, -18.6], [5.4, 32, 18.6, 0], [5.4, 32, -18.6, 0]]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), rd); q.position.set(x, .012, z); q.receiveShadow = true; G.add(q); } const gl = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x2c2a26, transparent: true, opacity: .32 })), P = []; for (let i = 0; i <= N; i++) { const a = O + i * TS; P.push(a, .04, O, a, .04, -O, O, .04, a, -O, .04, a); } gl.geometry.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); G.add(gl); G.grid = gl; for (const [x, z] of [[-16.4, -16.4], [16.4, -16.4], [-16.4, 16.4], [16.4, 16.4]]) { const K = kit(M, G); K.CY(.1, .14, 7, M.dark, x, 3.5, z, G, 'y', 10); K.V(1.3, .3, .5, M.dark, x * .97, 7, z * .97, G); K.V(1.2, .05, .4, M.lamp, x * .97, 6.83, z * .97, G); } }
-  G.visible = true; for (const m of models.values()) G.remove(m.g); models.clear(); rev = -1; for (const t of trucks) t.e = null; rebuildScene(); view.yaw = 0; focus.x = 0; focus.z = 3; camF.set(1e9, 0, 0); stage.truck.root.visible = false; setMode(null); palette(); hud(); machineShadow(999, 999, 1, 0); machineShadow(999, 999, 1, 0, 1); if (!cur.ents.length) say('<b>おまかせ増設</b>で、最初のラインがそろいます', 7);
+  const l = lotOf(id); if (l.st !== 'fac') { l.st = 'fac'; touch(); } cur = plant(id); V0 = viewOf(cur); V0.grid.visible = true; view.yaw = 0; focus.x = 0; focus.z = 2; view.glide = 1.6; setMode(null); palette(); hud(); if (!cur.ents.length) say('<b>おまかせ増設</b>で、最初のラインがそろいます', 7);
 }
-export function leave() { if (!cur) return; cur.store(); cur = null; setMode(null); G.visible = false; for (const k of KIND) for (const m of k) m.visible = false; for (const t of trucks) t.root.visible = false; stage.fence.visible = true; stage.truck.root.visible = true; }
+export function leave() { if (!cur) return; cur.store(); V0.grid.visible = false; setMode(null); cur = V0 = null; view.glide = 1.6; $('pal').innerHTML = $('fbar').innerHTML = ''; }
+const viewOf = p => { if (!KIND.length) itemKinds(); if (!views.has(p)) views.set(p, new View(p)); return views.get(p); };
+export function reset() { for (const v of views.values()) v.drop(); views.clear(); plants.clear(); boot(); }
+// 設備にぶつかる: 計算の中心がこの工場の敷地にある時だけ
+export function solids() { const o = Play.env.solids; o.length = 0; const p = plants.get(SV.gen + ':' + World.F.id); if (p) for (const e of p.ents) if (e.t !== 'belt') o.push([ctr(e.x, 2), ctr(e.z, 2), TS * .98, TS * .98]); }
 
-// ---------- 毎コマ ----------
+// ---------- 毎コマ。見えている工場だけ細かく動かす ----------
+export const hear = { hum: 0, belt: 0 }; const cp = new THREE.Vector3();
 export function update(dt, time) {
-  if (!cur) return; if (dt) cur.step(Math.min(dt, .1)); background(dt); if (rev !== cur.rev) rebuildScene(); uT.value += dt * 1.55; let act = 0;
-  for (const [e, m] of models) { const a = m.an, k = e.act; act += k; e.spin += dt * (1 + k * 6); if (a.fly) for (const f of a.fly) f.rotation.z = -e.spin; if (a.drum) for (const f of a.drum) f.rotation.x = e.spin; if (a.saw) for (const f of a.saw) f.rotation.z = -e.spin * 3; if (a.deck) { a.deck.position.y = 2.05 + Math.sin(time * 60) * .025 * k; a.deck.position.x = Math.cos(time * 60) * .025 * k; } if (a.ram) { const q = e.T > 0 ? Math.sin(Math.min(1, 1 - e.T / FAC.press.T) * Math.PI) : 0; a.ram.position.x = -.6 + q * 1.5; if (q > .97 && !e.hit) { e.hit = 1; snd.stamp(); } if (q < .5) e.hit = 0; } if (a.mold) { const q = e.T > 0 ? Math.min(1, Math.sin(Math.min(1, 1 - e.T / FAC.block.T) * Math.PI) * 1.4) : 0; a.mold.position.y = 2.5 - q * .85 + (q > .95 ? Math.sin(time * 70) * .015 : 0); if (q > .97 && !e.hit) { e.hit = 1; snd.stamp(); } if (q < .5) e.hit = 0; } if (a.pile) { const f = clamp(SV.pool.reduce((s, v) => s + v, 0) / (TIER[cur.S.tier].kg * 60), 0, 1); a.pile.scale.y += (f - a.pile.scale.y) * .05; a.pile.visible = f > .01; } if (a.lamp) a.lamp.visible = k < .05 || time * 4 % 1 < .55; if (a.mouth && k > .5 && Math.random() < .06) { const p = m.g.localToWorld(new THREE.Vector3(...a.mouth)); dust.add(p.x, p.y, p.z, rand(1, 1.8), .15, 1.8, rand(-.3, .3), .5, rand(-.3, .3)); } }
-  for (const t of trucks) drive(t, dt); drawItems(time); look(dt || .016, focus.x, .6, focus.z, 35, .16, 0); view.base = .82; view.trauma = 0;
-  snd.frame({ scrape: 0, rumble: 0, crush: clamp(act / 6, 0, .6), track: 0, load: .2, arm: 0, engine: .5, pitch: .8, hum: clamp(act / 5, 0, 1), belt: clamp(cur.ents.length / 20, 0, 1) }); if (ghost) ghost.position.y = .02 + Math.sin(time * 5) * .03;
-}
-function drawItems() {
-  const n = KIND.map(k => k.map(() => 0)), put = (i, x, y, z, ry, s = 1) => { const m = KIND[i.m][i.k], c = n[i.m][i.k]; if (c >= 260) return; n[i.m][i.k]++; o.position.set(x, y, z); o.rotation.set(0, ry + (i.k ? 0 : i.s * 6), 0); o.scale.setScalar(m.userData.k * s); o.updateMatrix(); m.setMatrixAt(c, o.matrix); };
-  for (const e of cur.ents) { if (e.t === 'belt') { const c = e.c && e.cr === rev ? e.c : (e.cr = rev, e.c = curve(e, feed(e))); for (const i of e.items) { const p = c(Math.min(1, i.p)); put(i, p[0], i.k ? 1.0 : 1.22, p[1], -Math.atan2(p[3], p[2])); } } else if (e.t === 'ship' && e.last) { const m = models.get(e); if (!m) continue; const q = Math.min(12, e.n - (trucks.find(t => t.e === e)?.n0 || 0)); for (let k = 0; k < q; k++) { const v = V3.set(-1.5 + (k % 3) * 1.35, .5 + (k / 9 | 0) * .85, -1.4 + ((k / 3 | 0) % 3) * 1.35).applyMatrix4(m.g.matrixWorld); put({ ...e.last, s: k * .37 }, v.x, v.y + (e.last.k ? 0 : .25), v.z, m.g.rotation.y); } } }
+  background(dt); hear.hum = hear.belt = 0; const cx = World.wx(camera.position.x), cz = World.wz(camera.position.z), cy = camera.position.y * World.F.u + World.F.y, E = camera.matrixWorld.elements, n = KIND.map(k => k.map(() => 0));
+  for (const p of plants.values()) {
+    if (!p.ents.length && p !== cur) { p.live = false; if (views.has(p)) views.get(p).G.visible = false; continue; } const v = viewOf(p), q = v.q, d = Math.hypot(cx - q.x, cy - q.y, cz - q.z) / q.u, ahead = (q.x - cx) * -E[8] + (q.y - cy) * -E[9] + (q.z - cz) * -E[10]; if (v.rev !== p.rev) v.rebuild();
+    p.live = d < 300 && ahead > -26 * q.u; v.G.visible = d < 900; if (!p.live) { for (const t of v.trucks) if (t.s !== 'wait') t.step(dt); continue; }
+    if (dt) p.step(Math.min(dt, .1)); const act = animate(v, dt, time), near = clamp(1.2 - d / 90, 0, 1); hear.hum = Math.max(hear.hum, clamp(act / 5, 0, 1) * near); hear.belt = Math.max(hear.belt, clamp(p.ents.length / 20, 0, 1) * near); for (const t of v.trucks) t.step(dt); drawItems(v, n);
+  }
   KIND.forEach((k, a) => k.forEach((m, b) => { m.count = n[a][b]; m.visible = m.count > 0; if (m.count) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; } }));
+  if (!cur) return; view.base = .92; view.floor = null; look(dt || .016, focus.x, .6, focus.z, 36, 0, 0, true); view.trauma = 0;
+  snd.frame({ scrape: 0, rumble: 0, crush: .3 * hear.hum, track: 0, load: .2, arm: 0, engine: 0, pitch: .8, hum: hear.hum, belt: hear.belt }); if (ghost) ghost.position.y = .02 + Math.sin(time * 5) * .03;
 }
-const V3 = new THREE.Vector3();
+function animate(v, dt, time) {
+  let act = 0; const p0 = v.p; for (const [e, m] of v.models) {
+    const a = m.an, k = e.act; act += k; e.spin += dt * (1 + k * 6); if (a.fly) for (const f of a.fly) f.rotation.z = -e.spin; if (a.drum) for (const f of a.drum) f.rotation.x = e.spin; if (a.saw) for (const f of a.saw) f.rotation.z = -e.spin * 3; if (a.deck) { a.deck.position.y = 2.05 + Math.sin(time * 60) * .025 * k; a.deck.position.x = Math.cos(time * 60) * .025 * k; }
+    if (a.ram) { const q = e.T > 0 ? Math.sin(Math.min(1, 1 - e.T / FAC.press.T) * Math.PI) : 0; a.ram.position.x = -.6 + q * 1.5; if (q > .97 && !e.hit) { e.hit = 1; if (cur === p0) snd.stamp(); } if (q < .5) e.hit = 0; } if (a.mold) { const q = e.T > 0 ? Math.min(1, Math.sin(Math.min(1, 1 - e.T / FAC.block.T) * Math.PI) * 1.4) : 0; a.mold.position.y = 2.5 - q * .85 + (q > .95 ? Math.sin(time * 70) * .015 : 0); if (q > .97 && !e.hit) { e.hit = 1; if (cur === p0) snd.stamp(); } if (q < .5) e.hit = 0; }
+    if (a.pile) { const f = clamp(SV.pool.reduce((s, w) => s + w, 0) / (TIER[p0.S.tier].kg * vol(p0.id) * 60), 0, 1); a.pile.scale.y += (f - a.pile.scale.y) * .05; a.pile.visible = f > .01; } if (a.lamp) a.lamp.visible = k < .05 || time * 4 % 1 < .55; if (a.mouth && k > .5 && Math.random() < .06) { const p = m.g.localToWorld(cp.set(...a.mouth)), s = v.q.u / World.F.u; dust.add(p.x, p.y, p.z, rand(1, 1.8) * s, .15, 1.8, rand(-.3, .3) * s, .5 * s, rand(-.3, .3) * s); }
+  } return act;
+}
+function drawItems(v, n) {
+  const q = v.q, u = q.u, put = (i, x, y, z, ry, s = 1) => { const m = KIND[i.m][i.k], c = n[i.m][i.k]; if (c >= 420) return; n[i.m][i.k]++; o.position.set(q.x + x * u, q.y + y * u, q.z + z * u); o.rotation.set(0, ry + (i.k ? 0 : i.s * 6), 0); o.scale.setScalar(m.userData.k * s * u); o.updateMatrix(); m.setMatrixAt(c, o.matrix); };
+  for (const e of v.p.ents) { if (e.t === 'belt') { const c = e.c; if (c) for (const i of e.items) { const p = c(Math.min(1, i.p)); put(i, p[0], i.k ? 1.0 : 1.22, p[1], -Math.atan2(p[3], p[2])); } } else if (e.t === 'ship' && e.last) { const m = v.models.get(e); if (!m) continue; const w = Math.min(12, e.n - (v.trucks.find(t => t.e === e)?.n0 || 0)), a = m.g.rotation.y, c = Math.cos(a), s = Math.sin(a); for (let k = 0; k < w; k++) { const X = -1.5 + (k % 3) * 1.35, Y = .5 + (k / 9 | 0) * .85, Z = -1.4 + ((k / 3 | 0) % 3) * 1.35; put({ ...e.last, s: k * .37 }, m.g.position.x + X * c + Z * s, Y + (e.last.k ? 0 : .25), m.g.position.z - X * s + Z * c, a); } } }
+}
 
 // ---------- 建てる ----------
 const ray = new THREE.Raycaster(), v2 = new THREE.Vector2(), ptr = new Map(); let one = null;
@@ -200,19 +253,20 @@ export const touchIn = {
   up(e) { ptr.delete(e.pointerId); if (!one || one.id !== e.pointerId) return; if (one.far < 9 && mode !== 'belt') { const t = tile(e.clientX, e.clientY, ghost ? 2 : 1); if (ghost) moveGhost(...t); else { sel = cur.at(...t); snd.tick(); bar(); } } one = null; }, clear() { ptr.clear(); one = null; }, get n() { return ptr.size; },
 };
 function lay(a, b) {   // コンベアを1マスずつ。次のマスへ向ける
-  const r = b ? (b[0] > a[0] ? 0 : b[0] < a[0] ? 2 : b[1] > a[1] ? 1 : 3) : (one && one.dir) ?? 0; const one2 = (x, z, dir) => { const q = cur.at(x, z); if (q) { if (q.t === 'belt' && b && q.r !== dir) { q.r = dir; cur.rev++; cur.store(); } return; } if (x < 0 || z < 0 || x >= N || z >= N) return; if (!pay(FAC.belt.price)) { say('お金が足りません', 2); return; } cur.put('belt', x, z, dir); snd.clank(); }; if (one) one.dir = r; one2(a[0], a[1], r); if (b) one2(b[0], b[1], r); hud();
+  const r = b ? (b[0] > a[0] ? 0 : b[0] < a[0] ? 2 : b[1] > a[1] ? 1 : 3) : (one && one.dir) ?? 0; const one2 = (x, z, dir) => { const q = cur.at(x, z); if (q) { if (q.t === 'belt' && b && q.r !== dir) { q.r = dir; cur.rev++; cur.store(); } return; } if (x < 0 || z < 0 || x >= N || z >= N) return; if (!pay(cost('belt'))) { say('お金が足りません', 2); return; } cur.put('belt', x, z, dir); snd.clank(); }; if (one) one.dir = r; one2(a[0], a[1], r); if (b) one2(b[0], b[1], r); hud();
 }
-const nextPlan = () => PLAN[cur.S.plan || 0], planCost = p => p.add.reduce((s, a) => s + FAC[a[0]].price, 0);
+const nextPlan = () => PLAN[cur.S.plan || 0], planCost = p => p.add.reduce((s, a) => s + cost(a[0]), 0);
 function planOk(p) { const cut = new Set((p.cut || []).map(q => q.join())); for (const [t, x, z] of p.add) for (let a = 0; a < FAC[t].s; a++) for (let b = 0; b < FAC[t].s; b++) { const q = cur.at(x + a, z + b); if (q && !(q.t === 'belt' && cut.has((x + a) + ',' + (z + b)))) return false; } return true; }
 function doPlan() { const p = nextPlan(); if (!p) return; if (!planOk(p)) { say('置く場所に別の設備があります。どけるか、自分で並べてください', 4); return; } if (!pay(planCost(p))) { snd.impact(.3); say(`あと <b>${yenS(planCost(p) - SV.yen)}</b> 足りません`, 2.5); return; } for (const [x, z] of p.cut || []) { const q = cur.at(x, z); if (q) cur.del(q); } for (const a of p.add) cur.put(...a, true); cur.S.plan = (cur.S.plan || 0) + 1; cur.store(); snd.buy(); for (const a of p.add) if (a[0] !== 'belt') for (let k = 0; k < 6; k++) dust.add(ctr(a[1], 2) + rand(-2, 2), .4, ctr(a[2], 2) + rand(-2, 2), rand(1.5, 2.6), .45, 1.6, rand(-1, 1), .4, rand(-1, 1)); flush(true); palette(); bar(); hud(); emit('built'); }
-function doTier() { const t = TIER[cur.S.tier + 1]; if (!t) return; if (!pay(t.price)) { snd.impact(.3); say(`あと <b>${yenS(t.price - SV.yen)}</b> 足りません`, 2.5); return; } cur.S.tier++; touch(); flush(true); snd.buy(); palette(); hud(); say(`1回に流す量が <b>${t.kg >= 1000 ? t.kg / 1000 + 't' : t.kg + 'kg'}</b> になりました`, 4); }
+function doTier() { const t = TIER[cur.S.tier + 1]; if (!t) return; if (!pay(tierCost(t))) { snd.impact(.3); say(`あと <b>${yenS(tierCost(t) - SV.yen)}</b> 足りません`, 2.5); return; } cur.S.tier++; touch(); flush(true); snd.buy(); palette(); hud(); say('一度に流す量が増えました', 4); }
 // 下の並び
-function palette() { if (!cur) return; const p = nextPlan(), t = TIER[cur.S.tier + 1], b = (k, im, n, c, s) => `<button data-k="${k}" class="${s ? 'sel' : ''}"><img src="assets/${im}.webp" alt="">${n}<span class="num">${yenS(c)}</span></button>`; const y = $('pal').scrollLeft; $('pal').innerHTML = (p ? b('+plan', 'f_plan', 'おまかせ増設<br>' + p.name, planCost(p)) : '') + (t ? b('+tier', 'f_tier', '設備の大型化<br>流す量' + Math.round(t.kg / TIER[cur.S.tier].kg * 10) / 10 + '倍', t.price) : '') + Object.entries(FAC).map(([k, f]) => b(k, 'f_' + k, f.name, f.price, mode === k)).join(''); $('pal').scrollLeft = y; }
+function palette() { if (!cur) return; const p = nextPlan(), t = TIER[cur.S.tier + 1], b = (k, im, n, c, s) => `<button data-k="${k}" class="${s ? 'sel' : ''}"><img src="assets/${im}.webp" alt="">${n}<span class="num">${yenS(c)}</span></button>`; const y = $('pal').scrollLeft; $('pal').innerHTML = (p ? b('+plan', 'f_plan', 'おまかせ増設<br>' + p.name, planCost(p)) : '') + (t ? b('+tier', 'f_tier', '設備の大型化<br>流す量' + Math.round(t.kg / TIER[cur.S.tier].kg * 10) / 10 + '倍', tierCost(t)) : '') + Object.entries(FAC).map(([k, f]) => b(k, 'f_' + k, f.name, cost(k), mode === k)).join(''); $('pal').scrollLeft = y; }
 $('pal').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; snd.start(); snd.tick(); const k = b.dataset.k; if (k === '+plan') return doPlan(); if (k === '+tier') return doTier(); setMode(mode === k ? null : k); if (mode) say(`<b>${FAC[k].name}</b>　${FAC[k].text}`, 5); });
 function bar() {
-  const f = $('fbar'); if (!cur) return; if (mode === 'belt') { f.innerHTML = '<button class="btn go" data-a="done">できあがり</button>'; return; } if (mode) { const u = ghost.u, ok = cur.can(mode, u.x, u.z, u.r); f.innerHTML = `${FAC[mode].edge ? '' : '<button class="btn" data-a="turn">回す</button>'}<button class="btn ${ok && SV.yen >= FAC[mode].price ? 'go' : 'no'}" data-a="put">ここに置く<span class="num">${yenS(FAC[mode].price)}</span></button><button class="btn" data-a="done">やめる</button>`; return; }
-  if (sel) { f.innerHTML = `<span class="btn" style="background:rgba(24,23,20,.9)">${FAC[sel.t].name}</span>${FAC[sel.t].edge ? '' : '<button class="btn" data-a="rot" style="background:rgba(70,66,56,.95)">回す</button>'}<button class="btn" data-a="del" style="background:rgba(70,66,56,.95)">撤去<span class="num">+${yenS(FAC[sel.t].price * .7)}</span></button>`; return; } f.innerHTML = '';
+  const f = $('fbar'); if (!cur) return; if (mode === 'belt') { f.innerHTML = '<button class="btn go" data-a="done">できあがり</button>'; return; } if (mode) { const u = ghost.u, ok = cur.can(mode, u.x, u.z, u.r); f.innerHTML = `${FAC[mode].edge ? '' : '<button class="btn" data-a="turn">回す</button>'}<button class="btn ${ok && SV.yen >= cost(mode) ? 'go' : 'no'}" data-a="put">ここに置く<span class="num">${yenS(cost(mode))}</span></button><button class="btn" data-a="done">やめる</button>`; return; }
+  if (sel) { f.innerHTML = `<span class="btn" style="background:rgba(24,23,20,.9)">${FAC[sel.t].name}</span>${FAC[sel.t].edge ? '' : '<button class="btn" data-a="rot" style="background:rgba(70,66,56,.95)">回す</button>'}<button class="btn" data-a="del" style="background:rgba(70,66,56,.95)">撤去<span class="num">+${yenS(cost(sel.t) * .7)}</span></button>`; return; } f.innerHTML = '';
 }
-$('fbar').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; snd.start(); const a = b.dataset.a; if (a === 'done') { snd.tick(); setMode(null); } if (a === 'turn') { snd.tick(); ghost.u.r = (ghost.u.r + 1) & 3; moveGhost(ghost.u.x, ghost.u.z); } if (a === 'put') { const u = ghost.u; if (!cur.can(mode, u.x, u.z, u.r)) { snd.impact(.3); say(FAC[mode].edge ? '道路に面した空きに置けます' : 'ここには置けません', 2.5); return; } if (!pay(FAC[mode].price)) { snd.impact(.3); say(`あと <b>${yenS(FAC[mode].price - SV.yen)}</b> 足りません`, 2.5); return; } cur.put(mode, u.x, u.z, u.r); snd.metal(.7); snd.stamp(); for (let k = 0; k < 10; k++) dust.add(ctr(u.x, 2) + rand(-2, 2), .4, ctr(u.z, 2) + rand(-2, 2), rand(1.5, 2.6), .45, 1.6, rand(-1, 1), .4, rand(-1, 1)); setMode(null); flush(); } if (a === 'rot' && sel) { snd.clank(); sel.r = (sel.r + 1) & 3; cur.rev++; cur.store(); } if (a === 'del' && sel) { earn(Math.round(FAC[sel.t].price * .7), 0, 0, 'sell'); cur.del(sel); sel = null; snd.metal(.5); bar(); } hud(); });
-export function hud() { if (!cur) return; const S = cur.S, p = SV.pool.reduce((a, b) => a + b, 0), run = S.rate * 60; $('fst').innerHTML = `<div><i>この工場の売上</i><br><span class="num">${yenS(run)}</span><i>/分</i></div><div><i>処理</i> ${ton(S.kr * 60)} t/分</div><div><i>待っている瓦礫</i> ${ton(p)} t</div>`; $('bar').style.width = '100%'; $('pct').textContent = ''; if (p < 5 && cur.ents.some(e => e.t === 'intake') && !hud.t) { hud.t = 200; say('瓦礫を使い切りました。解体現場で集めると、また動き出します', 5); } if (hud.t) hud.t--; for (const b of $('pal').children) { const k = b.dataset.k, c = k === '+plan' ? planCost(nextPlan()) : k === '+tier' ? TIER[S.tier + 1].price : FAC[k].price; b.style.opacity = SV.yen >= c ? 1 : .55; } }
-export { build, itemKinds, KIND, cur, plants, setCyl, yen, BASE, items, Z0 };
+$('fbar').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; snd.start(); const a = b.dataset.a; if (a === 'done') { snd.tick(); setMode(null); } if (a === 'turn') { snd.tick(); ghost.u.r = (ghost.u.r + 1) & 3; moveGhost(ghost.u.x, ghost.u.z); } if (a === 'put') { const u = ghost.u; if (!cur.can(mode, u.x, u.z, u.r)) { snd.impact(.3); say(FAC[mode].edge ? '道路に面した空きに置けます' : 'ここには置けません', 2.5); return; } if (!pay(cost(mode))) { snd.impact(.3); say(`あと <b>${yenS(cost(mode) - SV.yen)}</b> 足りません`, 2.5); return; } cur.put(mode, u.x, u.z, u.r); snd.metal(.7); snd.stamp(); for (let k = 0; k < 10; k++) dust.add(ctr(u.x, 2) + rand(-2, 2), .4, ctr(u.z, 2) + rand(-2, 2), rand(1.5, 2.6), .45, 1.6, rand(-1, 1), .4, rand(-1, 1)); setMode(null); flush(); } if (a === 'rot' && sel) { snd.clank(); sel.r = (sel.r + 1) & 3; cur.rev++; cur.store(); } if (a === 'del' && sel) { earn(Math.round(cost(sel.t) * .7), 0, 0, 'sell'); cur.del(sel); sel = null; snd.metal(.5); bar(); } hud(); });
+export function hud() { if (!cur) return; const S = cur.S, p = SV.pool.reduce((a, b) => a + b, 0), run = S.rate * 60; $('fst').innerHTML = `<div><i>この工場の売上</i><br><span class="num">${yenS(run)}</span><i>/分</i></div><div><i>処理</i> ${ton(S.kr * 60)} t/分</div><div><i>待っている瓦礫</i> ${ton(p)} t</div>`; $('bar').style.width = '100%'; $('pct').textContent = ''; if (p < 5 && cur.ents.some(e => e.t === 'intake') && !hud.t) { hud.t = 200; say('瓦礫を使い切りました。解体現場で集めると、また動き出します', 5); } if (hud.t) hud.t--; for (const b of $('pal').children) { const k = b.dataset.k, c = k === '+plan' ? planCost(nextPlan()) : k === '+tier' ? tierCost(TIER[S.tier + 1]) : cost(k); b.style.opacity = SV.yen >= c ? 1 : .55; } }
+export { build, itemKinds, KIND, cur, plants, setCyl, yen, BASE, items, Z0, views, plant };
+Play.env.hear = hear;

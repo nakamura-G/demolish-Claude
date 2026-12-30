@@ -1,14 +1,9 @@
-// 現場の舞台: 空、地面、仮囲い、道路、まわりに続く廃墟の街、回収口
+// 作業中の敷地の舞台: 細かい地面、雑草、回収口、搬出のダンプ（まわりの世界は world.js）
 import * as THREE from 'three';
-import { NX, NZ, S, OX, OZ, Debris } from './physics.js';
-import { Cells } from './building.js';
-import { Plan } from './ruins.js';
-import { farGeometry } from './mesh.js';
-import { LOTS, buildLot } from './sites.js';
-import { groundMaterial, gearMaterial, mergeStatic, buildingMaterial, setUnit, label, photo, L } from './looks.js';
+import { mergeStatic, label, photo } from './looks.js';
+import { patchMaterial } from './land.js';
 import { chamfer } from './kit.js';
 import { Truck, pileMaterial, pileGeometry } from './truck.js';
-void NX, NZ, S, OX, OZ, Debris;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, rand = (a, b) => a + Math.random() * (b - a);
 const RND = s => () => (s = s * 16807 % 2147483647) / 2147483647;
 
@@ -35,21 +30,14 @@ const MN = 256;
 export class Stage {
   constructor(scene, M, AS) {
     this.scene = scene; this.M = M; this.pit = new Pit(); this.mask = new Uint8Array(MN * MN * 2); this.maskTex = new THREE.DataTexture(this.mask, MN, MN, THREE.RGFormat); this.maskTex.magFilter = this.maskTex.minFilter = THREE.LinearFilter; this.maskTex.unpackAlignment = 1; this.dirty = true;
-    // 空: 地平線ほどかすむ
-    this.skyU = { a: { value: new THREE.Color() }, b: { value: new THREE.Color() }, s: { value: new THREE.Vector3(-21, 23, 10).normalize() } };
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyU, vertexShader: 'varying vec3 d; void main(){ d=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `uniform vec3 a,b,s; varying vec3 d; float h(vec2 p){ return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5); } float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-      void main(){ vec3 v=normalize(d); float t=smoothstep(.0,.55,v.y); vec3 c=mix(a,b,t); vec2 q=v.xz/max(.08,v.y+.12); float cl=n(q*1.1)*.5+n(q*2.3+4.)*.3+n(q*5.1)*.2; c=mix(c,vec3(1.,.985,.95)*mix(.86,1.,cl),smoothstep(.5,.78,cl)*.55*smoothstep(.02,.25,v.y)); c+=vec3(1.,.82,.55)*pow(max(0.,dot(v,s)),14.)*.22; gl_FragColor=vec4(c,1.);
-      #include <colorspace_fragment>
-      }` })); this.sky.frustumCulled = false; this.sky.renderOrder = -10; scene.add(this.sky);
-    this.groundMat = groundMaterial(this.maskTex); this.ground = new THREE.Mesh(new THREE.BufferGeometry(), this.groundMat); this.ground.receiveShadow = true; scene.add(this.ground); this.cutGround(true);
-    this.around(AS); this.pitModel(); this.far = new THREE.Group(); scene.add(this.far); this.farMat = buildingMaterial(false, THREE.DoubleSide); this.farCache = new Map(); this.C2 = null;
-    this.weeds();
+    this.u = 1; this.hAt = () => 0; this.groundMat = patchMaterial(this.maskTex); this.ground = new THREE.Mesh(new THREE.BufferGeometry(), this.groundMat); this.ground.receiveShadow = true; scene.add(this.ground); this.cutGround(true);
+    this.pitModel(); this.weeds(); void AS;
   }
   // 地面。回収口の所だけ穴をあける
   cutGround(hole) {
-    const { x, z, hx, hz } = this.pit, R = 170, P = [], N = [], I = [], q = (x0, z0, x1, z1) => { const k = P.length / 3; P.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1); for (let i = 0; i < 4; i++) N.push(0, 1, 0); I.push(k, k + 2, k + 1, k, k + 3, k + 2); };
+    const { x, z, hx, hz } = this.pit, R = 21, P = [], N = [], I = [], q = (x0, z0, x1, z1) => { const k = P.length / 3; P.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1); for (let i = 0; i < 4; i++) N.push(0, 1, 0); I.push(k, k + 2, k + 1, k, k + 3, k + 2); };
     if (hole) { q(-R, -R, R, z - hz); q(-R, z + hz, R, R); q(-R, z - hz, x - hx, z + hz); q(x + hx, z - hz, R, z + hz); } else q(-R, -R, R, R);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); this.ground.geometry.dispose(); this.ground.geometry = g; this.pit.open = hole; if (this.pm) this.pm.visible = hole;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); this.ground.geometry.dispose(); this.ground.geometry = g; this.pit.open = hole; if (this.pm) { this.pm.visible = hole; this.bin.visible = hole && this.hasBin; this.truck.root.visible = false; }
   }
   stamp(x, z, r, amt, ch = 0) {   // amt>0 で汚れる / <0 で綺麗になる
     const k = MN / 48, cx = (x + 24) * k, cz = (z + 24) * k, R = r * k, m = this.mask;
@@ -59,28 +47,6 @@ export class Stage {
   fillMask(clean) { const m = this.mask; for (let b = 0; b < MN; b++) for (let a = 0; a < MN; a++) { const i = (a + b * MN) * 2; m[i] = clean ? clamp(26 + Math.sin(a * .13) * Math.cos(b * .11) * 18 + rand(-8, 8), 0, 255) : clamp(130 + Math.sin(a * .13) * Math.cos(b * .11) * 42 + Math.sin(a * .05 + b * .07) * 30 + rand(-10, 10), 0, 255); m[i + 1] = 0; } this.dirty = true; }
   flush() { if (this.dirty) { this.maskTex.needsUpdate = true; this.dirty = false; } }
 
-  around(AS) {
-    const { scene, M } = this, G0 = this.outer = new THREE.Group(), FG = this.fence = new THREE.Group(); let G = FG; scene.add(G0, FG); const r = RND(11);
-    const inst = (g, m, n, f, shadow = true) => { const o = new THREE.InstancedMesh(g, m, n), d = new THREE.Object3D(); for (let i = 0; i < n; i++) { d.scale.set(1, 1, 1); d.rotation.set(0, 0, 0); f(d, i); d.updateMatrix(); o.setMatrixAt(i, d.matrix); } o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = true; G.add(o); return o; };
-    const F = 21.2, W = 2.12, N = 20, put = (d, i, off, y) => { const s = i / N | 0, k = (i % N) * W - F + W / 2, e = F + off; d.position.set(s < 2 ? k : (s === 2 ? -e : e), y, s < 2 ? (s ? e : -e) : k); d.rotation.y = s < 2 ? 0 : Math.PI / 2; if (s === 3 && Math.abs(k - this.pit.z) < 6) d.scale.setScalar(0); };   // 右手は搬出口をあける
-    const rib = new THREE.BoxGeometry(W - .02, 2.7, .05, 12, 1, 1), p = rib.attributes.position; for (let i = 0; i < p.count; i++) { const k = Math.round((p.getX(i) / (W - .02) + .5) * 12); p.setZ(i, p.getZ(i) + (k % 2 ? .035 : -.035)); } rib.computeVertexNormals();
-    const miss = i => r() < .1; const gone = Array.from({ length: N * 4 }, (_, i) => miss(i));
-    inst(rib, M.fence, N * 4, (d, i) => { put(d, i, 0, 1.42); d.rotation.z = (r() - .5) * .04; d.rotation.x = (r() - .5) * .03; d.position.y += (r() - .5) * .08; if (gone[i]) { d.scale.setScalar(0); } });
-    inst(chamfer(.1, 3.0, .1, .015), M.rust, N * 4, (d, i) => { put(d, i, .12, 1.45); const s = i / N | 0; if (s < 2) d.position.x -= W / 2; else d.position.z -= W / 2; }); inst(chamfer(W, .07, .07, .012), M.rust, N * 8, (d, i) => put(d, i % (N * 4), .12, i < N * 4 ? .7 : 2.3));
-    for (let i = 0; i < 6; i++) { const o = AS.models.barrier.clone(); o.scale.setScalar(1.15); const s = i < 3; o.position.set(s ? 20.4 : -20.2, 0, s ? 14.5 + i * 2 : -13 + i * 3.4); o.rotation.y = Math.PI / 2 + (r() - .5) * .3; G.add(o); }
-    for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) for (const k of [-1, 1]) { const o = AS.models.barrier.clone(); o.scale.setScalar(1.15); o.position.set(a * (17.4 + k * 1.02), 0, b * (17.4 - k * 1.02)); o.rotation.y = a * b * Math.PI / 4 + (r() - .5) * .1; G.add(o); }   // 隅は斜めにふさぐ
-    G = G0;
-    // 敷地のまわりの道路
-    const road = gearMaterial({ name: 'road', layer: L.ASPHALT, rep: .3, tint: [.62, .62, .62], grime: .4, bump: .8 }), curb = M.conc, R0 = 22.6, R1 = 29.5; const strip = (x0, z0, x1, z1, y, m) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), m); o.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); o.receiveShadow = true; G.add(o); };
-    strip(-170, R0, 170, R1, .03, road); strip(-170, -R1, 170, -R0, .03, road); strip(R0, -170, R1, 170, .035, road); strip(-R1, -170, -R0, 170, .035, road); void curb;
-    const line = new THREE.MeshStandardMaterial({ color: 0xa8a396, roughness: 1 }); for (const [x, z, a] of [[0, 26, 0], [0, -26, 0], [26, 0, 1], [-26, 0, 1]]) { const o = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.6, .13).rotateX(-Math.PI / 2), line, 34), d = new THREE.Object3D(); for (let i = 0; i < 34; i++) { const t = -92 + i * 5.6; d.position.set(a ? x : t, .05, a ? t : z); d.rotation.y = a ? Math.PI / 2 : 0; d.scale.set(r() < .25 ? .001 : .6 + r() * .4, 1, 1); d.updateMatrix(); o.setMatrixAt(i, d.matrix); } o.receiveShadow = true; o.frustumCulled = false; G.add(o); }
-    // 傾いた電柱とたるんだ電線
-    const pole = new THREE.CylinderGeometry(.13, .19, 9, 10), poles = []; for (let i = 0; i < 7; i++) { const o = new THREE.Mesh(pole, M.conc), a = -34 + i * 12; o.position.set(a, 4.4, -31.2); o.rotation.set((r() - .5) * .12, 0, (r() - .5) * .22); o.castShadow = true; G.add(o); const c = new THREE.Mesh(chamfer(1.9, .1, .1, .01), M.rust); c.position.y = 3.6; o.add(c); const c2 = c.clone(); c2.position.y = 3.0; o.add(c2); o.updateMatrixWorld(true); poles.push([new THREE.Vector3(-.8, 3.7, 0).applyMatrix4(o.matrixWorld), new THREE.Vector3(.8, 3.7, 0).applyMatrix4(o.matrixWorld)]); }
-    for (let i = 0; i < 6; i++) for (let k = 0; k < 2; k++) { if (i === 3 && k) continue; const A = poles[i][k], B = poles[i + 1][k], m = A.clone().lerp(B, .5); m.y -= 1.2 + r() * 1.6; G.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(A, m, B), 10, .025, 3), M.rubber)); }
-    // 道の外に積もった瓦礫の山
-    const hg = new THREE.PlaneGeometry(200, 200, 80, 80).rotateX(-Math.PI / 2), hp = hg.attributes.position; for (let i = 0; i < hp.count; i++) { const x = hp.getX(i), z = hp.getZ(i), m = Math.max(Math.abs(x), Math.abs(z)), n = Math.max(0, Math.sin(x * .23 + 1) * Math.cos(z * .19) + .15), t = clamp((Math.min(Math.abs(Math.abs(x) - 26), Math.abs(Math.abs(z) - 26)) - 5) / 7, 0, 1); hp.setY(i, m < 18.5 ? -9 : m < 24 ? -.5 : -.3 + t * (n * 1.4 + r() * .3 + .15)); } hg.computeVertexNormals(); const hill = new THREE.Mesh(hg, gearMaterial({ name: 'hill', layer: 7, rep: .36, bump: 1.4, grime: .12 })); hill.receiveShadow = true; scene.add(hill); this.hill = hill;
-  }
-
   // 雑草。はり付けた絵ではなく、細い葉の形
   weeds() {
     const P = [], N = [], T = [], r = RND(77); for (let i = 0; i < 11; i++) { const a = r() * 6.283, h = .25 + r() * .5, w = .016 + r() * .014, b = .08 + r() * .22, x0 = Math.cos(a) * r() * .1, z0 = Math.sin(a) * r() * .1, px = -Math.sin(a) * w, pz = Math.cos(a) * w, Q = [0, .5, 1].map(t => [x0 + Math.cos(a) * b * t * t, h * t * (1 - t * .15), z0 + Math.sin(a) * b * t * t, 1 - t * .9]); for (let k = 0; k < 2; k++) { const u = Q[k], v = Q[k + 1], A = [u[0] - px * u[3], u[1], u[2] - pz * u[3]], B = [u[0] + px * u[3], u[1], u[2] + pz * u[3]], C = [v[0] + px * v[3], v[1], v[2] + pz * v[3]], D = [v[0] - px * v[3], v[1], v[2] - pz * v[3]]; for (const p of [A, B, C, A, C, D]) { P.push(...p); N.push(Math.cos(a) * .3, .95, Math.sin(a) * .3); T.push(p[1] / .7); } } }
@@ -89,22 +55,10 @@ export class Stage {
     this.weed = new THREE.InstancedMesh(g, m, 420); this.weed.receiveShadow = true; this.weed.frustumCulled = false; this.weed.count = 0; this.scene.add(this.weed); this.wp = [];
   }
   growWeeds(C, seed, clean) {
-    const r = RND(seed * 31 + 7), o = new THREE.Object3D(); this.wp = []; const n = 420; for (let i = 0; i < n; i++) { const inside = !clean && i < 210; let x, z; if (inside) { x = -19 + r() * 38; z = -19 + r() * 38; const near = C && C.near(x, .3, z, 1.2, []).length; if (!near && r() < .55) { x = (r() < .5 ? -1 : 1) * (17 + r() * 3.5); } if (C && C.near(x, .3, z, .3, []).length) z += 1.4; if (this.pit.dist(x, z) < 1) x = -19; } else { const s = r() * 4 | 0, t = -30 + r() * 60, e = 21.6 + r() * .9 + (r() < .35 ? 8.2 : 0); x = s < 2 ? t : s === 2 ? -e : e; z = s < 2 ? (s ? e : -e) : t; if (Math.abs(x) < 20 && Math.abs(z) < 20) x += 40; } const k = (.6 + r() * 1.1) / this.u; o.position.set(x, 0, z); o.rotation.y = r() * 6.28; o.scale.set(k, k * (.7 + r() * .7), k); o.updateMatrix(); this.weed.setMatrixAt(i, o.matrix); this.wp.push(inside ? [x, z] : null); }
+    const r = RND(seed * 31 + 7), o = new THREE.Object3D(); this.wp = []; const n = clean ? 60 : 330; for (let i = 0; i < n; i++) { let x = -19 + r() * 38, z = -19 + r() * 38; const near = C && C.near(x, .3, z, 1.2, []).length; if (clean || (!near && r() < .55)) { x = (r() < .5 ? -1 : 1) * (17 + r() * 3.7); if (r() < .5) [x, z] = [z, x]; } if (C && C.near(x, .3, z, .3, []).length) z += 1.4; if (this.pit.dist(x, z) < 1 || (x > this.pit.x && Math.abs(z - this.pit.z) < 5)) x = -19; const k = (.6 + r() * 1.1) / this.u * Math.pow(this.u, .4); o.position.set(x, 0, z); o.rotation.y = r() * 6.28; o.scale.set(k, k * (.7 + r() * .7), k); o.updateMatrix(); this.weed.setMatrixAt(i, o.matrix); this.wp.push([x, z]); }
     this.weed.count = n; this.weed.instanceMatrix.needsUpdate = true;
   }
   mow(x, z, R) { let any = false; for (let i = 0; i < this.wp.length; i++) { const p = this.wp[i]; if (p && Math.abs(p[0] - x) < R && Math.abs(p[1] - z) < R) { this.wp[i] = null; this.weed.setMatrixAt(i, ZERO); any = true; } } if (any) this.weed.instanceMatrix.needsUpdate = true; }
-
-  // まわりの街区: 同じ街の別の敷地をそのまま並べ、奥には巨大な廃墟がそびえる
-  city(id) {
-    const d = LOTS[id].d; if (this.farD !== d) {
-      this.farD = d; this.far.clear(); for (const g of this.farCache.values()) g.dispose(); this.farCache.clear();
-      const C2 = this.C2 || (this.C2 = new Cells(9000)), P = this.P2 || (this.P2 = new Plan()); C2.on = {};
-      const geo = i => { if (!this.farCache.has(i)) { C2.reset(); const r = buildLot(P, i, 3); P.commit(C2, r); const g = farGeometry(C2); g.computeBoundingSphere(); this.farCache.set(i, g); } return this.farCache.get(i); }, put = (i, x, z, rot, k, y = 0) => { const o = new THREE.Mesh(geo(i), this.farMat); o.position.set(x, y, z); o.rotation.y = rot * Math.PI / 2; o.scale.setScalar(k); o.updateMatrixWorld(); o.matrixAutoUpdate = false; this.far.add(o); };
-      const L0 = d.lots.map(l => l.id), n = L0.length, A = L0[0], B = L0[1 % n], Ct = L0[2 % n]; put(B, 0, -52, 0, 1); put(Ct, -53, -50, 1, 1); put(A, 53, -51, 3, 1); put(A, -54, 4, 1, 1); put(B, 55, 2, 3, 1); put(Ct, 2, 54, 2, 1);
-      const T = LOTS.findIndex(l => l.d.id === 'kousou'), T2 = T + 1, Y = LOTS.findIndex(l => l.d.id === 'kyodai'), big = d.id === 'kousou' || d.id === 'kyodai' ? 1.6 : Math.min(4.2, 2.6 / d.u); put(T, -34, -128, 0, big); put(T2, 48, -136, 0, big * .9); if (Y >= 0) put(Y, 112, -88, 3, big * .75); put(T2, -118, -70, 1, big * .8);
-    }
-  }
-  setLook(d, u) { this.u = u; setUnit(u); const [a, b] = d.haze; this.haze = new THREE.Color(a); this.skyU.a.value.set(a); this.skyU.b.value.set(b); this.scene.fog.color.set(a); this.scene.background = null; }
 
   // ---------- 回収口の見た目 ----------
   pitModel() {
@@ -120,19 +74,21 @@ export class Stage {
     this.clods = new THREE.InstancedMesh(chamfer(.42, .3, .4, .09), pileMaterial(), 16); this.clods.castShadow = true; this.clods.frustumCulled = false; g.add(this.clods);
     this.light = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .2, 14), M.red.clone()); this.light.position.set(X + 1.1, 1.12, .8); g.add(this.light); const post = B(.1, 2.6, .1, M.dark, -X - .55, 1.3, -Z - .45); void post;
     const sm = new THREE.MeshStandardMaterial({ map: label('回 収 口', 512, 128, '#e9e4d2', '#27483a', '900 84px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .7, side: THREE.DoubleSide }), sg = new THREE.Mesh(new THREE.PlaneGeometry(1.9, .48), sm); sg.position.set(-X + .42, 2.25, -Z - .4); g.add(sg);
-    mergeStatic(g, [...this.rolls, this.cleats, this.clods, this.light, sg]); this.truck = new Truck(M, this.scene); this.tr = { s: 0, t: 0, load: 0 }; this.mv = 0; this.setPit(false);
+    mergeStatic(g, [...this.rolls, this.cleats, this.clods, this.light, sg]); this.truck = new Truck(M, this.scene);
+    { const b = this.bin = new THREE.Group(), K = 1 / .62, W = 3.5 * K, D2 = 1.9 * K, h = 1.25 * K; this.scene.add(b); const q = (w, hh, d, m, x, y, z, rx = 0) => { const o = new THREE.Mesh(chamfer(w, hh, d, .02), m); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = o.receiveShadow = true; b.add(o); }; q(D2, .12, W, M.rust, 0, .2, 0); for (const s of [-1, 1]) { q(.08, h, W, M.rust, s * D2 / 2, .2 + h / 2, 0); q(.2, .16, W + .1, M.rust, s * (D2 / 2 + .02), .2 + h, 0); for (let k = 0; k < 7; k++) q(.16, h, .12, M.rust, s * (D2 / 2 + .06), .2 + h / 2, -W / 2 + .3 + k * (W - .6) / 6); q(D2, h, .08, M.rust, 0, .2 + h / 2, s * W / 2); q(D2 + .2, .16, .2, M.rust, 0, .2 + h, s * W / 2); } for (const s of [-1, 1]) q(.25, .3, W, M.dark, s * D2 * .35, .1, 0); mergeStatic(b); this.binFill = new THREE.Mesh(pileGeometry(D2 - .1, W - .1, .9), pileMaterial()); this.binFill.castShadow = this.binFill.receiveShadow = true; b.add(this.binFill); b.position.set(pit.x + X + 6.7, 0, pit.z); b.visible = false; } this.tr = { s: 0, t: 0, load: 0 }; this.mv = 0; this.setPit(false);
   }
-  setPit(rolls) { this.hasRolls = rolls; for (const r of this.rolls) r.visible = rolls; this.cleats.visible = !rolls; }
+  setPit(rolls, bin) { this.hasBin = !!bin; this.bin.visible = !!bin && this.pit.open; this.hasRolls = rolls; for (const r of this.rolls) r.visible = rolls; this.cleats.visible = !rolls; }
   // 搬出トラックが来て、いっぱいになったら走り去る（見た目だけ。待たせない）
   update(dt, time) {
-    const p = this.pit, act = p.active, o = _o, k = 1 / this.u; p.active = Math.max(0, act - dt * .8); if (!p.open) { this.truck.root.visible = false; return; }
+    const p = this.pit, act = p.active, o = _o, k = 1 / this.u; p.active = Math.max(0, act - dt * .8); if (!p.open) return;
     for (let i = 0; i < 2; i++) this.rolls[i].rotation.z += (i ? 1 : -1) * dt * (1.2 + act * 7); this.mv += dt * (.25 + act * 1.6);
     if (!this.hasRolls) { for (let i = 0; i < 12; i++) { const t = (i / 12 + this.mv * .3) % 1; o.position.set(0, -1.7, -2.5 + t * 5); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrix(); this.cleats.setMatrixAt(i, o.matrix); } this.cleats.instanceMatrix.needsUpdate = true; }
     this.flow = Math.max(0, (this.flow || 0) + (act > .1 ? dt * 1.2 : -dt * .35)); this.flow = Math.min(1, this.flow); const R = this.ramp; for (let i = 0; i < 16; i++) { const t = (i / 16 + this.mv * .16) % 1, s = this.flow > ((i * 7) % 16) / 16 ? 1 : 0; o.position.set(R.x0 + (R.x1 - R.x0) * t - Math.sin(R.a) * .3, R.y0 + (R.y1 - R.y0) * t + Math.cos(R.a) * .32, ((i * 13) % 7 - 3) * .1); o.rotation.set(i, i * 2, R.a); o.scale.setScalar(s * (.7 + (i * 5 % 4) * .14)); o.updateMatrix(); this.clods.setMatrixAt(i, o.matrix); } this.clods.instanceMatrix.needsUpdate = true;
     this.light.visible = act > .05 ? time * 5 % 1 < .55 : true;
-    const T = this.tr, tr = this.truck, kk = clamp(k, .7, 1.25), X = p.x + R.x1 + .3, Z0 = p.z + 2.6 * kk; tr.root.visible = true; if (this.flow > .05 && T.s === 1) T.load = Math.min(1, T.load + dt * .11 * this.flow); let z = Z0, mv = 0;
-    if (T.s === 0) { T.t += dt / 4.2; const e = 1 - (1 - Math.min(1, T.t)) ** 2; z = Z0 + 60 * (1 - e); mv = dt * 14 * (1 - e); if (T.t >= 1) { T.s = 1; T.t = 0; } } else if (T.s === 1) { if (T.load >= 1) { T.s = 2; T.t = 0; } } else { T.t += dt / 5; const e = T.t * T.t; z = Z0 - 80 * e; mv = dt * 30 * T.t; if (T.t >= 1) { T.s = 0; T.t = 0; T.load = 0; } }
-    tr.setFill(T.load); tr.place(X, 0, z, Math.PI / 2, kk, mv); this.truckMoving = T.s !== 1;
+    const T = this.tr, tr = this.truck; if (this.hasBin) { tr.root.visible = false; this.truckMoving = false; this.binT = Math.min(1, (this.binT || 0) + dt * .02 * this.flow); this.binFill.position.y = .5 + this.binT * 1.2; this.binFill.scale.y = .4 + this.binT * .7; return; }
+    const kk = clamp(k, .7, 1.25), X = p.x + R.x1 + .3, Z0 = p.z - 2.6 * kk; tr.root.visible = true; if (this.flow > .05 && T.s === 1) T.load = Math.min(1, T.load + dt * .11 * this.flow); let z = Z0, mv = 0;   // 後ろ向きに寄せて積み、前へ走り去る（奥の街を横切らない）
+    if (T.s === 0) { T.t += dt / 4.2; const e = 1 - (1 - Math.min(1, T.t)) ** 2; z = Z0 + 60 * (1 - e); mv = -dt * 14 * (1 - e); if (T.t >= 1) { T.s = 1; T.t = 0; } } else if (T.s === 1) { if (T.load >= 1) { T.s = 2; T.t = 0; } } else { T.t += dt / 5; const e = T.t * T.t; z = Z0 + 70 * e; mv = dt * 30 * T.t; if (T.t >= 1) { T.s = 0; T.t = 0; T.load = 0; } }
+    tr.setFill(T.load); tr.place(X, this.hAt(X, z), z, -Math.PI / 2, kk, mv); this.truckMoving = T.s !== 1;
   }
 }
 const _o = new THREE.Object3D(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);

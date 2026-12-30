@@ -2,10 +2,11 @@
 import { fresh, load, save, wipe, store } from './save.js';
 import { MATS, MAT_KEYS, TOOL, GEAR, tunePrice, TUNE_MAX } from './data.js';
 export const SV = load() || fresh();
-export const first = !store.get('kaitai2.save');
+export const first = !store.get('kaitai3.save');
 const L = {}; export const on = (e, f) => { (L[e] = L[e] || []).push(f); }, emit = (e, ...a) => { for (const f of L[e] || []) f(...a); };
 let dirty = false; export const touch = () => { dirty = true; };
 export const flush = force => { if (dirty || force) { dirty = false; save(SV); } };
+export function adopt(o) { Object.assign(SV, o); dirty = true; emit('money'); }
 export function restart() { wipe(); location.reload(); }
 export const lotOf = id => SV.lots[SV.gen + ':' + id] || (SV.lots[SV.gen + ':' + id] = { st: 'ruin', p: 0 });
 export function earn(yen, kg, mat, tag) { SV.yen += yen; SV.earned += yen; if (kg) { SV.kg += kg; SV.mats[mat] += kg; } dirty = true; emit('earn', yen, tag); }

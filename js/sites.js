@@ -6,7 +6,7 @@ const { rc, house, shed, wall, chimney, round, container, viaduct, tint, ivy, rn
 const glassy = fh => (s, k, len, f, q) => k > 0 && k < len - 1 && q >= 1 && q <= fh - 2 && k % 5 !== 0;
 
 // lots: 建物の範囲はおおむね x 14〜66, z 6〜40（手前=z大 は作業場所と回収口）
-export const DISTRICTS = [
+const DISTRICTS = [
   { id: 'jutaku', name: '廃住宅街', u: .62, note: '木造の家とブロック塀。大槌でも壊せる', haze: [0xb9b09f, 0x8fa3b3], lots: [
     { name: '角の平屋', build(P, r) {
       const B = house(P, r, { x: 24, z: 22, w: 17, d: 12, n: 1, fh: 6, skin: MORTAR, tint: tint('cream'), inTint: tint('green'), ivy: ivy(5, .9, 7), sag: 1.4, door: 9 }); void B;
@@ -116,6 +116,80 @@ export const DISTRICTS = [
     } },
   ] },
 ];
-export const LOTS = []; DISTRICTS.forEach((d, di) => { d.idx = di; d.lots.forEach((l, li) => { l.id = LOTS.length; l.d = d; l.li = li; LOTS.push(l); }); });
+const LOTS = []; DISTRICTS.forEach(d => d.lots.forEach(l => { l.d = d; LOTS.push(l); }));
+
+// ---------- 世界のための新しい設計 ----------
+const { PX, MX, PY, MY, PZ, MZ } = R, open = () => true;
+// 最初の1棟: 角が崩れ、二階の床と屋根板がむき出しになった小さな建物
+function office0(P, r) {
+  rc(P, r, { x: 22, z: 19, w: 23, d: 13, n: 2, fh: 6, bay: 6, skin: SKIN.RC, tint: tint('white', .98), inTint: tint('cream'), ivy: ivy(5, 1.15, 13), limit: 9, win: (s, k, len, f, q) => k % 6 > 1 && k % 6 < 5 && q > 1 && q < 5, door: [13, 17] });
+  P.plane(38, 7, 28, .9, .62, .75, 1.4, 4); P.bite(36, 8, 31, 8, 5, 6, 1.2, 3); P.bite(27, 12, 28, 6, 4, 5, 1.1, 9); P.slab(27, 11, 28, 10, 4, 5, 8); P.slab(39, 5, 24, 5, 5, 5, 6); P.slab(33, 5, 29, 4, 5, 5, 5);
+}
+// 廃駅: ホーム、上屋、駅舎、取り残された客車
+function station(P, r) {
+  const B = P.bld({ limit: 12, tint: tint('grey') }); void B; for (let a = 0; a < 46; a++) for (let c = 0; c < 8; c++) for (let b = 0; b < 2; b++) if (!(b === 0 && a % 6 && c > 0 && c < 7)) P.put(14 + a, b, 14 + c, b ? T.SLAB : T.WALL, (b ? PY : 0) | (a === 0 ? MX : 0) | (a === 45 ? PX : 0) | (c === 0 ? MZ : 0) | (c === 7 ? PZ : 0), 0, SKIN.CONC); P.bite(24, 1, 21, 5, 3, 4, .9, 5);
+  P.bld({ limit: 13, tint: tint('white'), roofTint: tint('brown'), frame: [150, 130, 110] }); for (let a = 0; a < 38; a++) for (let c = 0; c < 10; c++) { const fr = a % 7 === 1; if (fr && (c === 3 || c === 6)) for (let b = 2; b < 9; b++) P.put(18 + a, b, 13 + c, T.STEEL, 0, PX | MX | PZ | MZ, SKIN.STEEL); if (fr) P.put(18 + a, 9, 13 + c, T.STEEL, 0, PX | MX, SKIN.STEEL); P.put(18 + a, 10, 13 + c, T.ROOF, PY | (a === 0 ? MX : 0) | (a === 37 ? PX : 0) | (c === 0 ? MZ : 0) | (c === 9 ? PZ : 0), 0, SHEET); } P.plane(46, 9, 18, .9, .5, .2, 1.4, 7); P.bite(27, 11, 17, 4, 4, 5, 1, 2);
+  train(P, 16, 26, 38, 'blue'); P.bite(46, 6, 29, 6, 5, 5, 1.1, 8); P.bite(24, 9, 28, 5, 4, 4, 1, 6);
+  house(P, r, { x: 56, z: 24, w: 10, d: 14, n: 1, fh: 6, skin: MORTAR, tint: tint('cream'), roofTint: [220, 170, 145], ivy: ivy(9, 1, 7), sag: 1.2, alongX: false }); P.plane(60, 7, 34, .3, .9, .6, 1.2, 9);
+}
+function train(P, x, z, len, col) {   // 客車。鉄の箱に窓が並ぶ
+  P.bld({ limit: 20, tint: tint(col), roofTint: tint('grey'), inTint: tint('cream') }); for (let a = 0; a < len; a++) for (let c = 0; c < 6; c++) for (let b = 0; b < 7; b++) { const eX = a === 0 || a === len - 1, eZ = c === 0 || c === 5, e = (a === 0 ? MX : 0) | (a === len - 1 ? PX : 0) | (c === 0 ? MZ : 0) | (c === 5 ? PZ : 0) | (b === 6 ? PY : 0); if (b === 0) { if (a % 9 < 3 && eZ) P.put(x + a, 0, z + c, T.STEEL, e, 0, SKIN.STEEL); continue; } if (b > 1 && b < 6 && !eX && !eZ) continue; if ((b === 3 || b === 4) && eZ && a % 6 && !eX) { P.put(x + a, b, z + c, T.WIN, e); continue; } P.put(x + a, b, z + c, b === 1 ? T.STEEL : T.SHEET, e, 0, b === 1 ? SKIN.STEEL : SKIN.BOX); }
+}
+// 高架道路。世界の高架と同じ高さ・向きで、南北にのびる
+export const HWY = { h: 13, w: 13 };
+function highway(P, r, k) {
+  const { h, w } = HWY, x = 34, B = P.bld({ limit: 9, tint: tint('grey', 1.05), ivy: ivy(3 + k, 1.1, 14) }); void B;
+  for (let c = 4; c < 76; c++) for (let a = 0; a < w; a++) { const X = x + a, e = (a === 0 ? MX : 0) | (a === w - 1 ? PX : 0) | (c === 4 ? MZ : 0) | (c === 75 ? PZ : 0), q = (c - 10) % 19; if (q >= 0 && q < 3) { if (a > 3 && a < w - 4) for (let b = 0; b < h - 2; b++) P.put(X, b, c, T.COL, PX | MX | PZ | MZ, 0, CONC); if (a > 0 && a < w - 1) for (const b of [h - 2, h - 1]) if (b === h - 1 || (a > 1 && a < w - 2)) P.put(X, b, c, T.COL, PX | MX | PZ | MZ | MY, 0, CONC); } P.put(X, h, c, T.SLAB, e | PY | MY, 0, CONC); if (a === 0 || a === w - 1) for (const b of [h + 1, h + 2]) P.put(X, b, c, T.WALL, e | (b === h + 2 ? PY : 0), a ? MX : PX, CONC); }
+  if (k === 0) { P.bite(40, 14, 30, 11, 7, 6, 1.4, 4); P.slab(36, 13, 36, 0, -9, 13, 9, T.SLAB, CONC); P.bite(34, 14, 62, 5, 4, 7, 1.3, 6); house(P, r, { x: 55, z: 16, w: 10, d: 13, n: 1, fh: 5, skin: SHEET, roof: SHEET, tint: tint('blue'), pitch: .3, sag: .8, alongX: false }); }
+  else if (k === 1) { P.bite(39, 14, 51, 12, 8, 6, 1.5, 7); P.slab(40, 13, 43, 0, 10, 13, 8, T.SLAB, CONC); P.bite(48, 14, 20, 5, 4, 7, 1.3, 3); for (let i = 0; i < 3; i++) container(P, r, 54, 0, 14 + i * 9, 10, false); }
+  else { P.bite(40, 13, 10, 12, 9, 7, 1.6, 5); P.bite(34, 14, 44, 6, 5, 6, 1.4, 8); P.slab(36, 13, 21, 1, -12, 13, 9, T.SLAB, CONC); rc(P, r, { x: 14, z: 20, w: 12, d: 12, n: 2, fh: 5, bay: 5, tint: tint('sand'), ivy: ivy(8, 1, 9) }); P.plane(20, 7, 28, .7, .8, .5, 1.3, 9); }
+}
+// 岸壁の荷役クレーンと、打ち上げられた貨物船の船首
+function quay(P, r) {
+  P.bld({ limit: 16, tint: [214, 120, 80], tall: true }); const st = (a, b, c) => P.put(a, b, c, T.STEEL, PX | MX | PZ | MZ, 0, SKIN.STEEL);
+  for (const X of [18, 32]) for (const Z of [14, 28]) for (let b = 0; b < 27; b++) for (let i = 0; i < 2; i++) for (let k = 0; k < 2; k++) st(X + i, b, Z + k); for (const b of [12, 13, 25, 26]) { for (let a = 18; a < 34; a++) for (const Z of [14, 15, 28, 29]) st(a, b, Z); for (let c = 14; c < 30; c++) for (const X of [18, 19, 32, 33]) st(X, b, c); }
+  for (let c = 4; c < 46; c++) for (const X of [22, 28]) { st(X, 27, c); st(X + 1, 27, c); if (c % 3 === 0) for (let a = X; a < 29 && X === 22; a++) st(a, 27, c); } for (let b = 28; b < 36; b++) for (const X of [22, 28]) { st(X, b, 26); st(X + 1, b, 26); } for (let a = 22; a < 30; a++) st(a, 35, 26); P.bite(25, 28, 42, 8, 4, 5, 1, 3); P.bite(33, 20, 14, 3, 4, 3, .8, 5);
+  P.bld({ limit: 14, tint: [120, 96, 92], roofTint: tint('brown'), inTint: tint('brown') }); const L0 = 34; for (let c = 0; c < L0; c++) for (let b = 0; b < 15; b++) { const t = c / L0, k = Math.min(1, (1 - t) * 2.1), hw = Math.max(0, (7.2 * Math.sqrt(k)) * (.62 + .38 * b / 14)), H = 12 + (t > .7 ? 3 : 0); if (b >= H) continue; for (let a = -8; a <= 8; a++) { const d = Math.abs(a); if (d > hw) continue; const shell = d > hw - 1.25 || c === 0 || (1 - t) * 2.1 < .35, deck = b === 9; if (b === H - 1 && !shell) continue; if (!shell && !deck && b > 0) continue; P.put(50 + a, b, 6 + c, deck && !shell ? T.SLAB : T.SHEET, (a < 0 ? MX : PX) | (c === L0 - 1 || k < .5 ? PZ : 0) | (c === 0 ? MZ : 0) | (b === H - 1 || deck ? PY : 0), 0, deck && !shell ? SKIN.CONC : SKIN.STEEL); } } P.bite(58, 6, 22, 5, 5, 6, 1.2, 4); P.bite(46, 12, 12, 5, 4, 5, 1, 7);
+}
+// ---------- 山の上の巨大廃墟。柱と床だけになった、とてつもなく大きな建物の一部ずつ ----------
+const frame = (P, r, x, z, w, d, n, fh, bay, o = {}) => rc(P, r, { x, z, w, d, n, fh, bay, skin: CONC, tint: tint('grey', (o.k || .94) * .86), inTint: tint('grey', .6), limit: 14, parapet: o.parapet ?? 1, ivy: ivy(x + z, .8, 9), win: (s, k, len, f, q) => s !== 'mz' && k % bay > 1 && k % bay < bay - (bay > 6 ? 1 : 0) && q < fh - 1 - (o.sill || 0) && !(o.solid && o.solid(s, k, f)), open: open, ...o.rc });
+const MEGA = [
+  (P, r) => {   // 門
+    frame(P, r, 10, 14, 20, 16, 4, 6, 7); P.plane(16, 20, 22, -.8, .9, .3, 2, 3); P.bite(27, 14, 30, 6, 7, 6, 1.6, 8); frame(P, r, 49, 14, 18, 16, 5, 6, 6); P.plane(61, 24, 20, .8, .8, .5, 2, 5); P.bite(52, 16, 29, 6, 7, 6, 1.7, 9); frame(P, r, 30, 17, 19, 9, 1, 4, 7, { rc: { win: () => true } }); 
+    { P.bld({ limit: 22, tint: tint('grey', .8) }); for (let a = 28; a < 52; a++) for (let c = 17; c < 27; c++) for (let b = 19; b < 23; b++) if (b === 19 || b === 22 || c === 17 || c === 26) P.put(a, b, c, b === 19 || b === 22 ? T.SLAB : T.WALL, (c === 17 ? MZ : 0) | (c === 26 ? PZ : 0) | (b === 22 ? PY : 0) | (b === 19 ? MY : 0), 0, CONC); } P.bite(44, 21, 24, 5, 5, 7, 1.6, 6); P.slab(44, 19, 22, 6, 6, 19, 7, T.SLAB, CONC);
+  },
+  (P, r) => {   // 西の回廊
+    frame(P, r, 8, 24, 60, 16, 2, 6, 8); P.bite(24, 11, 38, 9, 6, 7, 1.8, 4); P.bite(52, 9, 38, 7, 8, 7, 1.7, 6); P.slab(26, 11, 32, 3, 9, 11, 10, T.SLAB, CONC); frame(P, r, 14, 12, 50, 14, 4, 5, 7, { k: .98 }); P.plane(22, 17, 18, -.8, .9, .4, 2.2, 7); P.bite(44, 19, 22, 9, 7, 9, 2, 3); frame(P, r, 48, 8, 12, 12, 7, 5, 5, { k: .9 }); P.plane(56, 30, 14, .8, .8, .6, 2, 8);
+  },
+  (P, r) => {   // 東の回廊
+    frame(P, r, 10, 22, 58, 18, 3, 5, 7); P.bite(20, 14, 36, 9, 7, 8, 1.9, 5); P.bite(48, 10, 38, 8, 6, 6, 1.8, 2); P.slab(48, 14, 32, 7, 6, 14, 9, T.SLAB, CONC); frame(P, r, 16, 10, 15, 14, 8, 4, 5, { k: 1 }); P.plane(24, 27, 14, .7, .9, .5, 2.1, 4); frame(P, r, 36, 11, 28, 12, 5, 5, 6, { k: .92 }); P.plane(56, 19, 16, .9, .8, .3, 2.2, 6); P.bite(40, 23, 20, 6, 6, 6, 1.6, 9);
+  },
+  (P, r) => {   // 果ての城壁
+    frame(P, r, 6, 20, 64, 14, 3, 5, 8, { solid: (s, k) => k % 16 > 8 }); P.plane(14, 11, 26, -.8, .9, .3, 2.4, 3); P.bite(40, 14, 32, 10, 7, 8, 2, 8); P.slab(38, 14, 26, 6, 8, 14, 9, T.SLAB, CONC); frame(P, r, 22, 10, 14, 12, 6, 5, 6, { k: 1 }); P.plane(28, 24, 14, -.7, .9, .5, 2, 2); frame(P, r, 52, 12, 13, 10, 5, 5, 5, { k: .9 }); P.plane(58, 18, 16, .8, .9, .4, 2, 5);
+  },
+  (P, r) => {   // 主塔: 裂けた超高層
+    frame(P, r, 29, 12, 23, 20, 9, 4, 5, { k: 1.02, solid: (s, k, f) => k % 10 > 4 || f % 3 === 2 && k % 5 > 2, parapet: 2 }); P.bite(40, 34, 30, 7, 10, 9, 1.8, 4); P.bite(48, 20, 32, 6, 8, 7, 1.8, 7); P.plane(33, 35, 20, -.7, .9, .5, 2, 9); P.slab(38, 23, 26, 9, 5, 9, 8, T.SLAB, CONC);
+    frame(P, r, 14, 16, 16, 18, 5, 4, 5, { k: .92 }); P.plane(19, 15, 22, -.8, .7, .3, 2, 5); frame(P, r, 52, 15, 14, 18, 4, 4, 6, { k: .95 }); P.plane(60, 11, 26, .8, .7, .5, 2, 6); frame(P, r, 20, 34, 38, 9, 1, 5, 7); P.bite(36, 5, 40, 9, 4, 6, 1.5, 2);
+  },
+];
+
+// ---------- 世界。敷地の置き場所（m。x=東, z=南が正, y=地面の高さ）と、入れるようになる順 ----------
+// u: 計算の1単位が何mか。need: いくつ更地にすると入れるか
+const lot = (k, o) => ({ build: LOTS[k].build, d: LOTS[k].d, name: LOTS[k].name, ...o }), D0 = (id, name) => ({ id, name });
+export const SITES = [
+  { name: '崖の上の廃屋', area: 'はじまりの丘', d: D0('first'), build: office0, x: -10, z: 0, y: 8, u: .62, need: 0 },
+  lot(0, { area: '住宅街', x: -15, z: -34, y: 6.2, u: .64, need: 1 }), lot(1, { area: '住宅街', x: 24, z: -26, y: 6.6, u: .66, need: 2 }), lot(2, { area: '住宅街', x: 24, z: -62, y: 4.6, u: .7, need: 3 }),
+  lot(3, { area: '商店街', x: -20, z: -72, y: 4.4, u: .78, need: 3 }), lot(4, { area: '商店街', x: -21, z: -112, y: 3.6, u: .8, need: 4 }),
+  { name: '海見台駅', area: '鉄道', d: D0('eki'), build: station, x: 62, z: -40, y: 6, u: .9, need: 4 }, lot(5, { area: '商店街', x: 23, z: -102, y: 3.8, u: .82, need: 5 }),
+  { name: '落ちた高架 南', area: '高架道路', d: D0('kouka'), build: (P, r) => highway(P, r, 0), x: -66, z: -60, y: 4, u: 1.1, need: 5 }, { name: '落ちた高架 中', area: '高架道路', d: D0('kouka'), build: (P, r) => highway(P, r, 1), x: -66, z: -108, y: 4, u: 1.1, need: 6 }, { name: '落ちた高架 北', area: '高架道路', d: D0('kouka'), build: (P, r) => highway(P, r, 2), x: -66, z: -156, y: 4, u: 1.1, need: 7 },
+  lot(6, { area: '団地', x: -30, z: -226, y: 3, u: 1, need: 7 }), lot(7, { area: '団地', x: 30, z: -205, y: 3, u: 1, need: 8 }), lot(8, { area: '団地', x: 31, z: -258, y: 3, u: 1.05, need: 9 }),
+  lot(9, { area: '工場地帯', x: 98, z: -215, y: 3, u: 1.1, need: 9 }), lot(10, { area: '工場地帯', x: 104, z: -270, y: 3, u: 1.15, need: 10 }), lot(15, { area: '港', x: -118, z: -262, y: 2.4, u: 1.3, need: 10 }),
+  lot(12, { area: 'オフィス街', x: -44, z: -292, y: 3, u: 1.5, need: 11 }), lot(11, { area: '工場地帯', x: 108, z: -326, y: 3, u: 1.2, need: 11 }), lot(16, { area: '港', x: -120, z: -324, y: 2.4, u: 1.3, need: 12 }),
+  lot(13, { area: 'オフィス街', x: 43, z: -318, y: 3, u: 1.5, need: 12 }), lot(14, { area: 'オフィス街', x: -46, z: -364, y: 3.4, u: 1.6, need: 13 }), { name: '岸壁のクレーンと廃船', area: '港', d: D0('kowan2'), build: quay, x: -122, z: -384, y: 2.4, u: 1.4, need: 13 },
+  lot(17, { area: '高層ビル街', x: -58, z: -464, y: 4, u: 2.2, need: 15 }), lot(18, { area: '高層ビル街', x: 66, z: -421, y: 4, u: 2.3, need: 16 }), lot(19, { area: '巨大産業施設', x: 70, z: -534, y: 4.5, u: 2.6, need: 17 }), lot(20, { area: '巨大産業施設', x: -66, z: -572, y: 5, u: 2.6, need: 18 }),
+  ...[['丘の門', 10, -740, 26, 4, 20], ['西の回廊', -190, -1005, 54, 6, 21], ['東の回廊', 352, -1050, 56, 5.5, 22], ['果ての城壁', -441, -975, 42, 5.5, 23], ['主塔', 90, -1064, 64, 6.5, 25]].map(([name, x, z, y, u, need], k) => ({ name, area: '丘の上の巨大廃墟', d: D0('mega'), build: MEGA[k], x, z, y, u, need, mega: true })),
+];
+SITES.forEach((q, i) => { q.id = i; q.half = 21 * q.u; });
+export const HW = { x: -66 + (34 + HWY.w / 2 - 40) * .6 * 1.1, y: 4 + HWY.h * .6 * 1.1, w: HWY.w * .6 * 1.1 };   // 高架の中心と路面の高さ（世界の高架とそろえる）
 export const seedOf = (id, gen) => id * 131 + gen * 977 + 7;
-export function buildLot(P, id, gen = 0) { P.reset(); const r = rng(seedOf(id, gen)); LOTS[id].build(P, r); return r; }
+export function buildSite(P, id, gen = 0) { P.reset(); const r = rng(seedOf(id, gen)); SITES[id].build(P, r); return r; }

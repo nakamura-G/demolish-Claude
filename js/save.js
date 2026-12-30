@@ -1,10 +1,12 @@
 // 保存。進み具合は localStorage、敷地ごとの壊れ具合は大きいので IndexedDB（使えなければ localStorage）
-const KEY = 'kaitai2.save';
+const KEY = 'kaitai3.save', OLD = 'kaitai2.save';   // 3 = 地続きの世界。前の版の保存(2)には手を付けない
 export const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { } } };
-export function fresh() { return { v: 1, yen: 0, earned: 0, kg: 0, mats: [0, 0, 0, 0, 0], own: { hammer: 0 }, tool: 'hammer', push: false, gear: {}, lots: {}, lot: 0, gen: 0, fac: {}, pool: [0, 0, 0, 0, 0], seen: {}, time: 0, last: Date.now() }; }
-export function load() { try { const s = JSON.parse(store.get(KEY)); if (s && s.v === 1) return { ...fresh(), ...s }; } catch (e) { } return null; }
+export function fresh() { return { v: 3, yen: 0, earned: 0, kg: 0, mats: [0, 0, 0, 0, 0], own: { hammer: 0 }, tool: 'hammer', push: false, gear: {}, lots: {}, lot: 0, gen: 0, fac: {}, pool: [0, 0, 0, 0, 0], seen: {}, time: 0, last: Date.now() }; }
+export function load() { try { const s = JSON.parse(store.get(KEY)); if (s && s.v === 3) return { ...fresh(), ...s }; } catch (e) { } return null; }
+// 前の版から引き継げる物: お金・道具・設備・回収した量（敷地の並びが変わったので、街は最初から）
+export function loadOld() { try { const s = JSON.parse(store.get(OLD)); if (s && s.v === 1 && (s.earned > 0 || s.yen > 0)) return { yen: s.yen, earned: s.earned, kg: s.kg, mats: s.mats, own: s.own, tool: s.tool, gear: s.gear, pool: s.pool, seen: s.seen || {} }; } catch (e) { } return null; }
 export function save(S) { S.last = Date.now(); return store.set(KEY, JSON.stringify(S)); }
-export function wipe() { store.del(KEY); idb().then(d => d && d.transaction('lots', 'readwrite').objectStore('lots').clear()).catch(() => { }); try { for (const k of Object.keys(localStorage)) if (k.startsWith('kaitai2.lot.')) localStorage.removeItem(k); } catch (e) { } }
+export function wipe() { store.del(KEY); idb().then(d => { if (!d) return; const o = d.transaction('lots', 'readwrite').objectStore('lots'), q = o.getAllKeys(); q.onsuccess = () => { for (const k of q.result) if (String(k).startsWith('w:')) o.delete(k); }; }).catch(() => { }); try { for (const k of Object.keys(localStorage)) if (k.startsWith('kaitai2.lot.w:')) localStorage.removeItem(k); } catch (e) { } }
 let dbp = null; function idb() { return dbp || (dbp = new Promise(ok => { try { const q = indexedDB.open('kaitai2', 1); q.onupgradeneeded = () => q.result.createObjectStore('lots'); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); setTimeout(() => ok(null), 2500); } catch (e) { ok(null); } })); }
 const wait = q => new Promise((ok, ng) => { q.onsuccess = () => ok(q.result); q.onerror = () => ng(q.error); });
 export async function putLot(id, buf) { try { const d = await idb(); if (d) { await wait(d.transaction('lots', 'readwrite').objectStore('lots').put(buf, id)); return; } } catch (e) { } let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); store.set('kaitai2.lot.' + id, btoa(s)); }

@@ -95,9 +95,9 @@ export function rod(pts, r) {
   }
 }
 // 向きのそろった箱。cx.. は中心、w,h,d は大きさ
-export function bar(cx, cy, cz, w, h, d) {
-  room(24, 36); w /= 2; h /= 2; d /= 2;
-  for (let f = 0; f < 6; f++) { const n = DIR[f], q = FACE[f].map(v => vert(cx + (v[0] * 2 - 1) * w, cy + (v[1] * 2 - 1) * h, cz + (v[2] * 2 - 1) * d, ...n)); tri(q[0], q[1], q[2]); tri(q[0], q[2], q[3]); }
+export function bar(cx, cy, cz, w, h, d, ry = 0, rz = 0) {
+  room(24, 36); w /= 2; h /= 2; d /= 2; const c = Math.cos(ry), s = Math.sin(ry), e = Math.cos(rz), k = Math.sin(rz), R = (x, y, z) => { const X = x * e - y * k, Y = x * k + y * e; return [X * c + z * s, Y, -X * s + z * c]; };
+  for (let f = 0; f < 6; f++) { const n = R(...DIR[f]), q = FACE[f].map(v => { const p = R((v[0] * 2 - 1) * w, (v[1] * 2 - 1) * h, (v[2] * 2 - 1) * d); return vert(cx + p[0], cy + p[1], cz + p[2], ...n); }); tri(q[0], q[1], q[2]); tri(q[0], q[2], q[3]); }
 }
 export function poly(pts, n) { room(pts.length, pts.length * 3); const q = pts.map(p => vert(...p, ...n)); for (let i = 1; i + 1 < q.length; i++) tri(q[0], q[i], q[i + 1]); }
 export const pen = (c, rgb = [200, 200, 200]) => { code = c; col = rgb; };
@@ -213,6 +213,20 @@ const M4 = new THREE.Matrix4(), T4 = new THREE.Matrix4(), QQ = new THREE.Quatern
 export function farGeometry(cells) {
   at = (a, b, c) => cells.at(a, b, c); nv = ni = 0; let first = true;
   for (let x = 0; x < NX; x += CX) for (let y = 0; y < NY; y += CY) for (let z = 0; z < NZ; z += CZ) { const L = []; for (let b = y; b < y + CY; b++) for (let c = z; c < z + CZ; c++) for (let a = x; a < x + CX; a++) { const i = cells.grid[idx(a, b, c)]; if (i >= 0) L.push(i); } if (!L.length) continue; const v = nv, e = ni; begin(cells, x, y, z); if (!first) { nv = v; ni = e; } first = false; emit(L, true); }
+  return bake(null, true);
+}
+// もっと遠く用: 2x2x2 セルを1つにまとめた、さらに粗い形
+const NX2 = NX / 2, NY2 = NY / 2, NZ2 = NZ / 2, cn = new Uint8Array(NX2 * NY2 * NZ2), cw = new Uint8Array(NX2 * NY2 * NZ2), ci = new Int32Array(NX2 * NY2 * NZ2);
+export function coarseGeometry(Ce) {
+  cn.fill(0); cw.fill(0); ci.fill(-1); for (let i = 0; i < Ce.n; i++) { if (Ce.state[i] !== 1) continue; const k = (Ce.gx[i] >> 1) + NX2 * ((Ce.gz[i] >> 1) + NZ2 * (Ce.gy[i] >> 1)); if (Ce.type[i] === T.WIN) cw[k]++; else { cn[k]++; if (ci[k] < 0 || Ce.ext[i] & 48) ci[k] = i; } }
+  const on = (a, b, c) => { if (a < 0 || b < 0 || c < 0 || a >= NX2 || b >= NY2 || c >= NZ2) return 0; const k = a + NX2 * (c + NZ2 * b); return cn[k] + cw[k] >= 3 ? cn[k] >= cw[k] ? 1 : 2 : 0; };
+  nv = ni = 0; for (let b = 0; b < NY2; b++) for (let c = 0; c < NZ2; c++) for (let a = 0; a < NX2; a++) {
+    const s = on(a, b, c); if (!s) continue; const k = a + NX2 * (c + NZ2 * b), i = ci[k], sk = i >= 0 ? SKINS[Ce.skin[i]] : null, B = i >= 0 ? Ce.blds[Ce.bld[i]] : null, od = i >= 0 ? Ce.orig[i] : 0, ex = i >= 0 ? Ce.ext[i] : 0;
+    for (let d = 0; d < 6; d++) {
+      if (d === 3) continue; const n = DIR[d]; if (on(a + n[0], b + n[1], c + n[2])) continue; if (s === 2) pen(SURF.GLASS, GREY); else if (d === 2) pen(sk.top, B.roofTint || GREY); else if (ex >> d & 1) pen(sk.ext, B.tint || GREY); else if (od >> d & 1) { pen(sk.cut, [120, 118, 112]); } else { pen(sk.in, [70, 70, 68]); }
+      room(4, 6); const q = FACE[d].map(v => { const x = a + v[0], y = b + v[1], z = c + v[2], j = () => 0; return vert(x * 2 * S + OX + j(1), y ? y * 2 * S + j(2) : 0, z * 2 * S + OZ + j(3), n[0], n[1], n[2]); }); tri(q[0], q[1], q[2]); tri(q[0], q[2], q[3]);
+    }
+  }
   return bake(null, true);
 }
 // 自由な部品（階段・配管など）を同じ素材で作る

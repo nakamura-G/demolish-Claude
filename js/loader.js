@@ -139,7 +139,7 @@ export class Loader {
   }
 
   updateModel(time) {
-    this.root.position.set(this.x, this.bob, this.z); this.root.rotation.set(this.tilt[0], 0, this.tilt[1]); this.front.rotation.y = this.yaw; this.rear.rotation.y = this.yaw - this.art; { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.rear.position.set(-.15 * c, 0, .15 * s); }
+    { const sl = this.sl || [0, 0]; this.root.position.set(this.x, this.bob + (this.gy || 0), this.z); this.root.rotation.set(this.tilt[0] + sl[0], 0, this.tilt[1] + sl[1]); } this.front.rotation.y = this.yaw; this.rear.rotation.y = this.yaw - this.art; { const c = Math.cos(this.yaw), s = Math.sin(this.yaw); this.rear.position.set(-.15 * c, 0, .15 * s); }
     this.wheels.forEach((w, i) => { w.rotation.z = -this.spin[i & 1]; });
     const r = this.r, y = this.y, a = Math.atan2(y - PIV.y, r - PIV.x); this.arm.rotation.z = a; this.bucket.position.set(r, y, 0); this.bucket.rotation.z = -this.c;
     const on = (t, ox, oy, px, py) => [ox + px * Math.cos(t) - py * Math.sin(t), oy + px * Math.sin(t) + py * Math.cos(t)];

@@ -1,12 +1,15 @@
 // 画面の表示: 上の情報、道具えらび、店、都市の地図、設定、案内
-import { $, view, snd, Q, clamp, buzz } from './core.js';
+import * as THREE from 'three';
+import { $, view, snd, Q, clamp, buzz, camera } from './core.js';
 import { SV, on, emit, has, tune, gear, buyTool, tuneTool, buyGear, lotOf, touch, restart } from './state.js';
 import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, TUNE_MAX, tunePrice, yen, yenS, ton } from './data.js';
-import { DISTRICTS, LOTS } from './sites.js';
+import { SITES } from './sites.js';
+import * as World from './world.js';
+import * as Fac from './factory.js';
 import { store } from './save.js';
 import * as Play from './play.js';
 
-export const img = id => `assets/m_${id}.webp`, lotImg = id => `assets/l_${String(id).padStart(2, '0')}.webp`;
+export const img = id => `assets/m_${id}.webp`;
 let shown = SV.yen, hintT = 0; const sheet = $('sheet'), panel = $('panel');
 export const open_ = () => !sheet.hidden || !panel.hidden;
 export function say(t, s = 5) { const h = $('hint'); h.innerHTML = t.replace(/[^、。]+[、。]?/g, m => `<span>${m}</span>`); h.classList.add('on'); hintT = s; }
@@ -20,26 +23,26 @@ export function nextGoal() {
 export function goal() {
   const g = nextGoal(), b = $('goal'); if (!g) { b.hidden = true; return; } b.hidden = false; const ok = SV.yen >= g.price; b.classList.toggle('ok', ok); $('goalT').textContent = ok ? '買えます' : '次の目標'; $('goalR').textContent = yenS(g.price); $('goalN').textContent = g.name; $('goalB').style.width = clamp(SV.yen / g.price * 100, 0, 100) + '%'; $('shopB').classList.toggle('new', ok);
 }
-$('goal').onclick = () => { snd.tick(); shop(); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('mapB').onclick = () => { snd.tick(); map(); }; $('gear').onclick = () => { snd.tick(); settings(); };
+$('goal').onclick = () => { snd.tick(); shop(); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('gear').onclick = () => { snd.tick(); settings(); };
 
 // ---------- 毎コマの表示 ----------
 const pop = $('pop'); let popShow = 0;
 export function frame(dt) {
   shown += (SV.yen - shown) * Math.min(1, dt * 9); if (Math.abs(SV.yen - shown) < 1 + SV.yen * 1e-6) shown = SV.yen; $('yen').textContent = SV.yen >= 1e8 ? yenS(shown) : yen(shown); if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on');
   const G = Play.G; if (G.on && G.popT > 0) { pop.textContent = '+' + yen(G.popYen); pop.style.opacity = Math.min(1, G.popT * 3); popShow = 1; } else if (popShow) { pop.style.opacity = 0; popShow = 0; }
-  if (G.on) { const g = Play.guideTo(), w = $('way'); if (g) { w.style.transform = `translate(${((g.x * .5 + .5) * view.w - g.x * 50 - 34).toFixed(0)}px,${((.5 - g.y * .5) * view.h + (g.y > 0 ? 130 : 270) * g.y - 14).toFixed(0)}px)`; $('wayA').style.transform = `rotate(${Math.atan2(-g.y * view.h, g.x * view.w)}rad)`; $('wayT').textContent = g.name; } w.hidden = !g; }
+  if (G.on) { const g = document.body.className ? null : Play.guideTo(), w = $('way'); if (g) { w.style.transform = `translate(${((g.x * .5 + .5) * view.w - g.x * 50 - 34).toFixed(0)}px,${((.5 - g.y * .5) * view.h + (g.y > 0 ? 130 : 270) * g.y - 14).toFixed(0)}px)`; $('wayA').style.transform = `rotate(${Math.atan2(-g.y * view.h, g.x * view.w)}rad)`; $('wayT').textContent = g.name; } w.hidden = !g; w.classList.toggle('here', !!g && !!g.here); }
 }
 export const moving = () => shown !== SV.yen;
 const act = $('act');
 export function hud() {   // 0.2秒ごと
-  goal(); const G = Play.G; if (!G.on) return; const l = LOTS[G.id], p = G.done ? 1 : G.prog; $('siteN').textContent = `${l.d.name}　${l.name}`; $('bar').style.width = (p * 100).toFixed(1) + '%'; $('pct').textContent = Math.floor(p * 100) + '%';
-  const e = Play.ex, n = G.load.n, k = e.kind; act.hidden = k === 'doz' || k === 'crn'; if (k === 'man') { $('actT').textContent = e.push ? (e.tool === 'drill' ? '砕く' : '壊す') : '集める'; $('actN').textContent = n ? n + '個' : ''; act.className = ''; act.style.setProperty('--f', 0); return; }
+  goal(); const G = Play.G; if (!G.on) return; const l = SITES[G.id], p = G.done ? 1 : G.prog, st = lotOf(G.id).st; $('siteN').textContent = G.off ? '道の上' : l.name; $('prog').hidden = G.off || G.done; $('buildB').hidden = G.off || !G.done; $('buildT').textContent = st === 'fac' ? '工場をいじる' : '工場を建てる'; $('bar').style.width = (p * 100).toFixed(1) + '%'; $('pct').textContent = Math.floor(p * 100) + '%';
+  const e = Play.ex, n = G.load.n, k = e.kind; act.hidden = k === 'doz' || k === 'crn' || G.off || G.done; $('arm').hidden = G.off || G.done || !(k === 'exc' || k === 'crn'); if (k === 'man') { $('actT').textContent = e.push ? (e.tool === 'drill' ? '砕く' : '壊す') : '集める'; $('actN').textContent = n ? n + '個' : ''; act.className = ''; act.style.setProperty('--f', 0); return; }
   const closed = e.mode !== 'open', ok = Play.canDump(), dump = (closed && ok) || (k === 'ldr' && ok && n > 3); act.classList.toggle('full', dump); act.classList.toggle('far', closed && !ok); $('actT').textContent = dump ? '投入' : closed ? 'おろす' : 'すくう'; $('actN').textContent = n ? n + '個' : ''; act.style.setProperty('--f', clamp(n / e.B.cap, 0, 1)); act.classList.toggle('hot', !closed && !dump && n > e.B.cap * .5);
 }
 act.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); Play.action(); hud(); });
 
 // ---------- 道具えらび ----------
-let trayT = 0; const tray = $('tray'); export function toolView() { const t = TOOL[SV.tool]; $('swapI').src = img(t.id); $('swapN').textContent = t.name; $('arm').hidden = !(t.cls === 'exc' || t.cls === 'crn'); $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud(); }
+let trayT = 0; const tray = $('tray'); export function toolView() { const t = TOOL[SV.tool]; $('swapI').src = img(t.id); $('swapN').textContent = t.name; $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud(); }
 on('tool', toolView); on('push', hud);
 $('swap').addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); snd.tick(); if (!tray.hidden) { tray.hidden = true; return; } tray.innerHTML = TOOLS.filter(t => has(t.id)).map(t => `<button data-t="${t.id}" class="${t.id === SV.tool ? 'sel' : ''}"><img src="${img(t.id)}" alt="">${t.name}</button>`).join(''); tray.hidden = false; trayT = performance.now(); const s = tray.querySelector('.sel'); if (s) tray.scrollLeft = s.offsetLeft - 90; });
 tray.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || performance.now() - trayT < 260) return; tray.hidden = true; if (b.dataset.t !== SV.tool) Play.setTool(b.dataset.t); });
@@ -60,24 +63,30 @@ sheet.addEventListener('click', e => {
   if ('x' in d) { snd.tick(); sheet.hidden = true; goal(); return; } if (d.tab) { snd.tick(); shop(d.tab); return; }
   if (d.buy) { if (buyTool(d.buy)) { snd.buy(); buzz(30); sheet.hidden = true; if (Play.G.on) { Play.setTool(d.buy); say(`<b>${TOOL[d.buy].name}</b>が届きました。${TOOL[d.buy].feel}`, 6); } else SV.tool = d.buy; emit('bought', d.buy); } else poor(TOOL[d.buy].price); return; }
   if (d.tune) { if (tuneTool(d.tune)) { snd.buy(); if (Play.G.on && SV.tool === d.tune) Play.setTool(d.tune, true); shop(); } else poor(tunePrice(TOOL[d.tune], tune(d.tune))); return; } if (d.gear) { if (buyGear(d.gear)) { snd.buy(); shop(); } else poor(GEAR.find(g => g.id === d.gear).price[gear(d.gear)]); return; }
-  if (d.use) { sheet.hidden = true; if (Play.G.on) Play.setTool(d.use); return; } if (d.lot) { snd.tick(); lotCard(+d.lot); return; } if ('gen' in d) { snd.buy(); sheet.hidden = true; emit('nextgen'); }
+  if (d.use) { sheet.hidden = true; if (Play.G.on) Play.setTool(d.use); return; }
 });
 function poor(p) { snd.impact(.3); say(`あと <b>${yenS(p - SV.yen)}</b> 足りません`, 2.5); $('hint').style.zIndex = 9; }
 
-// ---------- 都市の地図 ----------
-export const open = d => { if (!d) return true; const p = DISTRICTS[d - 1]; return p.lots.filter(l => lotOf(l.id).st !== 'ruin').length >= Math.min(2, p.lots.length); };
-export const redev = () => LOTS.filter(l => lotOf(l.id).st !== 'ruin').length / LOTS.length;
-export function map() {
-  closeTray(); sheet.hidden = false; const r = redev(); sheet.innerHTML = `<header><h2>${SV.gen ? `第${SV.gen + 1}都市` : '都市の地図'}</h2><span class="num" style="font-size:18px;color:var(--ink)">再開発 ${Math.floor(r * 100)}%</span>${X}</header><div class="body">${DISTRICTS.map((d, i) => { const op = open(i), dn = d.lots.filter(l => lotOf(l.id).st !== 'ruin').length; return `<section class="dist"><h3>${d.name}<small>${op ? `${dn}/${d.lots.length} 更地` : '立入禁止'}</small></h3><p>${op ? d.note : `「${DISTRICTS[i - 1].name}」をあと${Math.min(2, DISTRICTS[i - 1].lots.length) - DISTRICTS[i - 1].lots.filter(l => lotOf(l.id).st !== 'ruin').length}か所更地にすると入れます`}</p><div class="lots ${op ? '' : 'lock'}">${d.lots.map(l => { const s = lotOf(l.id), here = SV.lot === l.id; return `<button class="lot ${s.st !== 'ruin' ? 'done' : ''} ${here ? 'here' : ''}" ${op ? `data-lot="${l.id}"` : 'disabled'}><img src="${s.st === 'ruin' ? lotImg(l.id) : s.st === 'fac' ? 'assets/l_fac.webp' : 'assets/l_flat.webp'}" alt="" loading="lazy">${op ? `<em>${s.st === 'fac' ? '工場' : s.st === 'clear' ? '更地' : s.p > .005 ? Math.floor(s.p * 100) + '%' : '未着手'}</em>` : ''}<span>${l.name}</span></button>`; }).join('')}</div></section>`; }).join('')}${r >= 1 ? '<button class="btn go" data-gen style="width:100%;min-height:54px">次の廃都へ向かう</button><p style="text-align:center">お金・重機・工場は持ったまま、<br>壊れ方の違う街へ進みます</p>' : ''}<dl>${MAT_KEYS.map((k, i) => `<dt>${MATS[k].name}の回収量</dt><dd>${ton(SV.mats[i])} t</dd>`).join('')}<dt>これまでの売上</dt><dd>${yenS(SV.earned)}</dd></dl></div>`;
-  const h = sheet.querySelector('.here'); if (h) h.scrollIntoView({ block: 'center' });
+// ---------- 見渡す画面の札と、敷地の案内 ----------
+export const redev = () => SITES.filter(q => lotOf(q.id).st !== 'ruin').length / SITES.length;
+$('mapB').onclick = () => { snd.tick(); closeTray(); emit('over'); }; $('overX').onclick = () => { snd.tick(); emit('endover'); }; $('facX').onclick = () => { snd.tick(); emit('endfac'); }; $('buildB').onclick = () => { snd.tick(); closeTray(); emit('fac', Play.G.id); };
+const box = $('labels'), tags = new Map(), v3 = new THREE.Vector3();
+export function labels(on2) {
+  box.hidden = !on2; if (!on2) return; box.innerHTML = ''; tags.clear(); const n = Play.cleared(), rate = {}; for (const [p] of Fac.views) rate[p.id] = p.S.rate;
+  for (const q of SITES) { const s = lotOf(q.id), op = n >= q.need, left = q.need - n; if (!op && (left > 2 || (q.mega && left > 1))) continue; const b = document.createElement('button'); b.className = 'tag ' + (op ? s.st === 'ruin' ? '' : 'done' : 'lock'); b.innerHTML = `<b>${op ? q.name : q.area}</b><i>${!op ? `あと${left}か所で開く` : s.st === 'fac' ? (rate[q.id] ? `工場　${yenS(rate[q.id] * 60)}/分` : '工場') : s.st === 'clear' ? '更地' : s.p > .005 ? Math.floor(s.p * 100) + '%' : '未着手'}</i>`; if (op) b.onclick = () => { snd.tick(); siteCard(q.id); }; box.append(b); tags.set(q.id, b); }
+  const me = document.createElement('div'); me.className = 'tag me'; me.textContent = 'いまここ'; box.append(me); tags.set(-1, me); $('overT').innerHTML = `更地 <span class="num">${n}</span>か所　回収 <span class="num">${ton(SV.kg)}</span>t　売上 <span class="num">${yenS(SV.earned)}</span>`;
 }
-function lotCard(id) {
-  const l = LOTS[id], s = lotOf(id), here = SV.lot === id && Play.G.on === (s.st !== 'fac'); panel.hidden = false; panel.innerHTML = `<div><div class="ba" style="grid-template-columns:1fr"><figure><img style="aspect-ratio:1.6" src="${s.st === 'ruin' ? lotImg(id) : s.st === 'fac' ? 'assets/l_fac.webp' : 'assets/l_flat.webp'}" alt=""></figure></div><h2>${l.name}</h2><p>${l.d.name}　${l.d.note}</p>${s.st === 'ruin' ? `<p>解体率 <span class="num" style="color:var(--ink)">${Math.floor(s.p * 100)}%</span></p><button class="btn go" data-go="${id}">${here ? '現場に戻る' : s.p > .005 ? '続きから' : 'ここを解体する'}</button>` : `<p>更地になった土地です。設備を置いて、自分の工場にできます。</p><button class="btn go" data-fac="${id}">${s.st === 'fac' ? '工場へ行く' : 'ここに工場を建てる'}</button>`}<button class="btn" data-x>閉じる</button></div>`;
+export function moveLabels() { for (const [id, b] of tags) { const q = SITES[id]; if (q) v3.set(World.lx(q.x), World.ly(q.y + q.half * (lotOf(id).st === 'ruin' ? .6 : .2)), World.lz(q.z)); else v3.set(Play.ex.x, (Play.ex.gy || 0) + 1, Play.ex.z); v3.project(camera); const off = v3.z > 1 || Math.abs(v3.x) > 1.1 || Math.abs(v3.y) > 1.05; b.style.visibility = off ? 'hidden' : ''; if (!off) b.style.transform = `translate(-50%,-100%) translate(${((v3.x + 1) / 2 * view.w).toFixed(1)}px,${((1 - v3.y) / 2 * view.h).toFixed(1)}px)`; } }
+function siteCard(id) {
+  const q = SITES[id], s = lotOf(id), here = Play.G.id === id && !Play.G.off; panel.hidden = false; const p = Fac.plant && s.st === 'fac' ? Fac.plant(id) : null;
+  panel.innerHTML = `<div><h2>${q.name}</h2><p>${q.area}</p>${s.st === 'ruin' ? `<p>解体率 <span class="num" style="color:var(--ink)">${Math.floor((here ? Play.G.prog : s.p) * 100)}%</span></p>` : p ? `<p>工場の売上 <span class="num" style="color:var(--gold)">${yenS(p.S.rate * 60)}</span>/分</p>` : '<p>更地になった土地です。設備を置いて、自分の工場にできます。</p>'}${s.st !== 'ruin' ? `<button class="btn go" data-fac="${id}">${s.st === 'fac' ? '工場をいじる' : 'ここに工場を建てる'}</button>` : ''}<button class="btn ${s.st === 'ruin' ? 'go' : ''}" data-go="${id}">${here ? 'ここに戻る' : 'ここへ運んでもらう'}</button><button class="btn" data-x>閉じる</button></div>`;
 }
+// 場所の名前を、入った時に出す
+let placeT = 0; export function place(q, neu) { const e = $('place'); e.innerHTML = `<small>${neu ? '新しい区画が開きました' : q.area}</small><b>${neu ? q.area + '　' : ''}${q.name}</b>`; e.classList.add('on'); clearTimeout(placeT); placeT = setTimeout(() => e.classList.remove('on'), neu ? 3000 : 2400); }
 panel.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset; snd.start(); if ('x' in d) { snd.tick(); panel.hidden = true; return; }
-  if (d.go) { panel.hidden = sheet.hidden = true; emit('go', +d.go); } if (d.fac) { panel.hidden = sheet.hidden = true; emit('fac', +d.fac); } if ('map' in d) { panel.hidden = true; map(); }
-  if (d.sh) { view.shake = +d.sh; store.set('kaitai2.shake', d.sh); view.trauma = .9; settings(); } if ('redo' in d) { if (d.redo) { panel.hidden = true; emit('redo'); } else { b.dataset.redo = '1'; b.textContent = 'もう一度押すと、この敷地が元の廃墟に戻ります'; } } if ('wipe' in d) { if (d.wipe) restart(); else { b.dataset.wipe = '1'; b.textContent = 'もう一度押すと、すべて消えます'; } } if ('help' in d) { panel.hidden = true; emit('help'); }
+  if (d.go) { panel.hidden = sheet.hidden = true; emit('go', +d.go); } if (d.fac) { panel.hidden = sheet.hidden = true; emit('fac', +d.fac); } if ('tour' in d) { panel.hidden = true; emit('tour'); }
+  if (d.sh) { view.shake = +d.sh; store.set('kaitai2.shake', d.sh); view.trauma = .9; settings(); } if ('redo' in d) { if (d.redo) { panel.hidden = true; emit('redo'); } else { b.dataset.redo = '1'; b.textContent = 'もう一度押すと、この敷地が元の廃墟に戻ります'; } } if ('wipe' in d) { if (d.wipe) restart(); else { b.dataset.wipe = '1'; b.textContent = 'もう一度押すと、すべて消えます'; } } if ('help' in d) { panel.hidden = true; emit('help'); } if ('gen' in d) { if (d.gen) { panel.hidden = true; emit('nextgen'); } else { b.dataset.gen = '1'; b.textContent = 'もう一度押すと、街が元に戻ります'; } }
 });
 
 // ---------- 設定 ----------
@@ -88,10 +97,9 @@ export function settings() {
 { const v = store.get('kaitai2.vol'); if (v !== null) snd.volume(+v); view.shake = +(store.get('kaitai2.shake') ?? store.get('kaitai.shake2') ?? 1); }
 
 // ---------- 更地になった時 ----------
-let before = null; export const setBefore = s => { before = s; };
-export function cleared(id, after, bonus) {
-  const l = LOTS[id], s = lotOf(id), t = s.time || 0, next = l.d.lots.find(q => lotOf(q.id).st === 'ruin') || LOTS.find(q => lotOf(q.id).st === 'ruin' && open(q.d.idx)); panel.hidden = false;
-  panel.innerHTML = `<div><h2>${l.name}<br>更地になりました</h2><div class="ba"><figure><img src="${before || lotImg(id)}" alt=""><figcaption>着工前</figcaption></figure><figure><img src="${after}" alt=""><figcaption>いま</figcaption></figure></div><dl><dt>作業時間</dt><dd>${t / 60 | 0}分${String(t % 60).padStart(2, '0')}秒</dd><dt>この敷地の売上</dt><dd>${yenS(s.yen || 0)}</dd><dt>完了報酬</dt><dd style="color:var(--gold)">${yenS(bonus)}</dd></dl><button class="btn go" data-fac="${id}">ここに工場を建てる</button>${next ? `<button class="btn" data-go="${next.id}">次の廃墟へ「${next.name}」</button>` : ''}<button class="btn" data-map>地図を見る</button></div>`;
+export function cleared(id, after, bonus, neu, all) {
+  const l = SITES[id], s = lotOf(id), t = s.time || 0; panel.hidden = false;
+  panel.innerHTML = `<div><h2>${l.name}<br>更地になりました</h2><div class="ba" style="grid-template-columns:1fr"><figure><img style="aspect-ratio:1.5" src="${after}" alt=""></figure></div><dl><dt>作業時間</dt><dd>${t / 60 | 0}分${String(t % 60).padStart(2, '0')}秒</dd><dt>この敷地の売上</dt><dd>${yenS(s.yen || 0)}</dd><dt>完了報酬</dt><dd style="color:var(--gold)">${yenS(bonus)}</dd></dl>${all ? '<p style="color:var(--gold)">見えていた物は、ぜんぶ無くなりました。</p><button class="btn go" data-x>更地の街へ</button><button class="btn" data-gen>街を元の廃墟に戻して、もう一度</button><p>お金と重機は持ったまま。工場はなくなります</p>' : neu.length ? `<p>道が開きます。新しく壊せる場所が <b style="color:var(--ink)">${neu.length}か所</b></p><button class="btn go" data-tour>見に行く</button>` : '<button class="btn go" data-x>つづける</button>'}</div>`;
 }
 export function card(small, big, text) { $('cardS').textContent = small; $('cardB').textContent = big; $('cardP').textContent = text; $('card').classList.add('on'); } export const cardOff = () => $('card').classList.remove('on');
 void touch;

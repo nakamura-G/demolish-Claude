@@ -58,13 +58,14 @@ canvas.addEventListener('contextmenu', e => e.preventDefault()); canvas.addEvent
 document.addEventListener('touchmove', e => { if (!e.target.closest || !e.target.closest('.panel,.body,#tray,#pal')) e.preventDefault(); }, { passive: false }); document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
 for (const t of ['touchend', 'click']) document.addEventListener(t, () => snd.start(), { passive: true });   // iPhone は指を離した時にしか音を出せない
 addEventListener('keydown', e => { keys[e.code] = 1; if (e.repeat) return; if (e.code === 'Space' && mode === 'site') { e.preventDefault(); Play.action(); UI.hud(); } }); addEventListener('keyup', e => { keys[e.code] = 0; });
+for (const t of ['touchstart', 'touchend', 'touchcancel']) addEventListener(t, e => { if (sid !== null && ![...e.touches].some(q => stick.contains(q.target))) { sid = null; Play.stickIn.v = null; knob.style.transform = ''; } }, { capture: true, passive: true });   // 離れた合図の取りこぼし対策
 addEventListener('blur', () => { for (const k in keys) keys[k] = 0; Play.touchIn.clear(); sid = null; Play.stickIn.v = null; });
 function keyStick() { if (sid !== null) return; const x = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), y = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0); Play.stickIn.v = x || y ? [x, y] : null; }
 
 // ---------- 最小限の案内。やってみせた事は出さない ----------
 const T = { i: -1, n: 0, t: 0 }, STEPS = [
   { k: 'move', cls: 'man', text: '<b>左下</b>を倒して、廃屋へ歩く', ok: () => Play.G.moved > 1.2 }, { k: 'look', cls: 'man', text: '<b>右側</b>をスライドすると、見る向きが変わる', ok: () => (Play.G.looked || 0) > 60 }, { k: 'swing2', cls: 'man', text: '壁に近づいて<b>タップ</b>すると、大槌で殴る', ok: () => Play.G.brokeN > 24 }, { k: 'push', cls: 'man', text: '瓦礫がたまったら<b>右下のボタン</b>。近づくと瓦礫を集められる', ok: () => Play.ex.push }, { k: 'pit', cls: 'man', text: '集めた瓦礫を、縞の<b>回収口</b>へ入れる', ok: () => Play.G.n > 5 }, { k: 'line', cls: 'man', text: '右上の<b>コンベア</b>で回収口までつなぐと、のせるだけで勝手に運ぶ', ok: () => Line.count() > 0 || T.t > 12 }, { k: 'loop', cls: 'man', text: '<b>壊す</b>を押すと大槌に戻る。お金がたまったら新しい道具へ', ok: () => T.t > 6 },
-  { k: 'arm2', cls: 'exc', text: '右の<b>アーム</b>をなぞって腕を伸ばし、<b>手前に引く</b>とがっつり削れる', ok: () => Play.G.brokeN - T.n > 40 }, { k: 'scoop', cls: 'exc', text: '瓦礫も手前に引いて集め、<b>すくう</b>。回収口の近くで<b>投入</b>', ok: () => Play.ex.mode === 'dump' },
+  { k: 'arm2', cls: 'exc', text: '右の<b>アーム</b>を上で伸ばし、下で引き、左右で振る。当たった所が壊れる', ok: () => Play.G.brokeN - T.n > 40 }, { k: 'scoop', cls: 'exc', text: '瓦礫も手前に引いて集め、<b>すくう</b>。回収口の近くで<b>投入</b>', ok: () => Play.ex.mode === 'dump' },
   { k: 'load', cls: 'ldr', text: '走るだけで瓦礫がたまる。<b>すくう</b>→ 回収口で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'car', cls: 'car', text: '瓦礫に<b>近づくだけ</b>で荷台に積まれる。回収口かコンベアの前で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'doz', cls: 'doz', text: '押して、そのまま<b>回収口</b>へ流し込む', ok: () => Play.G.popN > 8 }, { k: 'ball', cls: 'crn', text: '右の<b>アーム</b>で腕先を振ると、鉄球が遅れて突っ込む。左右に大きく', ok: () => Play.G.brokeN - T.n > 60 },
 ];
 function teach() { T.i = -1; } on('help', () => { SV.seen = {}; T.i = -1; touch(); });

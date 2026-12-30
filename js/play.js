@@ -187,11 +187,17 @@ export const env = {
     env.kd = kd.indexOf(Math.max(...kd)); return n;
   },
   // なぞった点を中心に、スプーンですくうように丸くえぐる。pull=手前に引いた時はがっつり、side=横は浅く、slam=上から叩きつけ
-  scoop(e, x, y, z, m) {
-    const P = e.pose, K = e.K * (e.power || 1), big = m === 'pull', slam = m === 'slam', sw = big || slam ? 0 : clamp(Math.abs(e.vyaw) * e.r / 14, 0, 1);
+  scoop(e, x, y, z, m, q = 1) {
+    const P = e.pose, K = e.K * (e.power || 1) * q, big = m === 'pull', slam = m === 'slam', sw = big || slam ? 0 : clamp(Math.abs(e.vyaw) * e.r / 14, 0, 1);
     const n = env.carve(x, y, z, P, (big ? 1.8 : slam ? 1.6 : 1.5 + sw * .3) * K, (big ? 1.45 : slam ? 1.25 : 1.05 + sw * .25) * K, (big ? 1.55 : slam ? 1.5 : .95 + sw * .4) * K, big ? .5 * K : 0, [-P.dx * 1.1, slam ? -2 : -.8, -P.dz * 1.1]);
     if (!n) return 0; if (G.t - scoopT > .11) { scoopT = G.t; snd.clank(); buzz(14); } fx.smash += 1 + n * .5; fx.sx += x * (1 + n * .5); fx.sy += y * (1 + n * .5); fx.sz += z * (1 + n * .5);
     if (n > 2) dust.add(x + rand(-.5, .5), y + rand(-.4, .4), z + rand(-.5, .5), rand(1.2, 1.9), .45, 1.2, -P.dx * .8, .3, -P.dz * .8); view.trauma = Math.min(1, view.trauma + .02 + Math.min(big || slam ? .22 : .12, n * .01)); sparks(x - P.dx * .3, y, z - P.dz * .3, P, 4 + Math.min(8, n / 3 | 0), 1); return n;
+  },
+  // 指で動かしている腕が建物に触れた所を壊す。バケットの周りは丸ごと、腕が触れた所はその分だけ
+  smash(e, hits, m) {
+    const P = e.pose, K = e.K, cx = e.B.cx, cy = e.B.cy, a = cx * P.cc + cy * P.sc, x = P.x + a * P.dx, y = P.y - cx * P.sc + cy * P.cc, z = P.z + a * P.dz, l = e.lastHit; let n = 0;
+    if (!l || Math.hypot(x - l[0], y - l[1], z - l[2]) > .4 * K || G.t - l[3] > .25) { e.lastHit = [x, y, z, G.t]; n = env.scoop(e, x, y, z, m === 'pull' ? 'pull' : 'side', Math.max(1, 1.2 / K)); }   // 小さい重機でも、触れた所はまとまって崩れる
+    for (const k of hits) if (C.state[k] === 1) { C.break(k, P.dx * -.6, -.8, P.dz * -.6, 1.5); n++; } return n;
   },
   clearWay(e, hits, q) { let b = -1, bd = 1e9; for (const k of hits) if (C.state[k] === 1) { const d = Math.hypot(C.x[k] - q.x, C.y[k] - q.y, C.z[k] - q.z); if (d < bd) { bd = d; b = k; } } if (b >= 0) env.scoop(e, C.x[b], C.y[b], C.z[b]); },
   // 踏み込む先: 向いている側の、いちばん近い壁
@@ -312,8 +318,18 @@ export { toScreen };
 export function setCursor(sx, sy) {   // 画面の点を通る視線が地面に当たる位置を覚える
   v2.set(clamp(sx, 6, view.w - 6) / view.w * 2 - 1, 1 - clamp(sy, 60, view.h - 6) / view.h * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction, t = d.y < -.05 ? -o.y / d.y : 90; cur.x = o.x + d.x * t - ex.x; cur.z = o.z + d.z * t - ex.z;
 }
+// ショベルの腕: 指の動きがそのまま腕の動き。引く=手前へ寄せながら下ろす / 横=旋回 / 押す=前の建物の上まで持ち上げて伸ばす。当たった所は壊れる(env.smash)
+function topAt(yaw, r0, r1) {   // その向きの r0〜r1 に立っている物の、いちばん高い所（K=1 の寸法）
+  if (!C.standing) return 0; const K = ex.K, c = Math.cos(yaw), s = Math.sin(yaw), W = ex.B.hw * .8; let h = 0; for (let r = Math.min(r0, r1); r <= Math.max(r0, r1) + .01; r += .4) for (const w of [-W, 0, W]) { const a = Math.floor((ex.x + c * r * K + s * w + 24) / S), b = Math.floor((ex.z - s * r * K + c * w + 24) / S); for (let y = NY - 1; y >= 0 && (y + 1) * S > h; y--) if (C.at(a, y, b) >= 0) { h = (y + 1) * S; break; } } return h / K;
+}
+function armMove(dx, dy) {
+  const R = ex.reachU, LOW = 1.91, a = aim.a || (aim.a = { yaw: ex.yaw, r: ex.r, y: ex.y }), rad = -dy, tan = -dx, lead = (R.max - R.min) * .65;   // 上下=いつでも伸縮、左右=いつでも旋回。腕の向きで効き方を変えない
+  aim.ax = (aim.ax || 0) * .7 + tan; aim.ay = (aim.ay || 0) * .7 + rad; aim.m = Math.abs(aim.ay) < Math.abs(aim.ax) * .8 ? 'side' : aim.ay < 0 ? 'pull' : 'push'; aim.mv = G.t; const dr = rad * .066 * (R.max - R.min) / 4.8;
+  a.yaw += clamp(wrap(a.yaw + tan * .014 - ex.yaw), -1.1, 1.1) - wrap(a.yaw - ex.yaw); a.r = clamp(a.r + dr, Math.max(R.min, ex.r - lead), Math.min(R.max, ex.r + lead)); if (aim.m === 'side') { if (a.y < LOW + .7) a.y = LOW; return; }
+  if (aim.m === 'pull') a.y = topAt(a.yaw, Math.max(R.min, a.r - 1.6), ex.r + .6) > 0 ? Math.max(LOW, a.y + Math.min(0, dr) * 4) : LOW; else { const h = topAt(a.yaw, ex.r, a.r + .8); a.y = h > .7 ? h + 1.2 : LOW + 1.4; }
+}
 function moveCursor(dx, dy) {
-  if (!aim) return; let [x, y] = toScreen(ex.x + cur.x, 0, ex.z + cur.z); if (cur.p && cur.p.far) [x, y] = toScreen(cur.p.x, cur.p.y, cur.p.z);   // 届かない先まで行っていたら、見えている輪の所から動かす
+  if (!aim) return; if (ex.kind === 'exc') { armMove(dx, dy); return; } let [x, y] = toScreen(ex.x + cur.x, 0, ex.z + cur.z); if (cur.p && cur.p.far) [x, y] = toScreen(cur.p.x, cur.p.y, cur.p.z);   // 届かない先まで行っていたら、見えている輪の所から動かす
   const [a] = toScreen(ex.x, 0, ex.z), [b] = toScreen(ex.x + Math.cos(view.yaw) * REACHR(), 0, ex.z - Math.sin(view.yaw) * REACHR()), g = clamp(Math.abs(b - a) / 80, 1, 2.6);   // 親指を少し動かせば届く範囲の端まで行く
   // 指を手前に引いたら、輪は（画面の真下でなく）重機のほうへ寄る。斜めの所からでも真っすぐ引ける
   { const [mx, my] = toScreen(ex.x, 0, ex.z), ux = (mx - x) * .8, uy = (my - y) * .8 + Math.hypot(mx - x, my - y) * .2, l = Math.hypot(ux, uy); if (l > 1 && uy > 0) { const p = ux / l, q = uy / l;[dx, dy] = [dx * q + dy * p, dy * q - dx * p]; } }
@@ -335,8 +351,12 @@ function syncCursor() {
 }
 let curN = 0, farN = 0;
 export function track() {   // アームを輪の所へ動かす。壊すのは、なぞった時だけ（moveCursor）
-  drillPad(); cur.on = false; const E = ex.kind === 'exc', Cn = ex.kind === 'crn'; if (!E && !Cn) { input.target = null; return; }
+  if (pid !== null && padBox.hidden) padUp(); drillPad(); cur.on = false; const E = ex.kind === 'exc', Cn = ex.kind === 'crn'; if (!E && !Cn) { input.target = null; return; }
   if (G.auto) { if (ex.mode !== 'closed') G.auto = false; else { input.target = spot(); return; } }
+  if (E && !(aim && aim.raw)) {   // 指が止まったら腕も止める（追いつく分だけ、ほんの少し動く）
+    const a = aim && aim.a, q = a ? G.t - aim.mv : 9; if (!a || q > (aim.m === 'push' ? .55 : .3) || (q > .1 && Math.hypot(wrap(a.yaw - ex.yaw) * ex.r, a.r - ex.r) < .35)) { if (pid === null) aim = null; else if (aim) aim.a = null; input.target = null; ex.path.length = 0; return; }
+    input.target = { kind: 'arm', m: aim.m, yaw: a.yaw, r: a.r, y: a.y, x: ex.pose.x, z: ex.pose.z }; return;
+  }
   if (aim && aim.raw) cur.p = aim.p; else if (aim || !cur.p || curN++ % 4 === 0) { const q = toScreen(ex.x + cur.x, 0, ex.z + cur.z); cur.p = aimAt(clamp(q[0], 4, view.w - 4), clamp(q[1], 4, view.h - 4), aim && aim.dig); }
   cur.on = true; const live = aim && (aim.raw || G.t - aim.mv < .13); if (!live) { input.target = null; if (E) ex.path.length = 0; if (!aim) syncCursor(); return; }   // 指が動いている間だけ
   if (cur.p.far && !aim.raw) { if (++farN === 50 && G.t - farT > 15) { farT = G.t; emit('say', 'ここからは届きません。<b>左の走行</b>で近づいてください', 3); } } else farN = 0;
@@ -348,8 +368,10 @@ export function canDump() { if (ex.kind === 'car' || ex.hands) return pit.dist(e
 // ---------- 指の操作。固定のパッド=アーム、それ以外の画面=カメラ（大槌はタップで殴る）----------
 const pad = $('pad'), padBox = $('arm'); let pid = null, px0 = 0, py0 = 0, pcx = 0, pcy = 0, tapN = 0;
 padBox.addEventListener('pointerdown', e => {
-  e.preventDefault(); if (pid !== null) return; snd.start(); pid = e.pointerId; try { padBox.setPointerCapture(pid); } catch (_) { } const r = padBox.getBoundingClientRect(); pcx = r.left + r.width / 2; pcy = r.top + r.height / 2; px0 = e.clientX; py0 = e.clientY;
-  aim = { id: pid, mv: -9 }; if (ex.kind === 'exc') ex.planted = false; G.auto = false; padBox.classList.add('on'); knobTo(e);
+  e.preventDefault(); if (pid !== null) padUp(); snd.start(); pid = e.pointerId;   // 前の指が離れた合図を取りこぼしていても、新しい指で必ずやり直せる
+  try { padBox.setPointerCapture(pid); } catch (_) { } const r = padBox.getBoundingClientRect(); pcx = r.left + r.width / 2; pcy = r.top + r.height / 2; px0 = e.clientX; py0 = e.clientY;
+  aim = { id: pid, mv: aim && aim.a ? aim.mv : -9, a: aim && aim.a, m: aim && aim.m };   // 続けて振った時は、前の動きの先から足していく
+  if (ex.kind === 'exc') ex.planted = false; G.auto = false; padBox.classList.add('on'); knobTo(e);
 });
 function knobTo(e) { let x = e.clientX - pcx, y = e.clientY - pcy; const m = padBox.offsetWidth * .32, l = Math.hypot(x, y); tilt = l > 12 ? [x / l, y / l] : null; if (l > m) { x *= m / l; y *= m / l; } pad.style.transform = `translate(${x}px,${y}px)`; }
 padBox.addEventListener('pointermove', e => {   // 指はパッドの外へ出てもよい。動かした分だけ動く
@@ -365,8 +387,12 @@ function drillPad() {
   if (b && bd > 1.5) { ex.x += P.dx * 1.6 * K / 60; ex.z += P.dz * 1.6 * K / 60; }   // 届かない分は、壁へにじり寄る
   if (b) ex.drillAt(b[0], b[1]); else { sweep += .06; ex.drillAt(1.2, Math.sin(sweep) * .3); }
 }
-function padUp() { tilt = null; if (pid === null) return; pid = null; aim = null; input.lift = 0; pad.style.transform = ''; padBox.classList.remove('on'); }
+function padUp() { tilt = null; if (pid === null) return; pid = null; if (!(aim && aim.a && ex.kind === 'exc')) aim = null;   // ショベルは、指で示した所まで動き切ってから止まる(track)
+  input.lift = 0; pad.style.transform = ''; padBox.classList.remove('on'); }
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) padBox.addEventListener(t, e => { if (e.pointerId === pid) padUp(); });
+// iPhoneは「指が離れた」合図(pointerup)が届かないことがある。画面に残っている指を数え、パッドの指がもう無ければ必ず戻す
+for (const t of ['touchstart', 'touchend', 'touchcancel']) addEventListener(t, e => { if (pid !== null && ![...e.touches].some(q => q.target === padBox || padBox.contains(q.target))) padUp(); }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) padUp(); });
 export const touchIn = {
   down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0, t: performance.now() }); if (ptr.size > 1) for (const p of ptr.values()) p.far = 99; },
   move(e) {

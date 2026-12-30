@@ -47,7 +47,7 @@ export async function loadAssets(renderer, progress) {
     const p = new THREE.PMREMGenerator(renderer); U.env = p.fromEquirectangular(h).texture; tick(); }
   { const t = U.tDome.value = new THREE.Texture(await bitmap('sky.webp')); t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; tick(); }
   const models = {}, gltf = new GLTFLoader();
-  await Promise.all(['aircon', 'shutter', 'barrier', 'ubox'].map(async n => { models[n] = (await gltf.loadAsync(new URL(n + '.glb', base).href)).scene; models[n].traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; skyLit(o.material); } }); tick(); }));
+  await Promise.all(['aircon'].map(async n => { models[n] = (await gltf.loadAsync(new URL(n + '.glb', base).href)).scene; models[n].traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; skyLit(o.material); } }); tick(); }));
   return { env: U.env, models };
 }
 

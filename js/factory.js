@@ -214,6 +214,7 @@ export function solids() { const o = Play.env.solids; o.length = 0; const p = pl
 // ---------- 毎コマ。見えている工場だけ細かく動かす ----------
 export const hear = { hum: 0, belt: 0 }; const cp = new THREE.Vector3();
 export function update(dt, time) {
+  if (!KIND.length) { if (!plants.size) return background(dt); itemKinds(); }   // 開き直した直後は、まだ品物の形がない
   background(dt); hear.hum = hear.belt = 0; const cx = World.wx(camera.position.x), cz = World.wz(camera.position.z), cy = camera.position.y * World.F.u + World.F.y, E = camera.matrixWorld.elements, n = KIND.map(k => k.map(() => 0));
   for (const p of plants.values()) {
     if (!p.ents.length && p !== cur) { p.live = false; if (views.has(p)) views.get(p).G.visible = false; continue; } const v = viewOf(p), q = v.q, d = Math.hypot(cx - q.x, cy - q.y, cz - q.z) / q.u, ahead = (q.x - cx) * -E[8] + (q.y - cy) * -E[9] + (q.z - cz) * -E[10]; if (v.rev !== p.rev) v.rebuild();

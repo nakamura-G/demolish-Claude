@@ -27,7 +27,7 @@ export const ROADS = [
   { id: 'ind', p: [[-.3, -231], [40, -231], [74, -230], [80, -224]], w: () => 3.6, need: () => 9 }, { id: 'port', p: [[-.3, -253.6], [-50, -253.6], [-92, -254]], w: () => 3.6, need: () => 10 },
 ];
 // 塀ぎわの敷地どうしをつなぐ通り抜け（道は描かない）
-const LINKS = [[98, -232, 103, -250, 10, 10], [105, -288, 107, -306, 10, 11], [-119, -286, -119, -300, 12, 12], [-121, -346, -121, -360, 12, 13], [-66, -80, -66, -88, 9, 6], [-66, -128, -66, -136, 9, 7], [-40, -820, -84, -880, 26, 21], [48, -818, 62, -930, 28, 25], [222, -1050, 242, -1050, 40, 25], [-312, -985, -330, -980, 40, 23], [80, -818, 200, -880, 30, 22], [200, -880, 262, -950, 30, 22]];
+const LINKS = [[-4, -545, -26, -545, 16, 18], [98, -232, 103, -250, 10, 10], [105, -288, 107, -306, 10, 11], [-119, -286, -119, -300, 12, 12], [-121, -346, -121, -360, 12, 13], [-66, -80, -66, -88, 9, 6], [-66, -128, -66, -136, 9, 7], [-40, -820, -84, -880, 26, 21], [48, -818, 62, -930, 28, 25], [222, -1050, 242, -1050, 40, 25], [-312, -985, -330, -980, 40, 23], [80, -818, 200, -880, 30, 22], [200, -880, 262, -950, 30, 22]];
 for (const R of ROADS) { const c = new THREE.CatmullRomCurve3(R.p.map(q => new THREE.Vector3(q[0], 0, q[1])), false, 'catmullrom', .4), n = Math.ceil(c.getLength() / 3); c.arcLengthDivisions = n * 6; R.pts = c.getSpacedPoints(n).map(v => [v.x, v.z, 0]); R.len = c.getLength(); }
 const RAIL = { p: [[84, 90], [86, 20], [87, -60], [91, -110], [103, -160], [128, -200], [142, -260], [150, -330], [156, -420], [176, -540], [220, -700], [300, -900]], w: () => 2.4 }, RIVER = [[460, -96], [300, -138], [200, -150], [120, -152], [40, -159], [-10, -165], [-46, -188], [-96, -211], [-150, -213], [-260, -205]];
 const RP = (() => { const c = new THREE.CatmullRomCurve3(RIVER.map(q => new THREE.Vector3(q[0], 0, q[1]))); return c.getSpacedPoints(110).map(v => [v.x, v.z]); })();
@@ -67,6 +67,8 @@ export function ground(x, z) { const h = H(x, z); if (z < BR.z0 + 4 && z > BR.z1
 // ---------- 入れる範囲。更地が増えるほど広がる ----------
 export const openAt = (id, n) => n >= SITES[id].need;
 const caps = []; for (const R of ROADS) for (let i = 0; i + 1 < R.pts.length; i++) { const a = R.pts[i], b = R.pts[i + 1]; caps.push([a[0], a[1], b[0], b[1], R.id === 'main' ? (a[1] > -150 ? 8.5 : a[1] > -186 ? 4.6 : 15) : 6.5, R.need((a[1] + b[1]) / 2), a[1] > 15]); } for (const L of LINKS) caps.push([...L, false]);
+// トラックの通り道は、重機も通れる
+function viaCaps() { for (const k in VIA) { const q = SITES[k], w = clamp(q.u * 5, 5, 26); let l = null; for (const p of [...VIA[k], [0, 0]]) { const e = typeof p === 'string' ? ROADS.find(r => r.id === p).pts.at(-1) : p; const g = p[0] === 0 && p[1] === 0 ? [clamp(l[0], q.x - q.u * 16, q.x + q.u * 16), clamp(l[1], q.z - q.u * 16, q.z + q.u * 16)] : e; if (l) caps.push([l[0], l[1], g[0], g[1], w, q.need, false]); l = g; } } }
 // 円(x,z)を、入れる範囲の中へ戻す。範囲内なら null。wait: まだ組み立て終わっていない敷地
 export function fit(x, z, n, wait) {
   let b = null, bd = 1e9; for (const q of SITES) { if (n < q.need || q.id === wait) continue; const h = q.half - .6 * q.u, X = clamp(x, q.x - h, q.x + h), Z = clamp(z, q.z - h, q.z + h), d = (X - x) ** 2 + (Z - z) ** 2; if (d === 0) return null; if (d < bd) { bd = d; b = [X, Z]; } }
@@ -80,6 +82,7 @@ export const rectDist = (q, x, z) => Math.max(Math.abs(x - q.x), Math.abs(z - q.
 // ---------- トラックの通り道 ----------
 // 幹線に接していない敷地は、手前の敷地の端を通って入る
 const VIA = { 6: ['eki'], 8: ['hw'], 9: ['hw', [-44.5, -62], [-44.5, -100]], 10: ['hw', [-44.5, -62], [-44.5, -146]], 14: ['ind'], 15: ['ind', [78, -228], [79, -262]], 18: ['ind', [78, -228], [80, -290], [84, -318]], 16: ['port'], 19: ['port', [-93, -258], [-94, -314]], 22: ['port', [-93, -258], [-94, -346], [-94, -376]], 28: [[-60, -672], [-66, -816], [-86, -888]], 31: [[84, -672], [86, -818], [66, -932]], 29: [[84, -672], [88, -818], [200, -880], [250, -950]], 30: [[-60, -672], [-66, -816], [-200, -860], [-330, -940]] };
+viaCaps();
 const mainAt = z => { const P = ROADS[0].pts; let b = 0; for (let i = 0; i < P.length; i++) if (Math.abs(P[i][1] - z) < Math.abs(P[b][1] - z)) b = i; return b; };
 function branch(id) {   // [幹線の番号, 幹線から敷地の門までの点の列]
   const q = SITES[id], v = VIA[id], M0 = ROADS[0].pts; if (v) { const o = []; let i = M0.length - 1; for (const p of v) if (typeof p === 'string') { const R = ROADS.find(r => r.id === p).pts; i = mainAt(R[0][1]); o.push(...R.slice(1)); } else o.push(p); const l = o[o.length - 1], h = q.u * 18.5; o.push([clamp(l[0], q.x - h, q.x + h), clamp(l[1], q.z - h, q.z + h)]); return [i, o]; }

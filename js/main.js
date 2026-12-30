@@ -29,7 +29,7 @@ function endFac() { flyFrom(1.3); Fac.leave(); setMode('site'); UI.toolView(); U
 on('go', goSite); on('fac', goFac); on('endfac', endFac);
 on('redo', async () => { if (mode !== 'site' || busy) return; busy = true; UI.card('', 'もう一度', ''); await wait(300); await Play.redo(); UI.toolView(); UI.cardOff(); busy = false; });
 on('nextgen', async () => { if (busy) return; busy = true; UI.card('', '街を元の廃墟に戻しています', ''); await wait(400); for (const k in SV.lots) delete SV.lots[k]; SV.fac = {}; SV.gen++; SV.lot = 0; Play.G.done = true; Fac.reset(); touch(); flush(true); await Play.farAll(() => { }); await Play.restartAt(0); World.openGates(0); setMode('site'); UI.toolView(); UI.cardOff(); busy = false; });
-on('gear', id => { if (id === 'auto' && Play.G.on) Play.syncAutos(); }); on('built', () => Fac.solids()); on('site', id => { Fac.solids(); if (mode === 'site') UI.place(SITES[id]); });
+on('gear', id => { if (id === 'auto' && Play.G.on) Play.syncAutos(); }); on('built', () => Fac.solids()); on('site', id => { Fac.solids(); if (mode === 'site') { UI.place(SITES[id]); $('hint').classList.remove('on'); } });
 on('edge', () => { const g = SITES.filter(q => Play.cleared() < q.need).sort((a, b) => a.need - b.need)[0]; if (g) UI.say(`この先はまだ入れません。あと<b>${g.need - Play.cleared()}か所</b>更地にすると、道が開きます`, 5); });
 on('clear', id => { const bonus = Math.round((lotOf(id).yen || 0) * .15), n = Play.cleared(), neu = SITES.filter(q => q.need === n); setTimeout(() => { if (Play.G.id !== id) return; earn(bonus, 0, 0, 'bonus'); UI.cleared(id, photo(), bonus, neu, n === SITES.length); flush(true); }, 2600); });
 // 新しい区画が開く瞬間を、上から見せる

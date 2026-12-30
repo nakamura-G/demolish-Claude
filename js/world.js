@@ -116,9 +116,9 @@ export const padTex = new THREE.DataArrayTexture(new Uint8Array(PAD * PAD * 4 * 
 export let farMat = null, farSee = null, flora = null, gates = []; const water = { m: null };
 const add = (o, cast = false, recv = true) => { o.matrixAutoUpdate = false; o.updateMatrix(); o.castShadow = cast; o.receiveShadow = recv; W.add(o); return o; };
 export function buildLand() {
-  scene.add(dome()); add(new THREE.Mesh(landGeometry(), landMaterial()));
-  { const o = { P: [], R: [], I: [] }; ROADS.forEach((R, i) => ribbon(o, R.pts, R.w, (x, z, p) => (p[1] < BR.z0 && p[1] > BR.z1 && !i ? p[2] : H(x, z)) + (i ? .045 : .06), 0)); ribbon(o, RAIL.pts, RAIL.w, (x, z, p) => p[2] + .02, 1); add(new THREE.Mesh(toGeo(o), roadMaterial())); }
-  { const m = water.m = waterMaterial(SUN), g = new THREE.PlaneGeometry(6400, 5200, 1, 1).rotateX(-Math.PI / 2), o = new THREE.Mesh(g, m); o.position.set(-900, WATER, -1500); add(o, false, false); }
+  scene.add(dome()); add(new THREE.Mesh(landGeometry(), landMaterial())).renderOrder = 3.5;   // 手前の物から先に描き、隠れる所の計算を省く
+  { const o = { P: [], R: [], I: [] }; ROADS.forEach((R, i) => ribbon(o, R.pts, R.w, (x, z, p) => (p[1] < BR.z0 && p[1] > BR.z1 && !i ? p[2] : H(x, z)) + (i ? .045 : .06), 0)); ribbon(o, RAIL.pts, RAIL.w, (x, z, p) => p[2] + .02, 1); add(new THREE.Mesh(toGeo(o), roadMaterial())).renderOrder = 3.7; }
+  { const m = water.m = waterMaterial(SUN), g = new THREE.PlaneGeometry(6400, 5200, 1, 1).rotateX(-Math.PI / 2), o = new THREE.Mesh(g, m); o.position.set(-900, WATER, -1500); o.renderOrder = 3.6; add(o, false, false); }
   // 敷地の地面
   { const P = [], N = [], A = [], I = []; for (const q of SITES) { const k = P.length / 3, h = q.half; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { P.push(q.x + (a * 2 - 1) * h, q.y + .03, q.z + (b * 2 - 1) * h); N.push(0, 1, 0); A.push(a * .875 + .0625, b * .875 + .0625, q.id); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aP', new THREE.Float32BufferAttribute(A, 3)); g.setIndex(I); pads = add(new THREE.Mesh(g, padsMaterial(padTex))); pads.frustumCulled = false; }
   farMat = buildingMaterial(false, THREE.DoubleSide); farSee = buildingMaterial(true, THREE.DoubleSide); structures(); town(); plantsAll(); barriers();
@@ -140,7 +140,7 @@ let live = false; export const setLive = v => { live = v; };
 const place = (o, q) => { o.position.set(q.x, q.y, q.z); o.scale.setScalar(q.u); o.updateMatrix(); o.matrixAutoUpdate = false; W.add(o); o.updateMatrixWorld(true); }, drop = (f, k) => { if (f[k]) { W.remove(f[k]); f[k].geometry.dispose(); f[k] = null; } };
 export function show(id, v) { far[id].on = v; lod(id); }
 // 遠さに応じて、細かい形と粗い形を切り替える
-function lod(id) { const f = far[id], q = SITES[id], d = Math.hypot(wx(camera.position.x) - q.x, wz(camera.position.z) - q.z, camera.position.y * F.u) - q.half, lo = !q.mega && d > (f.lo ? 600 : 625); f.lo = lo; const m = f.on && id !== bare; if (f.mesh) f.mesh.visible = m && !lo; if (f.low) f.low.visible = m && lo; if (f.rub) f.rub.visible = f.on && d < (q.mega ? 420 : 170); }
+function lod(id) { const f = far[id], q = SITES[id], d = Math.hypot(wx(camera.position.x) - q.x, wz(camera.position.z) - q.z, camera.position.y * F.u) - q.half, lo = !q.mega && d > (f.lo ? 600 : 625); f.lo = lo; const m = f.on && id !== bare, ro = 1 + clamp(d, 0, 1900) / 1000; for (const o of [f.mesh, f.low, f.rub]) if (o) { o.renderOrder = ro; o.receiveShadow = d < 40; } if (f.mesh) f.mesh.visible = m && !lo; if (f.low) f.low.visible = m && lo; if (f.rub) f.rub.visible = f.on && d < (q.mega ? 420 : 170); }
 export function clearFar(id) { drop(far[id], 'mesh'); drop(far[id], 'rub'); drop(far[id], 'low'); bakePad(id, null, []); }
 // 足元の瓦礫（まだ入っていない敷地）
 function guess(C, fell, q) { const r = RND(q.id * 77 + 5), o = [], n = Math.min(fell.length * .4, q.mega ? 420 : 300); for (let k = 0; k < n; k++) { const i = fell[r() * fell.length | 0], t = C.type[i], x = clamp(C.x[i] + (r() - .5) * 3, -17, 17), z = clamp(C.z[i] + r() * 3.4 - .6, -17, 17); if (Math.abs(x - 12.6) < 4 && Math.abs(z - 7.6) < 4) continue; o.push([x, .12 + r() * .5, z, .22 + r() * .26, t]); } return o; }
@@ -193,7 +193,7 @@ function town() {
   };
   const ok = (x, z, m) => { if (natural(x, z) < -1.5) return false; for (const q of SITES) if (rectDist(q, x, z) < m + (q.mega ? 6 : 0)) return false; for (const R of ROADS) if (seg(x, z, R.pts)[0] < m + 5) return false; if (seg(x, z, RAIL.pts)[0] < m + 6) return false; if (Math.abs(x - HW.x) < m + 9 && z > -260) return false; return seg(x, z, RP)[0] > m + 14; };
   for (let i = 0; i < 5200 && n < 620; i++) { const z = -r() * 900 - 6, x = -330 + r() * 820, core = Math.abs(x - 5), w = 5 + r() * 9, d = 5 + r() * 8; if (z > -190 && core < 105) continue; if (x < -60 && z > -600) continue; if (z > -640 && core < 128 && x > -60) continue; if (z < -600 && SITES.some(q => q.mega && rectDist(q, x, z) < 70)) continue; if (x > 168 && x < 246 && z < -195 && z > -440) continue; const e = sm(700, 250, Math.abs(z + 520) + core * .6), h = 5 + r() * r() * (12 + 26 * e); if (!ok(x, z, Math.max(w, d))) continue; box(x, z, w, d, h, (r() - .5) * .35 + (vn(x * .004, z * .004) - .5) * 1.4, r()); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aW', new THREE.Float32BufferAttribute(A, 4)); g.setIndex(I); add(new THREE.Mesh(g, townMaterial()), false, false);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aW', new THREE.Float32BufferAttribute(A, 4)); g.setIndex(I); add(new THREE.Mesh(g, townMaterial()), false, false).renderOrder = 3;
 }
 
 // ---------- 緑 ----------

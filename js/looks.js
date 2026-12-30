@@ -103,6 +103,10 @@ vWp=(modelMatrix*wq).xyz; }`;
 const AO = (off) => `
 { vec3 gn=normalize(cross(dFdx(vWp),dFdy(vWp))); float s=skyAt(vWp+gn*${off}); s=mix(.06,1.,s)*pAO; reflectedLight.indirectDiffuse*=s; reflectedLight.indirectSpecular*=s*s; reflectedLight.directDiffuse*=mix(.72,1.,min(1.,s*1.6)); }`;
 
+// 空からの光。撮影した空の明るさを9つの数にまとめた物（tools の sh で求めた）。つやのない面はこれで足り、画像を何度も読まずに済む
+const ENV = `
+vec3 envSH(vec3 n){ return max(vec3(0.),vec3(.3607,.3563,.3773)+vec3(-.1038,-.1107,-.1276)*n.x+vec3(.0759,.1007,.1704)*n.y+vec3(.0543,.0589,.0698)*n.z+vec3(-.1240,-.1317,-.1544)*n.x*n.y+vec3(.0656,.0713,.0867)*n.y*n.z+vec3(.0063,.0053,.0051)*(3.*n.y*n.y-1.)+vec3(-.0405,-.0450,-.0563)*n.x*n.z+vec3(.0262,.0267,.0297)*(n.x*n.x-n.z*n.z)); }`;
+const ENVL = `{ vec3 wn=inverseTransformDirection(geometryNormal,viewMatrix); iblIrradiance+=PI*envSH(wn)*envMapIntensity; if(material.roughness<.6) radiance+=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness); else radiance+=envSH(inverseTransformDirection(normalize(mix(reflect(-geometryViewDir,geometryNormal),geometryNormal,pow4(material.roughness))),viewMatrix))*envMapIntensity; }`;
 export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.34', key, see = false }) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
   m.customProgramCacheKey = () => key;
@@ -113,6 +117,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
       .replace('#include <map_fragment>', `${see ? SEE : ''} pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n diffuseColor.rgb*=pCol;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(roughness*pRough,.05,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=pMetal;')
       .replace('#include <normal_fragment_maps>', 'if(dot(pT,pT)>0.) normal=normalize(pT*pNor.x+pB*pNor.y+normal*pNor.z);')
+      .replace('#include <lights_fragment_maps>', ENVL).replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>' + ENV)
       .replace('#include <aomap_fragment>', AO(off));
   };
   return m;

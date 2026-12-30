@@ -8,8 +8,8 @@ const RND = s => () => (s = s * 16807 % 2147483647) / 2147483647;
 // ---------- 空。実際に撮影された空(assets/sky.webp: 上半分, 横=方位, 縦=高度) ----------
 const SKYF = `uniform sampler2D tDome; vec3 sky(vec3 v){ float e=asin(clamp(v.y,-1.,1.))/1.5707963; vec3 c=textureLod(tDome,vec2(atan(v.x,-v.z)/6.2831853+.916,1.-max(e,.002)),0.).rgb; return c; }`;
 export function dome() {
-  const o = new THREE.Mesh(new THREE.SphereGeometry(10, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false, uniforms: { tDome: U.tDome }, vertexShader: 'varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.); }', fragmentShader: SKYF + 'varying vec3 d; void main(){ gl_FragColor=vec4(sky(normalize(d)),1.); }' }));
-  o.frustumCulled = false; o.renderOrder = -20; return o;
+  const o = new THREE.Mesh(new THREE.SphereGeometry(10, 40, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: { tDome: U.tDome }, vertexShader: 'varying vec3 d; void main(){ d=position; gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.)).xyww; }', fragmentShader: SKYF + 'varying vec3 d; void main(){ gl_FragColor=vec4(sky(normalize(d)),1.); }' }));
+  o.frustumCulled = false; o.renderOrder = 3.9; return o;
 }
 
 // ---------- 地面の共通部分。遠いほど大きな模様に切り替え、のっぺりも繰り返しも見えないようにする ----------

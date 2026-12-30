@@ -278,6 +278,10 @@ export class Excavator {
     // ---- バケット（厚板、補強、サイドカッター、爪）----
     const K = this.bucket = new THREE.Group(); H.add(K);
     const P = BUCKET.pts, W = BUCKET.hw * 2;
+    if (this.o.grab) {   // グラップル: 回る台と、左右から閉じる爪
+      CY(.34, .34, .22, steel, .3, -.02, 0, K, 'y', 20); V(.9, .2, 1.1, dark, .3, -.22, 0, K, .05); for (const s of [-1, 1]) for (const z of [-.72, -.24, .24, .72]) { const x = q => .4 + s * q; tube([[x(.15), -.25, z], [x(.78), -.55, z], [x(1.02), -1.1, z], [x(.72), -1.62, z], [x(.2), -1.86, z]], .085, worn, K, 14); tube([[x(.2), -.3, z], [x(.6), -.62, z], [x(.8), -1.1, z]], .06, dark, K, 8); }
+      for (const s of [-1, 1]) { CY(.09, .09, 1.6, steel, .4 + s * .9, -.85, 0, K, 'z', 12); CY(.08, .08, 1.6, steel, .4 + s * .95, -1.25, 0, K, 'z', 12); CY(.1, .1, .6, dark, .3, -.4, s * .3, K, 'x', 12); } CY(.09, .09, .86, steel, 0, 0, 0, K, 'z', 16); CY(.08, .08, .86, steel, .46, .24, 0, K, 'z', 14); for (const s of [-1, 1]) EX([[-.15, -.1], [.66, -.1], [.6, .3], [.4, .36], [.1, .16], [-.15, .15]], .06, dark, K, .01, s * .28);
+    } else {
     { const s = new THREE.Shape([...P, ...P.slice().reverse().map((p, i, a) => { const k = P.length - 1 - i, n1 = [BUCKET.nx[Math.max(0, k - 1)], BUCKET.ny[Math.max(0, k - 1)]], n2 = [BUCKET.nx[Math.min(P.length - 2, k)], BUCKET.ny[Math.min(P.length - 2, k)]], m = [n1[0] + n2[0], n1[1] + n2[1]], l = Math.hypot(...m); return [p[0] - m[0] / l * .07, p[1] - m[1] / l * .07]; })].map(q => new THREE.Vector2(q[0], q[1]))); const g = new THREE.ExtrudeGeometry(s, { depth: W, bevelEnabled: false }); g.translate(0, 0, -W / 2); add(g, worn, 0, 0, 0, K); }
     for (const s of [-1, 1]) { EX(P, .06, worn, K, .008, s * (BUCKET.hw + .02)); EX([[-.45, -1.95], [-.18, -1.9], [.1, -.2], [-.06, -.1], [-.2, -1.1]], .07, steel, K, .012, s * (BUCKET.hw + .06)); }
     for (let k = 1; k < 4; k++) for (const z of [-1.0, -.35, .35, 1.0]) { const o = V(BUCKET.len[k] * .96, .05, .1, steel, (P[k][0] + P[k + 1][0]) / 2 - BUCKET.nx[k] * .1, (P[k][1] + P[k + 1][1]) / 2 - BUCKET.ny[k] * .1, z, K, .012); o.rotation.z = Math.atan2(BUCKET.ty[k], BUCKET.tx[k]); }
@@ -286,6 +290,7 @@ export class Excavator {
     for (const s of [-1, 1]) for (const t of [.22, .33]) EX([[-.15, -.02], [.66, -.02], [.6, .3], [.4, .36], [.1, .16], [-.15, .15]], .05, dark, K, .01, s * t);
     CY(.09, .09, .86, steel, 0, 0, 0, K, 'z', 16); CY(.08, .08, .86, steel, .46, .24, 0, K, 'z', 14); V(.7, .06, .9, worn, .3, .02, 0, K);
 
+    }
     if (this.o.giant) { giantDeck(M, H, U); cab.scale.setScalar(.5); cab.position.set(1.0, 1.32, -.95); }
 
     // ---- 油圧シリンダー ----

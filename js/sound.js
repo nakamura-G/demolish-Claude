@@ -41,6 +41,7 @@ export class Sound {
   }
   metal(p) { if (!this.gate('metal', 90)) return; const v = .7 + Math.random() * .7; for (const [f, g, d] of [[287, .07, .7], [664, .06, .55], [1290, .045, .4], [2140, .025, .25]]) this.tone('sine', f * v, f * v * .99, g * (.5 + p), d); this.burst('bandpass', 3200, 1200, 1.2, .16 + p * .3, .18); }
   wood(p) { if (!this.gate('wood', 60)) return; const v = .8 + Math.random() * .5; this.burst('bandpass', 1100 * v, 420, 2.6, .5 + p * .5, .13, 0, this.grain); this.tone('triangle', 230 * v, 90, .16 + p * .2, .09); this.burst('highpass', 2600, 1800, .7, .12 + p * .15, .09); }
+  suck() { if (!this.gate('suck', 120)) return; this.burst('bandpass', 700 + Math.random() * 300, 1900, 1.6, .16, .22); }
   whoosh() { this.burst('bandpass', 420, 1500, .8, .2, .2); }
   drill() { if (!this.gate('drill', 55)) return; this.burst('lowpass', 1800, 300, .9, .5, .05); this.tone('square', 74, 58, .09, .05); }
   gulp(p) { if (!this.gate('gulp', 70)) return; this.tone('sine', 78 + Math.random() * 30, 34, .16 + p * .4, .22); this.burst('lowpass', 1300, 260, .6, .2 + p * .5, .3, 0, this.grain); }

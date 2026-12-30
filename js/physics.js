@@ -34,6 +34,8 @@ export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18]
 export const scaleBucket = (B, k, kw = 1) => makeBucket({ ...B, base: B, pts: B.pts.map(p => [p[0] * k, p[1] * k]), hw: B.hw * k * kw, cx: B.cx * k, cy: B.cy * k, up: Math.max(.45, B.up * k), cap: Math.max(8, Math.round(B.cap * k ** 2.7 * kw)) });
 // 押し板（底板がないので、穴の上まで押せば落ちる）。人が押す集積板と、ブルドーザー
 export const CART = makeBucket({ pts: [[1.12, 0], [.05, 0], [-.04, .22], [0, .62], [.12, .78]], hw: .95, cx: .48, cy: .34, sg: -1, carry: 9, heap: 9, dump: -9, cap: 26, up: .4, grip: true, bare: true });
+// スノーダンプ: 底の広い大きなちりとり。集積板の倍以上を一度に押せる
+export const SNOW = makeBucket({ pts: [[1.62, 0], [.05, 0], [-.08, .3], [-.02, .82], [.16, 1.05]], hw: 1.2, cx: .72, cy: .44, sg: -1, carry: 9, heap: 9, dump: -9, cap: 70, up: .5, grip: true, bare: true });
 export const BLADE = makeBucket({ pts: [[1.25, -.0], [.1, 0], [-.12, .45], [-.05, 1.05], [.22, 1.5]], hw: 2.4, cx: .5, cy: .7, sg: -1, carry: 9, heap: 9, dump: -9, cap: 240, up: .6, grip: true, bare: true });
 
 export function makePose() {
@@ -369,6 +371,12 @@ export class Debris {
       this.held[i] = id; this.awake[i] = 0; this.inB[i] = id; n++;
     }
     this.nHeld += n; return n;
+  }
+  // 1個だけつかんで、バケット（荷台）に固定する
+  grab(i, P, id) {
+    if (this.held[i]) return false; const b = poseQuat(P, _q), bx = -b[0], by = -b[1], bz = -b[2], bw = b[3], H = this.hq, rx = this.x[i] - P.x, ry = this.y[i] - P.y, rz = this.z[i] - P.z, a = rx * P.dx + rz * P.dz;
+    this.hx[i] = a * P.cc - ry * P.sc; this.hy[i] = a * P.sc + ry * P.cc; this.hz[i] = rx * P.sx + rz * P.sz; const X = this.qx[i], Y = this.qy[i], Z = this.qz[i], W = this.qw[i], o = i * 4;
+    H[o] = bw * X + bx * W + by * Z - bz * Y; H[o + 1] = bw * Y - bx * Z + by * W + bz * X; H[o + 2] = bw * Z + bx * Y - by * X + bz * W; H[o + 3] = bw * W - bx * X - by * Y - bz * Z; this.held[i] = id; this.awake[i] = 0; this.inB[i] = id; this.nHeld++; return true;
   }
   carry(P, id) {   // 固定した荷をバケットと一緒に動かす
     const b = poseQuat(P, _q), H = this.hq;

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeStatic, gearMaterial, L } from './looks.js';
 import { kit, chamfer } from './kit.js';
-import { CART, scaleBucket, makePose, finishPose, copyPose } from './physics.js';
+import { CART, SNOW, scaleBucket, makePose, finishPose, copyPose } from './physics.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }, mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z), UP = V3(0, 1, 0), a1 = V3(), a2 = V3(), a3 = V3(), a4 = V3(), M4 = new THREE.Matrix4();
 const NONE = { ...CART, hw: 0, rad: 0, reach2: -9, cap: 1 };
@@ -20,12 +20,12 @@ export class Worker {
     this.kind = 'man'; this.id = 1; this.o = {}; this.root = new THREE.Group(); this.tool = 'hammer'; this.push = false; this.buildModel(mats);
     this.pose = makePose(); this.prev = makePose(); this.setScale(1); this.reset(0, 0);
   }
-  setScale(K) { this.K = K; this.cartB = scaleBucket(CART, K); this.B = NONE; this.hx = .3 * K; this.hz = .3 * K; this.body = [[0, .34 * K]]; this.top = 3.3 * K; this.reach = 2.2 * K; this.root.scale.setScalar(K); this.view = Math.max(12, 10 * K); }
+  setScale(K) { this.K = K; this.cartB = scaleBucket(this.snow ? SNOW : CART, K); this.B = NONE; this.hx = .3 * K; this.hz = .3 * K; this.body = [[0, .34 * K]]; this.top = 3.3 * K; this.reach = 2.2 * K; this.root.scale.setScalar(K); this.view = Math.max(12, 10 * K); }
   reset(x, z) {
     this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = this.vx = this.vz = this.turn = 0; this.mode = 'open'; this.modeT = 0; this.held = false; this.settle = 0; this.loadN = 0; this.drag = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.on = true;
     this.sw = null; this.next = null; this.ph = 0; this.head = REST.slice(); this.jab = 0; this.cur = [1.2, 0]; this.y = .02; this.lean = 0; this.recoil = 0; this.setPush(false); this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);
   }
-  setPush(v) { this.push = v; this.B = v ? this.cartB : NONE; this.sw = this.next = null; this.cart.visible = v; this.hammer.visible = !v && this.tool === 'hammer'; this.drill.visible = !v && this.tool === 'drill'; this.syncPose(); copyPose(this.prev, this.pose); }
+  setPush(v) { this.push = v; this.B = v ? this.cartB : NONE; this.sw = this.next = null; this.cart.visible = v && !this.snow; this.dumpM.visible = v && !!this.snow; this.hammer.visible = !v && this.tool === 'hammer'; this.drill.visible = !v && this.tool === 'drill'; this.syncPose(); copyPose(this.prev, this.pose); }
   setTool(t) { this.tool = t; this.setPush(this.push); }
   scoop() { } dump() { }
   syncPose() { const P = this.pose, r = (this.push ? .62 : .9) * this.K; P.yaw = this.yaw; P.c = 0; P.x = this.x + Math.cos(this.yaw) * r; P.z = this.z - Math.sin(this.yaw) * r; P.y = this.push ? this.y * this.K : 60; finishPose(P); }
@@ -76,6 +76,9 @@ export class Worker {
     // 集積板: 鉄板の箱形の押し板、車輪、取っ手
     const C = this.cart = new THREE.Group(); R.add(C); const W = CART.hw * 2; { const P = CART.pts.slice(1), s = new THREE.Shape([...P, ...P.slice().reverse().map(p => [p[0] - .025, p[1]])].map(q => new THREE.Vector2(...q))), g2 = new THREE.ExtrudeGeometry(s, { depth: W, bevelEnabled: false }); g2.translate(0, 0, -W / 2); add(g2, M.worn, 0, 0, 0, C); }
     for (const s of [-1, 1]) { EX([[.02, .0], [1.12, .0], [1.02, .16], [.5, .5], [.14, .8], [-.02, .6], [-.06, .22]], .03, M.green, C, .006, s * (W / 2 + .01)); V(1.06, .05, .04, M.steel, .59, .03, s * (W / 2 + .035), C, .008); CY(.13, .13, .06, M.tire, -.16, .13, s * .52, C, 'z', 18); CY(.06, .06, .07, M.steel, -.16, .13, s * .52, C, 'z', 12); tube([[-.05, .3, s * .42], [-.3, .62, s * .4], [-.52, .98, s * .34], [-.6, 1.03, s * .2]], .018, M.dark, C, 14, .3); } CY(.018, .018, .5, M.dark, -.6, 1.03, 0, C, 'z', 10); for (let k = -1; k <= 1; k++) V(.04, .6, .05, M.green, -.075, .4, k * .5, C, .008); V(.05, .05, W, M.green, .09, .77, 0, C, .012); V(.04, .06, W - .06, M.hazard, .115, .7, 0, C, .006).castShadow = false; CY(.02, .02, 1.1, M.steel, -.16, .13, 0, C, 'z', 8); mergeStatic(C);
+    // スノーダンプ: 赤い大きな受け皿と、コの字の握り
+    const N = this.dumpM = new THREE.Group(); R.add(N); N.visible = false; const w2 = SNOW.hw * 2; { const P = SNOW.pts.slice(1), s = new THREE.Shape([[1.6, 0], ...P, ...P.slice().reverse().map(p => [p[0] - .03, p[1] - .015]), [1.6, -.02]].map(q => new THREE.Vector2(...q))), g2 = new THREE.ExtrudeGeometry(s, { depth: w2, bevelEnabled: false }); g2.translate(0, 0, -w2 / 2); add(g2, M.red2 || (M.red2 = gearMaterial({ name: 'snowd', layer: L.PAINT, tint: [.95, .5, .45], rep: .5, base: [.42, .035, .03], keep: .08, lum: .4, mud: .8, rough: 1.4, grime: .5 })), 0, .02, 0, N); }
+    for (const s of [-1, 1]) { EX([[-.02, .02], [1.55, .02], [1.3, .2], [.6, .62], [.16, 1.05], [-.02, .82], [-.08, .3]], .03, M.red2, N, .006, s * w2 / 2); tube([[-.02, .4, s * .5], [-.28, .72, s * .46], [-.5, .98, s * .36], [-.6, 1.03, s * .24]], .02, M.steel, N, 14, .3); } CY(.02, .02, .5, M.steel, -.6, 1.03, 0, N, 'z', 10); V(.1, .03, w2, M.steel, 1.58, .015, 0, N, .008); for (let k = -2; k <= 2; k++) V(1.3, .025, .05, M.red2, .8, .03, k * .5, N, .008); mergeStatic(N);
   }
   // 2本の骨で、付け根から先まで届かせる
   ik(up, lo, from, to, l1, l2, pole) {
@@ -88,7 +91,7 @@ export class Worker {
     const hip = V3(0, hipY, 0), axis = V3(Math.sin(lean), Math.cos(lean), 0); this.torso.position.copy(hip); this.torso.rotation.set(0, -tw, 0); this.torso.rotateZ(-lean); const neck = V3().copy(hip).addScaledVector(axis, .53); this.hd.position.copy(neck); this.hd.rotation.set(0, -tw * .3, -lean * .4 - .06);
     for (let i = 0; i < 2; i++) { const s = i ? 1 : -1, p = ph + (i ? Math.PI : 0), st = Math.sin(p) * .38 * v, li = Math.max(0, Math.cos(p)) * .16 * v, f = V3(st + (v < .1 ? (i ? -.14 - lunge * .6 : .16 + lunge) : 0), li, s * (.11 + (1 - v) * .05)); this.ft[i].position.copy(f); this.ft[i].rotation.z = -li * 1.2 - (st < -.2 ? .5 * v : 0); this.ik(this.th[i], this.sh[i], V3(0, hipY - .02, s * .09), V3(f.x, f.y + .1, f.z), .44, .42, V3(1, .1, s * .1)); }
     const c = Math.cos(tw), sn = Math.sin(tw), sh = s => V3().copy(hip).addScaledVector(axis, .43).add(V3(sn * s * .19 * 1, 0, c * s * .19)), hand = [V3(), V3()];
-    if (this.push) { this.cart.position.set(.62, this.y, 0); hand[0].set(.02, 1.03 + this.y, -.2); hand[1].set(.02, 1.03 + this.y, .2); }
+    if (this.push) { this.cart.position.set(.62, this.y, 0); this.dumpM.position.set(.62, this.y, 0); hand[0].set(.02, 1.03 + this.y, -.2); hand[1].set(.02, 1.03 + this.y, .2); }
     else if (this.tool === 'drill') { const h = this.cur[0], w = this.cur[1], D = this.drill, o = V3(.24, clamp(h, .7, 1.45) - .05, .12 + w * .3), t = V3(1.05, h, w); D.position.copy(o); D.position.x += jab; const d = t.sub(o).normalize(); D.quaternion.setFromUnitVectors(V3(1, 0, 0), d); D.updateMatrix(); hand[0].set(.36, .01, .16).applyMatrix4(D.matrix); hand[1].set(-.17, -.02, 0).applyMatrix4(D.matrix); }
     else {   // 大槌: 頭の位置から柄の向きを決め、両手で握る
       const H = V3(this.head[0], this.head[1] + (sw ? 0 : Math.sin(ph * 2) * .015 * v), this.head[2]), grip = V3(.24 + (sw ? .12 : 0), sw ? clamp(this.head[1] * .35 + .65, .8, 1.5) : .92, sw ? this.head[2] * .25 : -.12), d = V3().copy(H).sub(grip), l = d.length(); d.normalize(); if (l > .86) grip.copy(H).addScaledVector(d, -.86); const S = this.hammer, f = a1.set(d.x > .8 ? 0 : 1, d.x > .8 ? -1 : 0, 0), z = V3().crossVectors(f, d).normalize(), x = V3().crossVectors(d, z); M4.makeBasis(x, d, z); S.quaternion.setFromRotationMatrix(M4); S.position.copy(H); if (sw && this.head[2] !== 0 && (sw.dir === 'left' || sw.dir === 'right')) S.rotateY(Math.PI / 2);

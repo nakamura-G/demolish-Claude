@@ -40,7 +40,7 @@ export class Loader {
       const a = Math.atan2(-input.move.z, input.move.x); let da = wrap(a - this.yaw);
       // 真後ろは、はじめの1秒ほどはバック。倒し続けたら向き直って進む
       this.rev = Math.abs(da) > (this.rev ? 1.75 : 2.3) && this.revT < (this.mode === 'open' ? 1.2 : .75); if (this.rev) { da = wrap(da + Math.PI); this.revT += dt; } else if (Math.abs(da) < 1.4) this.revT = 0;
-      w = clamp(da * 9, -1, 1) * (down ? 2.3 : 3) * Math.min(1, .35 + m); f = .4 + .6 * Math.max(0, Math.cos(da)) ** 2; this.swing = Math.abs(da) > .9;
+      w = clamp(da * 9, -1, 1) * (down ? 2.3 : 3) * (this.o.nim || 1) * Math.min(1, .35 + m); f = .4 + .6 * Math.max(0, Math.cos(da)) ** 2; this.swing = Math.abs(da) > .9;
     }
     this.turn += clamp(w - this.turn, -22 * dt, 22 * dt); this.yaw = wrap(this.yaw + this.turn * dt); this.track = this.yaw;
     const top = this.top * f / (1 + this.drag * .6), k = 24 * dt;

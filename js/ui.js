@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { $, view, snd, Q, clamp, buzz, camera } from './core.js';
 import { SV, on, emit, has, tune, gear, buyTool, tuneTool, buyGear, lotOf, touch, restart } from './state.js';
-import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, TUNE_MAX, tunePrice, yen, yenS, ton } from './data.js';
+import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, TUNE_MAX, tunePrice, yen, yenS, ton, bulk } from './data.js';
 import { SITES } from './sites.js';
 import * as World from './world.js';
 import * as Fac from './factory.js';
@@ -17,7 +17,7 @@ on('say', say);
 
 // ---------- 次の目標: いま買える、いちばん安い「まだ持っていない物」----------
 export function nextGoal() {
-  const c = []; for (const t of TOOLS) if (!has(t.id)) c.push({ name: t.name, price: t.price, kind: 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (g.id !== 'auto' || clears)) c.push({ name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], kind: 'gear' }); }
+  const c = []; for (const t of TOOLS) if (!has(t.id)) c.push({ name: t.name, price: t.price, kind: 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (!['auto', 'trunk'].includes(g.id) || clears)) c.push({ name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], kind: 'gear' }); }
   c.sort((a, b) => a.price - b.price); return c[0] || null;
 }
 export function goal() {
@@ -29,14 +29,15 @@ $('goal').onclick = () => { snd.tick(); shop(); }; $('shopB').onclick = () => { 
 const pop = $('pop'); let popShow = 0;
 export function frame(dt) {
   shown += (SV.yen - shown) * Math.min(1, dt * 9); if (Math.abs(SV.yen - shown) < 1 + SV.yen * 1e-6) shown = SV.yen; $('yen').textContent = SV.yen >= 1e8 ? yenS(shown) : yen(shown); if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on');
-  const G = Play.G; if (G.on && G.popT > 0) { pop.textContent = '+' + yen(G.popYen); pop.style.opacity = Math.min(1, G.popT * 3); popShow = 1; } else if (popShow) { pop.style.opacity = 0; popShow = 0; }
+  const G = Play.G; if (G.on && G.popT > 0) { const b = bulk(G.popN); pop.textContent = '+' + yen(G.popYen) + (b ? `　まとめ +${Math.round(b * 100)}%` : ''); pop.style.opacity = Math.min(1, G.popT * 3); popShow = 1; } else if (popShow) { pop.style.opacity = 0; popShow = 0; }
   if (G.on) { const g = document.body.className ? null : Play.guideTo(), w = $('way'); if (g) { w.style.transform = `translate(${((g.x * .5 + .5) * view.w - g.x * 50 - 34).toFixed(0)}px,${((.5 - g.y * .5) * view.h + (g.y > 0 ? 130 : 270) * g.y - 14).toFixed(0)}px)`; $('wayA').style.transform = `rotate(${Math.atan2(-g.y * view.h, g.x * view.w)}rad)`; $('wayT').textContent = g.name; } w.hidden = !g; w.classList.toggle('here', !!g && !!g.here); }
 }
 export const moving = () => shown !== SV.yen;
 const act = $('act');
 export function hud() {   // 0.2秒ごと
   goal(); const G = Play.G; if (!G.on) return; const l = SITES[G.id], p = G.done ? 1 : G.prog, st = lotOf(G.id).st; $('siteN').textContent = G.off ? '道の上' : l.name; $('prog').hidden = G.off || G.done; $('buildB').hidden = G.off || !G.done; $('buildT').textContent = st === 'fac' ? '工場をいじる' : '工場を建てる'; $('bar').style.width = (p * 100).toFixed(1) + '%'; $('pct').textContent = Math.floor(p * 100) + '%';
-  const e = Play.ex, n = G.load.n, k = e.kind; act.hidden = k === 'doz' || k === 'crn' || G.off || G.done; { const dr = k === 'man' && e.tool === 'drill' && !e.push; $('arm').hidden = G.off || G.done || !(k === 'exc' || k === 'crn' || k === 'ldr' || dr); $('pad').textContent = dr ? '砕く' : k === 'ldr' ? '上げ下げ' : 'アーム'; } if (k === 'man') { $('actT').textContent = e.push ? (e.tool === 'drill' ? '砕く' : '壊す') : '集める'; $('actN').textContent = n ? n + '個' : ''; act.className = ''; act.style.setProperty('--f', 0); return; }
+  const e = Play.ex, n = G.load.n, k = e.kind; $('lineB').hidden = G.off || G.done; act.hidden = k === 'doz' || k === 'crn' || G.off || G.done; { const dr = k === 'man' && e.tool === 'drill' && !e.push; $('arm').hidden = G.off || G.done || !(k === 'exc' || k === 'crn' || k === 'ldr' || dr); $('pad').textContent = dr ? '砕く' : k === 'ldr' ? '上げ下げ' : 'アーム'; } if (k === 'man') { $('actT').textContent = e.push ? (e.tool === 'drill' ? '砕く' : '壊す') : '集める'; $('actN').textContent = n ? n + '個' : ''; act.className = ''; act.style.setProperty('--f', 0); return; }
+  if (k === 'car') { const ok = Play.canDump(), full = n >= e.cap; act.classList.toggle('full', ok && n > 0); act.classList.toggle('far', false); act.classList.toggle('hot', ok && n > 0); $('actT').textContent = ok ? '投入' : full ? '満載' : 'おろす'; $('actN').textContent = n + '/' + e.cap; act.style.setProperty('--f', clamp(n / e.cap, 0, 1)); return; }
   const closed = e.mode !== 'open', ok = Play.canDump(), dump = (closed && ok) || (k === 'ldr' && ok && n > 3); act.classList.toggle('full', dump); act.classList.toggle('far', closed && !ok); $('actT').textContent = dump ? '投入' : closed ? 'おろす' : 'すくう'; $('actN').textContent = n ? n + '個' : ''; act.style.setProperty('--f', clamp(n / e.B.cap, 0, 1)); act.classList.toggle('hot', !closed && !dump && n > e.B.cap * .5);
 }
 act.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); Play.action(); hud(); });
@@ -53,10 +54,10 @@ let tab = 'tool'; const X = `<button class="ic" data-x aria-label="閉じる"><s
 function bars(s) { const n = ['壊す力', '運ぶ量', '速さ']; return `<div class="stat">${n.map((t, i) => `<span>${t}<i><u style="width:${s[i] * 10}%"></u></i></span>`).join('')}</div>`; }
 const price = (p, label, cls) => `<button class="btn ${SV.yen >= p ? 'go' : 'no'}" ${cls}>${label}<span class="num">${yenS(p)}</span></button>`;
 export function shop(t) {
-  if (t) tab = t; closeTray(); sheet.hidden = false; const list = tab === 'tool' ? TOOLS.map(q => {
+  if (t) tab = t; closeTray(); sheet.hidden = false; const gl = q => (q.tab || 'gear') === tab, tools = TOOLS.filter(q => (q.tab || 'tool') === tab).map(q => {
     const h = has(q.id), lv = tune(q.id); return `<div class="item"><img src="${img(q.id)}" alt=""><h3>${q.name}${lv ? ` <span class="num" style="color:var(--gold)">改${lv}</span>` : ''}</h3><p class="feel">${q.feel}</p><p>${q.text}</p>${bars(q.stat)}<div class="row" style="grid-column:1/3">${h ? `${q.id === SV.tool ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${q.id}">使う</button>`}${lv < TUNE_MAX ? price(tunePrice(q, lv), `改造${lv + 1}　力と大きさ＋`, `data-tune="${q.id}"`) : '<span class="own">改造完了</span>'}` : price(q.price, '買う', `data-buy="${q.id}"`)}</div></div>`;
-  }).join('') : GEAR.map(g => { const n = gear(g.id); return `<div class="item"><img src="assets/m_${g.id}.webp" alt=""><h3>${g.name}${g.max > 1 ? ` <span class="num" style="color:var(--dim)">${n}/${g.max}台</span>` : ''}</h3><p>${g.text}</p><div class="row" style="grid-column:1/3">${n < g.max ? price(g.price[n], '導入する', `data-gear="${g.id}"`) : '<span class="own">導入済み</span>'}</div></div>`; }).join('');
-  const y = sheet.querySelector('.body')?.scrollTop || 0; sheet.innerHTML = `<header><h2>道具と重機</h2><span class="num">${yenS(SV.yen)}</span>${X}</header><div class="tabs"><button data-tab="tool" class="${tab === 'tool' ? 'sel' : ''}">道具・重機</button><button data-tab="gear" class="${tab === 'gear' ? 'sel' : ''}">現場の設備</button></div><div class="body">${list}</div>`; if (!t) sheet.querySelector('.body').scrollTop = y;
+  }).join(''), list = GEAR.filter(gl).map(g => { const n = gear(g.id); return `<div class="item"><img src="assets/m_${g.id}.webp" alt=""><h3>${g.name}${g.max > 1 ? ` <span class="num" style="color:var(--dim)">${n}/${g.max}台</span>` : ''}</h3><p>${g.text}</p><div class="row" style="grid-column:1/3">${n < g.max ? price(g.price[n], '導入する', `data-gear="${g.id}"`) : '<span class="own">導入済み</span>'}</div></div>`; }).join('') + tools;
+  const y = sheet.querySelector('.body')?.scrollTop || 0; sheet.innerHTML = `<header><h2>道具と重機</h2><span class="num">${yenS(SV.yen)}</span>${X}</header><div class="tabs"><button data-tab="tool" class="${tab === 'tool' ? 'sel' : ''}">壊す</button><button data-tab="haul" class="${tab === 'haul' ? 'sel' : ''}">運ぶ</button><button data-tab="gear" class="${tab === 'gear' ? 'sel' : ''}">自動化</button></div><div class="body">${list}</div>`; if (!t) sheet.querySelector('.body').scrollTop = y;
 }
 sheet.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset; snd.start();
@@ -69,6 +70,7 @@ function poor(p) { snd.impact(.3); say(`あと <b>${yenS(p - SV.yen)}</b> 足り
 
 // ---------- 見渡す画面の札と、敷地の案内 ----------
 export const redev = () => SITES.filter(q => lotOf(q.id).st !== 'ruin').length / SITES.length;
+$('lineB').onclick = () => { snd.tick(); closeTray(); emit('line'); }; on('buygear', id => { if (buyGear(id)) { snd.buy(); } else poor(GEAR.find(g => g.id === id).price[gear(id)]); });
 $('mapB').onclick = () => { snd.tick(); closeTray(); emit('over'); }; $('overX').onclick = () => { snd.tick(); emit('endover'); }; $('facX').onclick = () => { snd.tick(); emit('endfac'); }; $('buildB').onclick = () => { snd.tick(); closeTray(); emit('fac', Play.G.id); };
 const box = $('labels'), tags = new Map(), v3 = new THREE.Vector3();
 export function labels(on2) {

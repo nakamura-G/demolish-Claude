@@ -19,7 +19,7 @@ export const TOOLS = [
   { id: 'long', name: 'ロングアーム解体機', cls: 'exc', price: 65000000, size: 1.5, l1: 8.6, l2: 6.2, wide: 1.15, speed: 4, max: 1.05, feel: '高い階を上からほどいていく', text: '長い腕で、見上げる高さの階へ直接届く。', stat: [7, 5, 3] },
   { id: 'bigldr', name: '大型ホイールローダー', cls: 'ldr', price: 110000000, size: 1.7, speed: 6.6, max: 1.35, feel: '一度に何十トンもさらう', text: '高層ビルの瓦礫も、数往復で片付ける。', stat: [2, 8, 6] },
   { id: 'titan', name: '超大型解体機', cls: 'exc', price: 260000000, size: 2.7, l1: 6.6, l2: 4.4, wide: 1.25, speed: 4.4, max: 1.4, feel: 'ひとかきで一階分が消える', text: 'これまでの苦労が嘘のように、ビルが崩れていく。', stat: [8, 8, 4] },
-  { id: 'gigaldr', name: '超巨大ローダー', cls: 'ldr', price: 1800000000, size: 6, speed: 6.8, max: 1.35, feel: '瓦礫の山が、一杯で消える', text: 'タイヤだけで家より高い。丘の瓦礫をさらうための一台。', stat: [3, 10, 6] },
+  { id: 'gigaldr', name: '超巨大ローダー', cls: 'ldr', price: 1800000000, size: 8, speed: 6.8, max: 1.35, feel: '瓦礫の山が、一杯で消える', text: 'タイヤだけで家より高い。丘の瓦礫をさらうための一台。', stat: [3, 10, 6] },
   { id: 'giga', name: '要塞解体機', cls: 'exc', price: 4500000000, size: 8, l1: 6.8, l2: 4.6, wide: 1.3, speed: 4.6, max: 1.45, giant: true, feel: '建物ではなく、山を削る', text: '全高40m、通路と階段を備えた動く要塞。ひとかきで家が一軒消える。', stat: [10, 10, 4] },
 ];
 export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));

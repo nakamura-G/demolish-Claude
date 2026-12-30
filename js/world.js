@@ -8,7 +8,7 @@ import { farGeometry, coarseGeometry, build as buildFree, bar, pen } from './mes
 import { NX, NZ, S } from './physics.js';
 import { U, setUnit, buildingMaterial, mergeStatic, SURF, SKINS } from './looks.js';
 import { kit } from './kit.js';
-import { HAZE, dome, padsMaterial, landMaterial, roadMaterial, waterMaterial, leafMaterial, plants, townMaterial } from './land.js';
+import { HAZE, dome, padsMaterial, landMaterial, roadMaterial, waterMaterial, leafMaterial, plants, farTree, townMaterial } from './land.js';
 import { scene, M, camera } from './core.js';
 void NX, NZ;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, RND = s => () => (s = s * 16807 % 2147483647) / 2147483647, sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -205,6 +205,7 @@ function plantsAll() {
   for (let i = 0; i < 900; i++) { const a = r(), z = -640 - a * 560, x = -620 + r() * 1250; if (!free(x, z, 3)) continue; place2(x, z, r() < .7 ? 0 : 2, 1.8 + r() * 1.6); } for (let i = 0; i < 260; i++) { const x = 170 + r() * 260, z = 30 - r() * 640; if (free(x, z, 3)) place2(x, z, r() < .7 ? 0 : 1, 1.4 + r() * 1.2); }
   for (let i = 0; i < 420; i++) { const z = 52 + r() * r() * 330, x = -260 + r() * 520; if (Math.abs(x - 8) < 7 || !free(x, z, 1.5) || fbm(x * .02, z * .02) < .4) continue; place2(x, z, r() < .75 ? 0 : 2, .9 + r() * 1.5); }
   void T; flora = new Flora(L);
+  { const n = 3000, o = new THREE.InstancedMesh(farTree(), flora.m[0][0].material, n); let k = 0; for (let i = 0; i < n * 3 && k < n; i++) { const t = r(), z = -1130 - t * t * 620, x = -760 + r() * 1600; if (fbm(x * .012, z * .012) < .34 + r() * .12 || SITES.some(q => q.mega && rectDist(q, x, z) < 14)) continue; const s = 2 + r() * 1.7 + t * .8; o3.position.set(x, H(x, z) - s * 1.9, z); o3.rotation.y = r() * 6.28; o3.scale.set(s, s, s); o3.updateMatrix(); o.setMatrixAt(k++, o3.matrix); } o.count = k; o.frustumCulled = false; o.matrixAutoUpdate = false; o.renderOrder = 5; W.add(o); forest = o; }
 }
 class Flora {   // 近くは葉の1枚ずつ、中ほどは粗い葉、遠くはかたまりで描く
   constructor(L) { this.L = L; const m = leafMaterial(SUN), G = plants(); this.m = G.map((g, k) => { const n = L.filter(q => q[3] === k).length, mk = (geo, cap, cast) => { const o = new THREE.InstancedMesh(geo, m, Math.max(1, cap)); o.castShadow = cast; o.receiveShadow = cast; o.frustumCulled = false; o.count = 0; o.matrixAutoUpdate = false; o.renderOrder = 4; W.add(o); return o; }; return [mk(g[0], Math.min(n, 26), true), mk(g[1], Math.min(n, 110), true), mk(g[2], n, false)]; }); this.x = 1e9; this.z = 0; this.yaw = 9; }
@@ -225,6 +226,6 @@ function barriers() {
 export function openGates(n, dt = 9) { let any = false; for (const g of gates) { const u = g.userData; if (n < u.need) { g.visible = true; g.scale.y = 1; u.t = 0; continue; } if (!g.visible) continue; u.t += dt; g.scale.y = Math.max(.001, 1 - u.t / 1.4); g.position.y = u.y - u.t * .4; any = true; if (u.t > 1.4) g.visible = false; } if (any) W.updateMatrixWorld(); return any; }
 export const frontier = n => gates.filter(g => n < g.userData.need).sort((a, b) => a.userData.need - b.userData.need)[0];
 // at: 重機の位置（計算の座標）。視点との間に入る木は描かない
-export function update(dt, at) { U.uT.value += dt; if (at) { const x = wx(at.x) - wx(camera.position.x), z = wz(at.z) - wz(camera.position.z); flora.eye = [x, z, x * x + z * z || 1, at.K * F.u * 1.4]; } else flora.eye = null; flora.update(); if (lodN++ % 12 === 0) for (const q of SITES) lod(q.id); }
+let forest = null; export function update(dt, at) { U.uT.value += dt; if (forest) forest.visible = wz(camera.position.z) < -420; if (at) { const x = wx(at.x) - wx(camera.position.x), z = wz(at.z) - wz(camera.position.z); flora.eye = [x, z, x * x + z * z || 1, at.K * F.u * 1.4]; } else flora.eye = null; flora.update(); if (lodN++ % 12 === 0) for (const q of SITES) lod(q.id); }
 let lodN = 0, bare = -1; export function hideMesh(id) { const o = bare; bare = id; if (o >= 0) lod(o); if (id >= 0) lod(id); }   // 直前に居た敷地は細かい形のまま残っているので、建物の遠景は隠す
 export { HAZE };

@@ -254,7 +254,7 @@ $('fbar').addEventListener('click', e => { if (!open) return; const b = e.target
 export function hud() { }
 // ---- 2.11 までの保存: 置くたびに払っていた代金を精算し、置いてあった設備は買った物として引き継ぐ ----
 if (!SV.lineU) {
-  const own = {}, seen = {}; let paid = 0; for (const [k, l] of Object.entries(SV.lots)) { if (!l.line || +k.split(':')[0] !== SV.gen) continue; const c = {}, q = SITES[+k.split(':')[1]]; for (const [t] of l.line) if (LINE[t]) { const f = (q.u / .62) ** 2.35; paid += (LINE[t].price + (LINE[t].gate ? LINE.belt.price : 0)) * f; c[t] = (c[t] || 0) + 1; } for (const t in c) own[t] = Math.max(own[t] || 0, c[t]); }
+  const own = {}, seen = {}; let paid = 0; for (const [k, l] of Object.entries(SV.lots)) { if (!l.line || +k.split(':')[0] !== SV.gen) continue; const c = {}, q = SITES[+k.split(':')[1]]; for (const [t] of l.line) if (LINE[t]) { const f = (q.w / .62) ** 2.35; paid += (LINE[t].price + (LINE[t].gate ? LINE.belt.price : 0)) * f; c[t] = (c[t] || 0) + 1; } for (const t in c) own[t] = Math.max(own[t] || 0, c[t]); }
   for (const t in own) { const g = GEAR.find(q => q.id === t); if (!g) continue; const n = Math.min(g.max, own[t]); SV.gear[t] = Math.max(gear(t), n); seen[t] = n; for (let i = 0; i < n; i++) paid -= g.price[i]; } if (paid > 0) SV.yen += Math.round(paid); SV.lineU = 1; touch();
 }
 export { put, changed, auto };

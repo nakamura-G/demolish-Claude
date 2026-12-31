@@ -159,14 +159,14 @@ export const FORT = { w: 70, n: 5 };
 function fort(P, r, k) {
   const ox = P.ox = k * FORT.w - 5; P.x0 = 5; P.x1 = 5 + FORT.w; const X = g => g - ox, vis = (g, w) => g + w > ox + 5 && g < ox + 75;
   // 建物を1つ置く。どの区間から組んでも同じ形になるよう、乱数は部品ごとに決める
-  const F = (sd, g, z, w, d, y, n, fh, bay, o, cuts) => { if (!vis(g, w)) return; frame(P, rng(sd * 977 + 31), X(g), z, w, d, n, fh, bay, { ...o, rc: { y, ivy: ivy(sd, .7, 12), ...(o.rc || {}) } }).deep = true; if (cuts) cuts(); };
+  const F = (sd, g, z, w, d, y, n, fh, bay, o, cuts) => { if (!vis(g, w)) return; frame(P, rng(sd * 977 + 31), X(g), z, w, d, n, fh, bay, { ...o, rc: { y, ivy: null, skin: SKIN.FORT, ...(o.rc || {}) } }).deep = true; if (cuts) cuts(); };
   const pil = m => ({ solid: (s, q, f) => q % m > m - 4 || f % 4 === 3 }), B = (g, ...a) => P.bite(X(g), ...a), PL = (g, ...a) => P.plane(X(g), ...a), SL = (g, ...a) => { if (vis(g - 12, 24)) P.slab(X(g), ...a); };
   // 主塔。上半分が裂けて、中の床がむき出し
   F(1, 228, 9, 28, 23, 0, 11, 5, 7, { k: 1.03, parapet: 2, ...pil(7) }, () => { B(245, 44, 31, 7.5, 13, 13, 1.7, 4); B(249, 28, 32, 5, 8, 6, 1.5, 7); PL(231, 54, 20, -.6, .9, .4, 1.8, 9); B(256, 53, 13, 5, 6, 7, 1.6, 2); });
   if (vis(206, 72)) {   // 塔の裾の控え壁
     P.bld({ limit: 30, tint: tint('grey', .9), roofTint: tint('grey', .85) }); const fin = (h, dp0, fn) => { for (let b = 0; b < h; b++) { const dp = Math.round((1 - b / h) * dp0); for (let c = 0; c < dp; c++) for (let q = 0; q < 2; q++) fn(b, c, q, c === dp - 1); } };
-    for (const [g, h] of [[228, 30], [234, 40], [240, 27], [246, 22], [253, 35]]) fin(h, 10, (b, c, q, e) => P.put(X(g + q), b, 32 + c, T.WALL, PX | MX | (e ? PZ | PY : 0), 0, CONC));
-    for (const z of [10, 17, 24, 29]) { fin(38, 17, (b, c, q, e) => P.put(X(227 - c), b, z + q, T.WALL, PZ | MZ | (e ? MX | PY : 0), 0, CONC)); fin(26, 12, (b, c, q, e) => P.put(X(256 + c), b, z + q, T.WALL, PZ | MZ | (e ? PX | PY : 0), 0, CONC)); } B(241, 8, 39, 4, 6, 5, 1.2, 6); B(219, 16, 20, 5, 5, 7, 1.3, 8);
+    for (const [g, h] of [[228, 30], [234, 40], [240, 27], [246, 22], [253, 35]]) fin(h, 10, (b, c, q, e) => P.put(X(g + q), b, 32 + c, T.WALL, PX | MX | (e ? PZ | PY : 0), 0, SKIN.FORT));
+    for (const z of [10, 17, 24, 29]) { fin(38, 17, (b, c, q, e) => P.put(X(227 - c), b, z + q, T.WALL, PZ | MZ | (e ? MX | PY : 0), 0, SKIN.FORT)); fin(26, 12, (b, c, q, e) => P.put(X(256 + c), b, z + q, T.WALL, PZ | MZ | (e ? PX | PY : 0), 0, SKIN.FORT)); } B(241, 8, 39, 4, 6, 5, 1.2, 6); B(219, 16, 20, 5, 5, 7, 1.3, 8);
   }
   // 脇の塔
   F(2, 98, 10, 17, 19, 0, 10, 4, 5, { k: 1, parapet: 2, ...pil(5) }, () => { PL(111, 39, 20, .7, .9, .4, 1.8, 5); B(102, 27, 28, 5, 7, 5, 1.4, 3); });
@@ -182,14 +182,16 @@ function fort(P, r, k) {
   F(13, 144, 6, 126, 16, 21, 1, 6, 7, { k: .94 }, () => { for (const [g, y, z, a, b, c, d] of [[146, 26, 12, 8, 6, 9, 3], [189, 26, 18, 7, 5, 7, 6], [266, 25, 12, 8, 6, 9, 2]]) B(g, y, z, a, b, c, 1.6, d); });
   F(14, 190, 7, 74, 12, 27, 1, 6, 7, { k: .98 }, () => { B(193, 32, 11, 7, 6, 8, 1.6, 5); B(214, 33, 15, 6, 4, 6, 1.4, 8); });
   // 崩れ落ちて寄りかかった床板
-  SL(26, 7, 30, 4, 9, 7, 10, T.SLAB, CONC); SL(76, 14, 24, 2, 12, 12, 9, T.SLAB, CONC); SL(141, 7, 31, 3, 9, 7, 10, T.SLAB, CONC); SL(196, 14, 24, 4, 13, 13, 9, T.SLAB, CONC); SL(279, 14, 25, 3, 12, 13, 10, T.SLAB, CONC); SL(243, 30, 24, 5, 6, 10, 7, T.SLAB, CONC);
+  SL(26, 7, 30, 4, 9, 7, 10, T.SLAB, SKIN.FORT); SL(76, 14, 24, 2, 12, 12, 9, T.SLAB, SKIN.FORT); SL(141, 7, 31, 3, 9, 7, 10, T.SLAB, SKIN.FORT); SL(196, 14, 24, 4, 13, 13, 9, T.SLAB, SKIN.FORT); SL(279, 14, 25, 3, 12, 13, 10, T.SLAB, SKIN.FORT); SL(243, 30, 24, 5, 6, 10, 7, T.SLAB, SKIN.FORT);
   for (const b of P.blds) b.deep = true;   // 黒ずんだ色にする印
 }
 const MEGA = [0, 1, 2, 3, 4].map(k => (P, r) => fort(P, r, k));
 
 // ---------- 世界。敷地の置き場所（m。x=東, z=南が正, y=地面の高さ）と、入れるようになる順 ----------
-// u: 計算の1単位が何mか。need: いくつ更地にすると入れるか
+// u: 計算の1単位が何mか。w: 重さと値段の計算に使う縮尺（ふつうは u と同じ。巨大廃墟だけ、大きくしても稼ぎが増えすぎないよう据え置き）。need: いくつ更地にすると入れるか
 const lot = (k, o) => ({ build: LOTS[k].build, d: LOTS[k].d, name: LOTS[k].name, ...o }), D0 = (id, name) => ({ id, name });
+// 奥の巨大廃墟の置き場所。幅3.1km、塔の高さ510m。始まりの丘から2km以上離れていて、それでも画面の上を占める
+export const MEGAP = { x: -363, z: -2300, y: 80, u: 15 };
 export const SITES = [
   { name: '崖の上の廃屋', area: 'はじまりの丘', d: D0('first'), build: office0, x: -10, z: 0, y: 8, u: .62, need: 0 },
   lot(0, { area: '住宅街', x: -15, z: -34, y: 6.2, u: .64, need: 1 }), lot(1, { area: '住宅街', x: 24, z: -26, y: 6.6, u: .66, need: 2 }), lot(2, { area: '住宅街', x: 24, z: -62, y: 4.6, u: .7, need: 3 }),
@@ -201,9 +203,9 @@ export const SITES = [
   lot(12, { area: 'オフィス街', x: -44, z: -292, y: 3, u: 1.5, need: 11 }), lot(11, { area: '工場地帯', x: 108, z: -326, y: 3, u: 1.2, need: 11 }), lot(16, { area: '港', x: -120, z: -324, y: 2.4, u: 1.3, need: 12 }),
   lot(13, { area: 'オフィス街', x: 43, z: -318, y: 3, u: 1.5, need: 12 }), lot(14, { area: 'オフィス街', x: -46, z: -364, y: 3.4, u: 1.6, need: 13 }), { name: '岸壁のクレーンと廃船', area: '港', d: D0('kowan2'), build: quay, x: -122, z: -384, y: 2.4, u: 1.4, need: 13 },
   lot(17, { area: '高層ビル街', x: -58, z: -464, y: 4, u: 2.2, need: 15 }), lot(18, { area: '高層ビル街', x: 66, z: -421, y: 4, u: 2.3, need: 16 }), lot(19, { area: '巨大産業施設', x: 70, z: -534, y: 4.5, u: 2.6, need: 17 }), lot(20, { area: '巨大産業施設', x: -66, z: -572, y: 5, u: 2.6, need: 18 }),
-  ...[0, 1, 2, 3, 4].map(k => ({ name: '丘の巨大廃墟', area: '最後の廃墟', d: D0('mega'), build: MEGA[k], x: 10 + (k - 2) * 42 * 5.5, z: -1060, y: 76, u: 5.5, need: 22, mega: true, part: k })),
+  ...[0, 1, 2, 3, 4].map(k => ({ name: '丘の巨大廃墟', area: '最後の廃墟', d: D0('mega'), build: MEGA[k], x: MEGAP.x + (k - 2) * 42 * MEGAP.u, z: MEGAP.z, y: MEGAP.y, u: MEGAP.u, w: 5.5, need: 22, mega: true, part: k })),
 ];
-SITES.forEach((q, i) => { q.id = i; q.half = 21 * q.u; });
+SITES.forEach((q, i) => { q.id = i; q.half = 21 * q.u; q.w = q.w || q.u; });
 export const HW = { x: -66 + (34 + HWY.w / 2 - 40) * .6 * 1.1, y: 4 + HWY.h * .6 * 1.1, w: HWY.w * .6 * 1.1 };   // 高架の中心と路面の高さ（世界の高架とそろえる）
 export const seedOf = (id, gen) => id * 131 + gen * 977 + 7;
 export function buildSite(P, id, gen = 0) { P.reset(); const r = rng(seedOf(id, gen)); SITES[id].build(P, r); return r; }

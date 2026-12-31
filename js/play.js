@@ -77,7 +77,7 @@ function spawn(shape, r, kg, x, y, z, vx, vy, vz) {   // 入りきらない時�
   let s = shape; const mat = MAT_OF[s]; if (NS[s] >= shapes[s].cap) s = shapes.findIndex((q, k) => NS[k] < q.cap && MAT_OF[k] === mat); let i = -1; if (s >= 0 && D.count < MAXD - 1) i = D.spawn(s, r, x, y, z, vx, vy, vz, kg, 0); if (i < 0) { G.debt[mat] += kg; return -1; } D.hid[i] = 0; D.value[i] = 0; if (env.line) env.line.forget(i);
   if (G.debt[mat] > 0) { const e = Math.min(G.debt[mat], kg * 1.5); D.mass[i] += e; G.debt[mat] -= e; } NS[s]++; rubbleDirty = true; return i;
 }
-function shed(i, x, y, z, vx, vy, vz, spread) { const u3 = G.u ** 3; if (G.dens < 1 && Math.random() > G.dens) return; for (const p of pieces(C.type[i], C.skin[i])) spawn(p[0], p[1], p[2] * u3 / G.dens, x + rand(-spread, spread), y + rand(-spread, spread) * .8, z + rand(-spread, spread), vx(), vy(), vz()); }
+function shed(i, x, y, z, vx, vy, vz, spread) { const u3 = G.w ** 3; if (G.dens < 1 && Math.random() > G.dens) return; for (const p of pieces(C.type[i], C.skin[i])) spawn(p[0], p[1], p[2] * u3 / G.dens, x + rand(-spread, spread), y + rand(-spread, spread) * .8, z + rand(-spread, spread), vx(), vy(), vz()); }
 const hid = [new Uint8Array(MAXD), new Uint8Array(MAXD)]; A.D.hid = hid[0]; B.D.hid = hid[1];
 function drop(i) { D.hid[i] = 0; if (env.line) env.line.forget(i); pit.guide && (pit.guide[i] = 0); NS[D.shape[i]]--; rubbleDirty = true; D.remove(i); }
 
@@ -94,7 +94,7 @@ const ON = {
       for (let k = 0; k < (fell ? 1 : 3); k++) { const v = rand(.14, .34), c = [[1, .96, .88], [1, .55, .42], [1, .8, .55], [1.2, .7, .4]][k0]; chips.add(x, y, z, vx * .2 + rand(-1.5, 1.5), rand(0, 2), vz * .2 + rand(-1.5, 1.5), v * c[0], v * c[1], v * c[2]); }
     }
     if (y < 3) stage.stamp(x, z, 1.9, .07); fx.sx += x; fx.sy += y; fx.sz += z; if (fell) fx.drop++; else fx.smash++; if (k0 === 1) fx.brick++; if (k0 === 2) fx.wood++; if (k0 === 3) fx.metal++;
-    const d = C.decor.get(i); if (d) { root.remove(d.o); C.decor.delete(i); for (let k = 0; k < d.n; k++) spawn(k % 3 ? H.SHEET : k ? H.REBAR : H.CABLE, rand(.16, .22), (k ? 24 : 6) * G.u ** 3, x + rand(-.4, .4), y + .5, z + rand(-.4, .4), vx * .2, .2, vz * .2); snd.metal(.6); }
+    const d = C.decor.get(i); if (d) { root.remove(d.o); C.decor.delete(i); for (let k = 0; k < d.n; k++) spawn(k % 3 ? H.SHEET : k ? H.REBAR : H.CABLE, rand(.16, .22), (k ? 24 : 6) * G.w ** 3, x + rand(-.4, .4), y + .5, z + rand(-.4, .4), vx * .2, .2, vz * .2); snd.metal(.6); }
   },
   // 沈んだ塊が着地した: 地響きと、足元から吹き出す粉塵
   land(cells, k, x, y, z, v) {
@@ -264,7 +264,7 @@ async function build(j) {
   const b = B, id = j.id, q = SITES[id], st = lotOf(id), ruin = st.st === 'ruin'; let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 < (j.rush ? 45 : 5)) return; await nextFrame(); t0 = performance.now(); };
   if (b.id >= 0) { World.hideMesh(-1); World.show(b.id, true); } b.root.visible = false; b.id = id; b.ready = false; b.mark = ''; const saved = ruin ? await getLot(key(id)) : null; await rest(); let ok = null, r = null, fell = [];
   within(b, () => {
-    clearBuf(); const u = q.u; Object.assign(G, { u, brokeN: 0, n: 0, finish: false, done: !ruin, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
+    clearBuf(); const u = q.u; Object.assign(G, { u, w: q.w, brokeN: 0, n: 0, finish: false, done: !ruin, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
     r = buildSite(plan, id, SV.gen); fell = plan.commit(C, r); G.dens = clamp(3300 / (C.standing * 1.42), .3, id ? u < .7 ? .62 : .85 : .5) * FEW; if (saved) try { ok = readLot(saved); if (ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
     if (ok) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !ok.up(i)) C.drop(i); if (ok.dn) C.shift(ok.dn); for (const p of ok.P) { const i = spawn(p[0], p[1], p[5], p[2], p[3], p[4], 0, 0, 0); if (i >= 0) { D.seed[i] = p[6]; D.fresh[i] = 0; } } }
     else { const n = Math.min(clamp(fell.length * .5, 90, 330) * FEW, 900 * G.dens); for (let k = 0; k < n && fell.length; k++) { const i = fell[r() * fell.length | 0]; let x = C.x[i] + (r() - .5) * 2.4; const z = C.z[i] + r() * 3.4 - .6, y = .4 + Math.min(C.y[i], 5) * .5 * r(); if (pit0(x, z) < .6) x -= 7; for (const p of pieces(C.type[i], C.skin[i]).slice(0, 1)) spawn(p[0], p[1], p[2] * u ** 3 / FEW, clamp(x, -17, 17), y, clamp(z, -17, 17), 0, 0, 0); } }   // 崩れ落ちた分の瓦礫を、足元に積もらせる
@@ -304,7 +304,7 @@ function travel() {
   const X = wx(ex.x), Z = wz(ex.z), n = cleared(), v = 1.2 * World.F.u; let b = -1, bd = 1e9; for (const q of SITES) { if (q.id === A.id || n < q.need) continue; const d = World.rectDist(q, X + ex.vx * v, Z + ex.vz * v) / (1 + q.u); if (d < bd) { bd = d; b = q.id; } } nearId = b; const here = World.siteAt(X, Z, .4); hold = -1; if (b < 0) return;
   const ok = B.id === b && B.ready; if (!ok) { hold = b; if (bd < 16 && !job) { freeze(); prep(b); } else if (job && job.id === b && bd < 1.5) job.rush = true; } else if (here === b && !C.islands.length) activate(b);
 }
-function remain() { let m = 0; const u3 = G.u ** 3; for (let i = 0; i < D.hi; i++) if (D.alive[i]) m += D.mass[i]; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 || C.state[i] === 2) m += avg(i) * u3; for (const q of G.debt) m += q; return m || .001; }
+function remain() { let m = 0; const u3 = G.w ** 3; for (let i = 0; i < D.hi; i++) if (D.alive[i]) m += D.mass[i]; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 || C.state[i] === 2) m += avg(i) * u3; for (const q of G.debt) m += q; return m || .001; }
 
 // ---------- 狙いの輪。指の下ではなく、離れた所にある輪をなぞって動かす（指で隠れない）----------
 let aim = null; const cur = { x: 0, z: -9, p: null, on: false }, ray = new THREE.Raycaster(), ptr = new Map(); export { cur }; export const setAim = p => { aim = p; };
@@ -492,7 +492,7 @@ function effects(dt) {
     if (lo < .16 && ex.speed > .15) { const n = Math.max(3, Math.ceil(ex.B.hw / .3)); for (let k = -n; k <= n; k++) { const w = k / n * ex.B.hw; stage.stamp(P.x + u * P.dx + w * P.sx, P.z + u * P.dz + w * P.sz, .36, -.5); stage.stamp(P.x + u * P.dx + w * P.sx, P.z + u * P.dz + w * P.sz, .3, -.3, 1); } if (frame % 6 === 0) stage.mow(P.x, P.z, ex.B.hw + .3); if (Math.random() < Math.min(.35, ex.speed * .06)) dust.add(P.x + rand(-.9, .9), .25, P.z + rand(-.9, .9), rand(.9, 1.7), .2, rand(.8, 1.6), 0, .25, 0); }
   }
   if (ex.kind !== 'man' && !G.off && ex.vel > .3 && frame % 3 === 0) { const b = bodies[0]; for (const w of [-1.14 * K, 1.14 * K]) for (const q of [-1.2 * K, 0, 1.2 * K]) stage.stamp(ex.x + b.s * w + b.c * q, ex.z + b.c * w - b.s * q, .32 * Math.max(.6, K), .05, 1); if (frame % 9 === 0) stage.mow(ex.x, ex.z, 1.3 * K); }
-  if (s.impactMass > 60 * G.u ** 3) { const p = s.impactMass / G.u ** 3; snd.impact(clamp(p / 2600, .04, 1)); if (Math.random() < .5) dust.add(s.impactX, .2, s.impactZ, rand(1.1, 2.1), clamp(p / 2200, .08, .4), rand(1, 2), rand(-.5, .5), .3, rand(-.5, .5)); stage.stamp(s.impactX, s.impactZ, 1, .035); }
+  if (s.impactMass > 60 * G.w ** 3) { const p = s.impactMass / G.w ** 3; snd.impact(clamp(p / 2600, .04, 1)); if (Math.random() < .5) dust.add(s.impactX, .2, s.impactZ, rand(1.1, 2.1), clamp(p / 2200, .08, .4), rand(1, 2), rand(-.5, .5), .3, rand(-.5, .5)); stage.stamp(s.impactX, s.impactZ, 1, .035); }
   if (fx.smash || fx.drop || fx.glass) {
     const n = fx.smash + fx.drop, k = n || 1, p = clamp(fx.smash ? fx.smash / 14 + .2 : fx.drop / 40, .1, 1); if (fx.smash || fx.drop > 2) { if (fx.wood > n * .4) snd.wood(p); if (fx.metal > n * .3) snd.metal(p); if (fx.wood + fx.metal < n * .8) snd.smash(p, fx.brick > n / 2); }
     if (fx.glass) snd.glass(); if (fx.drop > 5) for (let q = 0; q < 2; q++) { const a = rand(0, 6.28); dust.add(fx.sx / k + Math.cos(a) * 2, .7, fx.sz / k + Math.sin(a) * 2, rand(2.6, 4.8), .6, rand(2, 3.8), Math.cos(a) * 3.6, rand(.2, .8), Math.sin(a) * 3.6); } if (fx.drop > 12) view.trauma = Math.min(1, view.trauma + .04);
@@ -530,7 +530,7 @@ function hideDecor(mode) {   // 重機と視点の間をさえぎる物を透か
 }
 const floor_ = (x, z) => ly(World.ground(wx(x), wz(z)));
 export function camera_(dt) {
-  view.base = ex.kind === 'man' ? .42 : clamp(.41 + ex.K * .05, .43, .5); view.floor = floor_;
+  view.base = ex.kind === 'man' ? .38 : clamp(.38 + ex.K * .05, .4, .47); view.floor = floor_;
   const E = ex.kind === 'exc' || ex.kind === 'crn', L2 = ex.kind === 'ldr' || ex.kind === 'doz' || ex.kind === 'man' || ex.kind === 'car', fx2 = Math.cos(ex.yaw), fz = -Math.sin(ex.yaw), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), k = 1 - Math.exp(-dt * 1.8); void E;
   view.lead = (view.lead ?? 1) + ((L2 ? .74 - .26 * (fx2 * sy + fz * cy) : 1) - (view.lead ?? 1)) * k; view.side = (view.side ?? 0) + ((L2 ? (fx2 * cy - fz * sy) * ex.view * .1 : 0) - (view.side ?? 0)) * k; view.need = (view.need ?? ex.view) + ((ex.kind === 'exc' ? Math.max(ex.view, ex.reach * 2.1 + 14) : ex.view) - (view.need ?? ex.view)) * (1 - Math.exp(-dt * 3)); view.gy = (view.gy ?? ex.gy) + (ex.gy - (view.gy ?? ex.gy)) * Math.min(1, dt * 6); look(dt, ex.x, .6 * ex.K + view.gy, ex.z, view.need, view.lead, view.side); if (G.off) sunAt(Math.round(ex.x / 2) * 2, Math.round((ex.z - 6) / 2) * 2); else sunAt(0, 0);
 }
@@ -569,5 +569,5 @@ export function guideTo() {
 // 次に向かう現場: 入れる敷地のうち、途中の所を優先して、いちばん近い所
 export function goalSite() { const n = cleared(), X = wx(ex.x), Z = wz(ex.z); let b = null, bd = 1e9; for (const q of SITES) { if (n < q.need || lotOf(q.id).st !== 'ruin') continue; const d = World.rectDist(q, X, Z) - (lotOf(q.id).p > .02 ? 60 : 0) + q.id * 2; if (d < bd) { bd = d; b = q; } } return b; }
 // 敷地にある物の値打ち（調整用）
-export function worth() { const o = [0, 0, 0, 0, 0], u3 = G.u ** 3, m = new Map(); for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const k = C.type[i] * 32 + C.skin[i]; m.set(k, (m.get(k) || 0) + 1); } for (const [k, n] of m) for (let q = 0; q < 400; q++) for (const p of pieces(k >> 5, k & 31)) o[MAT_OF[p[0]]] += p[2] * n / 400 * u3; for (let i = 0; i < D.hi; i++) if (D.alive[i]) o[MAT_OF[D.shape[i]]] += D.mass[i]; return { kg: o, yen: o.reduce((a, kg, i) => a + rawYen(i, kg), 0), cells: C.standing }; }
+export function worth() { const o = [0, 0, 0, 0, 0], u3 = G.w ** 3, m = new Map(); for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const k = C.type[i] * 32 + C.skin[i]; m.set(k, (m.get(k) || 0) + 1); } for (const [k, n] of m) for (let q = 0; q < 400; q++) for (const p of pieces(k >> 5, k & 31)) o[MAT_OF[p[0]]] += p[2] * n / 400 * u3; for (let i = 0; i < D.hi; i++) if (D.alive[i]) o[MAT_OF[D.shape[i]]] += D.mass[i]; return { kg: o, yen: o.reduce((a, kg, i) => a + rawYen(i, kg), 0), cells: C.standing }; }
 export const siteYen = () => { let v = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i]) v += rawYen(MAT_OF[D.shape[i]], D.mass[i]); return v; }; void yenS, NX;

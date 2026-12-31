@@ -143,6 +143,7 @@ function ivy(i, d) {
 
 // a0..b1 の範囲にあるセルの面を全部書き出す
 // 奥の巨大廃墟は、煤けて黒ずんだ色にする（割れ口だけ少し明るく残して、形が読めるように）
+const shade = (a, b, c, d) => { const n = DIR[d]; let x = a + n[0], y = b + n[1], z = c + n[2]; for (let k = 0; k < 44; k++) { x -= .91; y += 1; z += .43; if (y >= NY) return 1; if (at(Math.round(x), Math.round(y), Math.round(z)) >= 0) return .42; } return 1; };   // 日が当たるか（影の計算が届かない遠くの区間に、影を塗っておく）
 const SOOT = new Map(), soot = (c, k) => { let m = SOOT.get(k); if (!m) SOOT.set(k, m = new Map()); let v = m.get(c); if (!v) m.set(c, v = [c[0] * k * .97, c[1] * k * .98, c[2] * k * 1.03]); return v; };
 function emit(list, lod) {
   for (const i of list) {
@@ -153,7 +154,8 @@ function emit(list, lod) {
       if (d === 3 && b === 0) continue; if (loc[lk + (d & 1 ? -1 : 1) * STR[d >> 1]] >= 0) continue; const br = (od >> d & 1) === 1; if (lod && !br && !(ext >> d & 1) && (d !== 2 || C.at(a, b + 3, c) >= 0 || C.at(a, b + 5, c) >= 0) && !(B.deep && !plain && c > 18 && d !== 5)) continue;
       if (br) pen(sk.cut, GREY); else if (ext >> d & 1) { pen(d === 2 ? sk.top : sk.ext, d === 2 ? B.roofTint || GREY : tint); } else pen(d === 2 ? sk.floor : d === 3 ? sk.under : sk.in, d > 3 || d < 2 ? B.inTint || GREY : GREY);
       if (B.deep) col = soot(col, br ? .5 : lod ? .25 : .36);
-      if (lod && (br || !(ext >> d & 1))) col = B.deep ? br ? [44, 43, 42] : [12, 12, 13] : br ? [120, 118, 112] : [62, 62, 60];   // 遠景は影を計算しないので、中を暗く塗っておく
+      if (lod && (br || !(ext >> d & 1))) col = B.deep ? br ? [44, 43, 42] : [15, 15, 16] : br ? [120, 118, 112] : [62, 62, 60];   // 遠景は影を計算しないので、中を暗く塗っておく
+      if (lod && B.deep && (d === 1 || d === 2 || d === 4)) { const k = shade(a, b, c, d); if (k < 1) col = [col[0] * k, col[1] * k, col[2] * k]; }
       face(a, b, c, d, br, lod);
       if (lod) continue;
       if (br && sk.rebar) rebar(a, b, c, d, i); if (br && sk.lath) lath(a, b, c, d, i);

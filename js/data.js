@@ -25,8 +25,8 @@ export const TOOLS = [
   { id: 'bigldr', tab: 'haul', name: '大型ホイールローダー', cls: 'ldr', price: 110000000, size: 1.7, speed: 6.6, max: 1.35, feel: '一度に何十トンもさらう', text: '高層ビルの瓦礫も、数往復で片付ける。', stat: [2, 8, 6] },
   { id: 'bigcr', name: '大型クローラーダンプ', cls: 'car', bed: 'crawl', big: 4.5, tab: 'haul', price: 85000000, size: 3, speed: 5.6, max: 1.9, feel: '通った跡に、瓦礫が残らない', text: '建物ひとつ分の瓦礫を、走りながら積み込む。', stat: [0, 9, 5] },
   { id: 'titan', name: '超大型解体機', cls: 'exc', price: 260000000, size: 2.7, l1: 6.6, l2: 4.4, wide: 1.25, speed: 4.4, max: 1.4, feel: 'ひとかきで一階分が消える', text: 'これまでの苦労が嘘のように、ビルが崩れていく。', stat: [8, 8, 4] },
-  { id: 'gigaldr', tab: 'haul', name: '超巨大ローダー', cls: 'ldr', price: 1800000000, size: 8, speed: 6.8, max: 1.35, feel: '瓦礫の山が、一杯で消える', text: 'タイヤだけで家より高い。丘の瓦礫をさらうための一台。', stat: [3, 10, 6] },
-  { id: 'giga', name: '要塞解体機', cls: 'exc', price: 4500000000, size: 8, l1: 6.8, l2: 4.6, wide: 1.3, speed: 4.6, max: 1.45, giant: true, feel: '建物ではなく、山を削る', text: '全高40m、通路と階段を備えた動く要塞。ひとかきで家が一軒消える。', stat: [10, 10, 4] },
+  { id: 'gigaldr', tab: 'haul', name: '超巨大ローダー', cls: 'ldr', price: 1800000000, size: 13.5, speed: 6.8, max: 1.35, feel: '瓦礫の山が、一杯で消える', text: 'タイヤだけで家より高い。丘の瓦礫をさらうための一台。', stat: [3, 10, 6] },
+  { id: 'giga', name: '要塞解体機', cls: 'exc', price: 4500000000, size: 14, l1: 6.8, l2: 4.6, wide: 1.3, speed: 4.6, max: 1.45, giant: true, feel: '建物ではなく、山を削る', text: '全高70m、通路と階段を備えた動く要塞。ひとかきで家が一軒消える。', stat: [10, 10, 4] },
 ];
 export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 export const TUNE_MAX = 3, tunePrice = (t, lv) => Math.round((t.price || 60000) * [.35, .6, 1][lv] / 10000) * 10000;   // 改造: 1段ごとに力・速さ・量が上がる

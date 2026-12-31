@@ -108,7 +108,7 @@ const AO = (off) => `
 const ENV = `
 vec3 envSH(vec3 n){ return max(vec3(0.),vec3(.3607,.3563,.3773)+vec3(-.1038,-.1107,-.1276)*n.x+vec3(.0759,.1007,.1704)*n.y+vec3(.0543,.0589,.0698)*n.z+vec3(-.1240,-.1317,-.1544)*n.x*n.y+vec3(.0656,.0713,.0867)*n.y*n.z+vec3(.0063,.0053,.0051)*(3.*n.y*n.y-1.)+vec3(-.0405,-.0450,-.0563)*n.x*n.z+vec3(.0262,.0267,.0297)*(n.x*n.x-n.z*n.z)); }`;
 const ENVL = `{ vec3 wn=inverseTransformDirection(geometryNormal,viewMatrix); iblIrradiance+=PI*envSH(wn)*envMapIntensity; if(material.roughness<.6) radiance+=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness); else radiance+=envSH(inverseTransformDirection(normalize(mix(reflect(-geometryViewDir,geometryNormal),geometryNormal,pow4(material.roughness))),viewMatrix))*envMapIntensity; }`;
-export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.34', key, see = false }) {
+export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.34', key, see = false, fog = '' }) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = s => {
@@ -119,7 +119,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(roughness*pRough,.05,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=pMetal;')
       .replace('#include <normal_fragment_maps>', 'if(dot(pT,pT)>0.) normal=normalize(pT*pNor.x+pB*pNor.y+normal*pNor.z);')
       .replace('#include <lights_fragment_maps>', ENVL).replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>' + ENV)
-      .replace('#include <aomap_fragment>', AO(off));
+      .replace('#include <aomap_fragment>', AO(off)); if (fog) s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', fog);
   };
   return m;
 }
@@ -162,38 +162,52 @@ export const SURF = {}, SURFS = [];
   add('LEAF', { A: L.GRASS, ra: 1.4, ta: [1.1, 1.1, 1.0], kind: 5, bump: .4 });
   add('PAINTM', { A: L.SHEET, B: L.RUST, ra: .42, rb: .5, ta: [1.5, 1.5, 1.5], tb: [1.3, 1.15, 1.05], bias: -.1, kind: 3, metal: .2, bump: 1.4 });
   add('BLOCK', { A: L.SLAB, B: L.PEEL, ra: .5, rb: .4, ta: [.92, .91, .87], tb: [.75, .74, .7], bias: -.02 });
+  add('FORT', { A: L.SLAB, B: L.SLAB, ra: .33, rb: .13, ta: [.95, .95, .94], tb: [.7, .68, .66], streak: 1.3, bias: -.02, kind: 9 });
+  add('FORTTOP', { A: L.SLAB, B: L.DUSTY, ra: .3, rb: .4, ta: [.8, .8, .78], tb: [.8, .77, .72], bias: .02, kind: 12 });
+  add('FORTIN', { A: L.SLAB, B: L.DUSTY, ra: .33, rb: .4, ta: [.8, .8, .78], tb: [.7, .68, .64], kind: 10 });
+  add('FORTCUT', { A: L.FRAC, B: L.FRAC, ra: .5, rb: 1.3, ta: [1.02, .99, .93], tb: [.8, .76, .7], bias: -.1, bump: 1.7, kind: 11 });
   add('TILE', { A: L.WALL, B: L.FRAC, ra: .3, rb: .5, ta: [1.45, 1.42, 1.36], tb: [.8, .78, .74], bias: -.13, streak: 1.1, kind: 8 });
 }
 // セルの仕上げ: 外側 / 上 / 床 / 下 / 内側 / 割れ口
 const K0 = (ext, top, floor, under, inn, cut, o = {}) => ({ ext: SURF[ext], top: SURF[top], floor: SURF[floor], under: SURF[under], in: SURF[inn], cut: SURF[cut], ...o });
-export const SKIN = { RC: 0, BRICK: 1, SIDING: 2, KAWARA: 3, SHEET: 4, STEEL: 5, CONC: 6, MORTAR: 7, BOARD: 8, BOX: 9, BLOCK: 10, TILE: 11, TIN: 12 };
+export const SKIN = { RC: 0, BRICK: 1, SIDING: 2, KAWARA: 3, SHEET: 4, STEEL: 5, CONC: 6, MORTAR: 7, BOARD: 8, BOX: 9, BLOCK: 10, TILE: 11, TIN: 12, FORT: 13 };
 export const SKINS = [
   K0('PLASTER', 'ROOFC', 'FLOOR', 'CEIL', 'INNER', 'FRAC', { rebar: true }), K0('BRICK', 'ROOFC', 'FLOOR', 'CEIL', 'BRICK', 'CLAYCUT'), K0('SIDING', 'BOARD', 'BOARD', 'BOARD', 'INNER', 'WOODCUT', { lath: true }),
   K0('BOARD', 'KAWARA', 'KAWARA', 'BOARD', 'BOARD', 'WOODCUT', { lath: true }), K0('SHEET', 'SHEET', 'SHEET', 'SHEET', 'SHEET', 'RUSTCUT'), K0('RUST', 'RUST', 'RUST', 'RUST', 'RUST', 'RUSTCUT'),
   K0('CONC', 'ROOFC', 'FLOOR', 'CEIL', 'CONC', 'FRAC', { rebar: true }), K0('PLASTER', 'BOARD', 'BOARD', 'BOARD', 'INNER', 'WOODCUT', { lath: true }), K0('BOARD', 'BOARD', 'BOARD', 'BOARD', 'BOARD', 'WOODCUT', { lath: true }),
   K0('PAINTM', 'PAINTM', 'RUST', 'RUST', 'PAINTM', 'RUSTCUT'), K0('BLOCK', 'BLOCK', 'BLOCK', 'BLOCK', 'BLOCK', 'FRAC'), K0('TILE', 'ROOFC', 'FLOOR', 'CEIL', 'INNER', 'FRAC', { rebar: true }), K0('SHEET', 'PAINTM', 'SHEET', 'BOARD', 'SHEET', 'RUSTCUT', { lath: true }),
+  K0('FORT', 'FORTTOP', 'FORTTOP', 'FORTTOP', 'FORTIN', 'FORTCUT', { rebar: true }),
 ];
 export function buildingMaterial(see = false, side = THREE.FrontSide) {
   const n = SURFS.length, u = new Float32Array(n * 16); SURFS.forEach((q, i) => u.set([q.A, q.B, q.ra, q.rb, ...q.ta, q.streak, ...q.tb, q.bias, q.bump, q.metal, q.rough, q.kind], i * 16));
   const fl = 'flat varying vec4 g0; flat varying vec4 g1; flat varying vec4 g2; flat varying vec4 g3; varying vec3 vTint;';
   const m = photo({ flatShading: true, side }, {
-    see, key: 'bld' + see + side, vcommon: BOXV + fl + `attribute vec4 aS; uniform vec4 uS[${n * 4}]; uniform float uU;`,
+    see, fog: '{ float ff=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth); if(g3.w>8.5) ff*=.48; gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,ff); }',   // 奥の巨大廃墟だけは、かすみを薄くして黒い影として見せる
+    key: 'bld' + see + side, vcommon: BOXV + fl + `attribute vec4 aS; uniform vec4 uS[${n * 4}]; uniform float uU;`,
     vert: `vec3 transformed=position; vRest=position*pow(length(modelMatrix[0].xyz)*uU,.6); vFace=normal; { int k=int(aS.x+.5)*4; g0=uS[k]; g1=uS[k+1]; g2=uS[k+2]; g3=uS[k+3]; vTint=aS.yzw*.005; } vAx=normalMatrix[0]; vAy=normalMatrix[1]; vAz=normalMatrix[2];`,
     fcommon: BOXV + fl,
     frag: BOXF + `
       vec3 R=vRest; bool nr=length(vWp-cameraPosition)*uU<130.; int kd=int(g3.w+.5); float big=fb(q*.23+3.), mid=fb(q*.9+11.); vec4 n;
       if(kd==4){ float d=dot(pc(q*.3,0.),vec3(.33)), g=smoothstep(.1,.42,d+vn(q*1.4)*.25); pCol=mix(vec3(.018,.024,.026),vec3(.3,.29,.25),g*.7); pRough=.08+g*.6; pMetal=mix(.35,0.,g); n=vec4(0.,0.,1.,1.); pNor=vec3(0.,0.,1.); }
       else {
+        int fk=kd; if(kd==9) kd=0; else if(kd==10||kd==12) kd=6; else if(kd==11) kd=1;
         pCol=pc(q*g0.z,g0.x); if(kd==7) pCol=vec3(dot(pCol,vec3(.4,.4,.2))); else if(kd==8){ pCol=mix(pCol,vec3(dot(pCol,vec3(.4,.4,.2))),.72); kd=0; } pCol*=g1.rgb*vTint; n=nr?pn(q*g0.z,g0.x):vec4(0.,0.,1.,.9);
-        if(g0.y>-.5){ vec3 b=pc(q*g0.w+.3,g0.y)*g2.rgb; float m=smoothstep(.44,.55,big*.7+mid*.3+(dot(b,vec3(.33))-.3)*.4+g2.w); if(m>0.){ pCol=mix(pCol,b,m); if(nr) n=mix(n,pn(q*g0.w+.3,g0.y),m); pMetal=-m*.6; } }
+        if(g0.y>-.5){ vec3 b=pc(q*g0.w+.3,g0.y)*g2.rgb; if(fk>8) b*=vTint; float m=smoothstep(.44,.55,big*.7+mid*.3+(dot(b,vec3(.33))-.3)*.4+g2.w); if(m>0.){ pCol=mix(pCol,b,m); if(nr) n=mix(n,pn(q*g0.w+.3,g0.y),m); pMetal=-m*.6; } }
         n.xy*=g3.x; pMetal=max(0.,g3.y*(1.+pMetal)); pRough=n.w*g3.z;
         if(kd==1){ pCol*=.6+.75*vn(q*3.1); }
         else if(kd==5){ pCol*=.75+.5*vn(q*5.); pRough=.8; }
         else if(an.y<.5){   // 雨だれ・足元の泥・緑
           float st=vn(vec2(q.x*2.6,q.y*.22))*vn(vec2(q.x*7.,q.y*.35+4.)), w=g1.w*smoothstep(.2,.56,st); pCol*=1.-.72*w; if(kd==3) pCol=mix(pCol,pc(q*.7,9.)*1.2,w*.6);
-          if(kd<6){ pCol*=mix(vec3(.46,.42,.36),vec3(1.),smoothstep(-.2,1.6+big,R.y)); float mo=smoothstep(.55,.78,mid*.75+.22*smoothstep(2.2,.0,R.y)+.2*w); pCol=mix(pCol,pc(q*.8,22.)*vec3(.6,.62,.42),mo*.62); }
+          if(kd<6){ pCol*=mix(vec3(.46,.42,.36),vec3(1.),smoothstep(-.2,1.6+big,R.y)); float mo=smoothstep(.55,.78,mid*.75+.22*smoothstep(2.2,.0,R.y)+.2*w); if(fk>8) mo*=.16; pCol=mix(pCol,pc(q*.8,22.)*vec3(.6,.62,.42),mo*.62); }
           else pCol*=.8+.35*big;
-        } else if(vFace.y>0.){ float du=smoothstep(.4,.66,mid*.6+big*.5+(kd>5?.12:0.)); pCol=mix(pCol,pc(q*.45,7.)*.85,du*(kd==3?.35:.6)); if(kd==2||kd==3){ float mo=smoothstep(.55,.72,fb(q*.5+21.)*.7+mid*.35); pCol=mix(pCol,pc(q*.7,22.)*vec3(.58,.58,.4),mo*.7); n.xy*=1.-.4*mo; } }
+        } else if(vFace.y>0.){ float du=smoothstep(.4,.66,mid*.6+big*.5+(kd>5?.12:0.)); pCol=mix(pCol,pc(q*.45,7.)*(fk>8?.4:.85),du*(kd==3?.35:.6)); if(kd==2||kd==3){ float mo=smoothstep(.55,.72,fb(q*.5+21.)*.7+mid*.35); pCol=mix(pCol,pc(q*.7,22.)*vec3(.58,.58,.4),mo*.7); n.xy*=1.-.4*mo; } }
+        if(fk>8&&an.y<.5){   // 奥の巨大廃墟。1マス9mの壁に、人の階の高さの窓や床の線を刻んで、本当の大きさを伝える
+          vec2 m=q*2.954, w=fwidth(m)+.001; float fy=m.y/4.5, fl=floor(fy), ly=fract(fy)*4.5, near=smoothstep(3.2,.7,w.y);
+          if(fk==9){ float bx=m.x/3., id=floor(bx), lx=fract(bx)*3., band=step(.5,mod(fl+1.,9.)), pil=step(.5,mod(id,9.)), r=fract(sin(dot(vec2(id,fl),vec2(12.9898,78.233)))*43758.5453);
+            float wn=smoothstep(.55-w.x,.55+w.x,lx)*smoothstep(2.45+w.x,2.45-w.x,lx)*smoothstep(1.1-w.y,1.1+w.y,ly)*smoothstep(3.5+w.y,3.5-w.y,ly)*band*pil*step(r,.9);
+            float av=.36*band*pil; wn=mix(av,wn,near); pCol*=1.-.86*wn; pCol*=mix(1.,.62,(1.-smoothstep(.25,.25+w.y,ly))*near); pCol*=1.+.28*(1.-pil)+.22*(1.-band); n.xy*=1.-wn; }
+          else if(fk==10){ float s=1.-smoothstep(.7,.7+w.y,ly); pCol*=mix(.8,mix(.62,1.35,s),near); }
+          else { float s=1.-smoothstep(.8,.8+w.y,ly), h=vn(vec2(m.x*.16,fl*7.)); pCol*=mix(.8,mix(.45+.35*h,1.25,s),near); } }
         pNor=n.xyz;
       }` });
   m.userData.uniforms = { uS: { value: u } }; return m;

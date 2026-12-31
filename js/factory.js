@@ -18,7 +18,7 @@ export const FAC = {
   magnet: { name: '磁力選別機', price: 1500000, s: 2, T: .3, text: '鉄だけを吸い付けて横へ出す' }, press: { name: '金属圧縮機', price: 3200000, s: 2, T: 1.0, text: '鉄と銅を固めた塊にする。値段が跳ね上がる' }, sorter: { name: '木材選別機', price: 2800000, s: 2, T: .32, text: '振動でふるい、木材だけを横へ出す' }, mill: { name: '木材加工機', price: 4500000, s: 2, T: .45, text: '木材を板材に固める' }, block: { name: 'ブロック製造機', price: 6500000, s: 2, T: .8, text: '砂利を建材ブロックに固める' },
 };
 // 土地が大きいほど設備も大きい。流す量は体積、値段はそれより少し控えめに増える
-export const vol = id => (SITES[id].u / .62) ** 3, pf = id => (SITES[id].u / .62) ** 2.35; const nice = v => { const k = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1); return Math.round(v / k) * k; }, cost = t => nice(FAC[t].price * pf(cur.id)), tierCost = t => nice(t.price * pf(cur.id));
+export const vol = id => (SITES[id].w / .62) ** 3, pf = id => (SITES[id].w / .62) ** 2.35; const nice = v => { const k = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1); return Math.round(v / k) * k; }, cost = t => nice(FAC[t].price * pf(cur.id)), tierCost = t => nice(t.price * pf(cur.id));
 export const TIER = [{ kg: 35, price: 0 }, { kg: 115, price: 4000000 }, { kg: 400, price: 32000000 }, { kg: 1400, price: 240000000 }, { kg: 5000, price: 1500000000 }];
 // 品物: 瓦礫の種類(0-4)と段階(0=そのまま 1=砕いた 2=製品)。値段は元の瓦礫の何倍か
 const MUL = [[.7, 2.4, 6.5], [.7, 2.2, 5], [.8, 2.3, 5.5], [.8, 1.8, 4.5], [1, 1.8, 4.5]], NAMES = [['コンクリート片', '再生砂利', '建材ブロック'], ['れんが片', '砕石', '建材ブロック'], ['廃材', '木材チップ', '板材'], ['鉄骨・鉄筋', '鉄くず', '鉄の塊'], ['銅線', '銅くず', '銅の塊']];

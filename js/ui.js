@@ -1,8 +1,8 @@
 // 画面の表示: 上の情報、道具えらび、店、都市の地図、設定、案内
 import * as THREE from 'three';
 import { $, view, snd, Q, clamp, buzz, camera } from './core.js';
-import { SV, on, emit, has, tune, gear, buyTool, tuneTool, buyGear, lotOf, touch, restart } from './state.js';
-import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, TUNE_MAX, tunePrice, yen, yenS, ton, bulk } from './data.js';
+import { SV, on, emit, has, gear, buyTool, buyGear, lotOf, touch, restart } from './state.js';
+import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, yen, yenS, ton, bulk } from './data.js';
 import { SITES } from './sites.js';
 import * as World from './world.js';
 import * as Fac from './factory.js';
@@ -36,17 +36,18 @@ export const moving = () => shown !== SV.yen;
 const act = $('act');
 export function hud() {   // 0.2秒ごと
   goal(); const G = Play.G; if (!G.on) return; const l = SITES[G.id], bs = l.mega ? Play.boss() : 0, p = l.mega ? bs : G.done ? 1 : G.prog, st = lotOf(G.id).st; $('siteN').textContent = G.off ? '道の上' : l.name; $('prog').hidden = G.off || (G.done && !(l.mega && bs < 1)); $('buildB').hidden = G.off || !G.done; $('buildT').textContent = st === 'fac' ? '工場をいじる' : '工場を建てる'; $('bar').style.width = (p * 100).toFixed(1) + '%'; $('pct').textContent = Math.floor(p * 100) + '%';
-  const e = Play.ex, n = G.load.n, k = e.kind; $('lineB').hidden = G.off || G.done; act.hidden = k === 'doz' || k === 'crn' || G.off || G.done; { const dr = k === 'man' && e.tool === 'drill' && !e.push; $('arm').hidden = G.off || G.done || !(k === 'exc' || k === 'crn' || k === 'ldr' || dr); $('pad').textContent = dr ? '砕く' : k === 'ldr' ? '上げ下げ' : 'アーム'; } if (e.hands && e.held) { const ok = Play.canDump(), h = e.num || n; act.classList.toggle('full', ok); act.classList.toggle('far', false); act.classList.toggle('hot', ok); $('actT').textContent = ok ? '投入' : 'おろす'; $('actN').textContent = h + '/' + e.cap; act.style.setProperty('--f', clamp(h / e.cap, 0, 1)); return; } if (k === 'tank') { $('actT').textContent = '発砲'; $('actN').textContent = ''; act.className = 'hot'; act.style.setProperty('--f', 0); return; } if (k === 'man') { $('actT').textContent = !e.push && !gear('snow') ? '拾う' : e.push ? (e.tool === 'drill' ? '砕く' : '壊す') : '集める'; $('actN').textContent = n ? n + '個' : ''; act.className = ''; act.style.setProperty('--f', 0); return; }
+  const e = Play.ex, n = G.load.n, k = e.kind; $('lineB').hidden = G.off || G.done; act.hidden = k === 'doz' || k === 'crn' || G.off || G.done; { const dr = k === 'man' && e.tool === 'drill' && !e.push; $('arm').hidden = G.off || G.done || !(k === 'exc' || k === 'crn' || k === 'ldr' || dr); $('pad').textContent = dr ? '砕く' : k === 'ldr' ? '上げ下げ' : 'アーム'; } if (e.hands && e.held) { const ok = Play.canDump(), h = e.num || n; act.classList.toggle('full', ok); act.classList.toggle('far', false); act.classList.toggle('hot', ok); $('actT').textContent = ok ? '投入' : 'おろす'; $('actN').textContent = h + '/' + e.cap; act.style.setProperty('--f', clamp(h / e.cap, 0, 1)); return; } if (k === 'tank') { $('actT').textContent = '発砲'; $('actN').textContent = ''; act.className = 'hot'; act.style.setProperty('--f', 0); return; } if (k === 'man') { $('actT').textContent = !e.push ? '運ぶ' : e.tool === 'drill' ? '砕く' : '壊す'; $('actN').textContent = n ? n + '個' : ''; act.className = ''; act.style.setProperty('--f', 0); return; }
   if (k === 'car') { const ok = Play.canDump(), full = n >= e.cap; act.classList.toggle('full', ok && n > 0); act.classList.toggle('far', false); act.classList.toggle('hot', ok && n > 0); $('actT').textContent = ok ? '投入' : full ? '満載' : 'おろす'; $('actN').textContent = n + '/' + e.cap; act.style.setProperty('--f', clamp(n / e.cap, 0, 1)); return; }
   const closed = e.mode !== 'open', ok = Play.canDump(), dump = (closed && ok) || (k === 'ldr' && ok && n > 3); act.classList.toggle('full', dump); act.classList.toggle('far', closed && !ok); $('actT').textContent = dump ? '投入' : closed ? 'おろす' : 'すくう'; $('actN').textContent = n ? n + '個' : ''; act.style.setProperty('--f', clamp(n / Play.fillOf(e), 0, 1)); act.classList.toggle('hot', !closed && !dump && n > Play.fillOf(e) * .5);
 }
 act.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); Play.action(); hud(); });
 
 // ---------- 道具えらび ----------
-let trayT = 0; const tray = $('tray'); export function toolView() { const t = TOOL[SV.tool]; $('swapI').src = img(t.id); $('swapN').textContent = t.name; $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud(); }
-on('tool', toolView); on('push', hud);
-$('swap').addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); snd.tick(); if (!tray.hidden) { tray.hidden = true; return; } tray.innerHTML = [...TOOLS, TOOL.tank].filter(t => has(t.id)).map(t => `<button data-t="${t.id}" class="${t.id === SV.tool ? 'sel' : ''}"><img src="${img(t.id)}" alt="">${t.name}</button>`).join(''); tray.hidden = false; trayT = performance.now(); const s = tray.querySelector('.sel'); if (s) tray.scrollLeft = s.offsetLeft - 90; });
-tray.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || performance.now() - trayT < 260) return; tray.hidden = true; if (b.dataset.t !== SV.tool) Play.setTool(b.dataset.t); });
+const CARRY = { hand: '手で運ぶ', snow: '一輪車' }, carrying = () => { const e = Play.ex; return e && e.kind === 'man' && e.push ? e.barrow ? 'snow' : 'hand' : null; };
+let trayT = 0; const tray = $('tray'); export function toolView() { const t = TOOL[SV.tool], c = carrying(); $('swapI').src = c ? `assets/m_${c}.webp` : img(t.id); $('swapN').textContent = c ? CARRY[c] : t.name; $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud(); }
+on('tool', toolView); on('push', toolView);
+$('swap').addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); snd.tick(); if (!tray.hidden) { tray.hidden = true; return; } const c = carrying(), bt = (id, im, n, on) => `<button data-t="${id}" class="${on ? 'sel' : ''}"><img src="${im}" alt="">${n}</button>`, L = [...TOOLS, TOOL.tank].filter(t => has(t.id)), one = t => bt(t.id, img(t.id), t.name, !c && t.id === SV.tool), men = L.filter(t => t.cls === 'man'); tray.innerHTML = men.map(one).join('') + ['hand', ...(gear('snow') ? ['snow'] : [])].map(k => bt(k, `assets/m_${k}.webp`, CARRY[k], c === k)).join('') + L.filter(t => t.cls !== 'man').map(one).join(''); tray.hidden = false; trayT = performance.now(); const s = tray.querySelector('.sel'); if (s) tray.scrollLeft = s.offsetLeft - 90; });
+tray.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || performance.now() - trayT < 260) return; tray.hidden = true; const t = b.dataset.t, c = carrying(); if (CARRY[t]) { if (t !== c) Play.carry(t); } else if (c || t !== SV.tool) Play.setTool(t); });
 export const closeTray = () => { tray.hidden = true; };
 
 // ---------- 店 ----------
@@ -55,7 +56,7 @@ function bars(s) { const n = ['壊す力', '運ぶ量', '速さ']; return `<div 
 const price = (p, label, cls) => `<button class="btn ${SV.yen >= p ? 'go' : 'no'}" ${cls}>${label}<span class="num">${yenS(p)}</span></button>`;
 export function shop(t) {
   if (t) tab = t; closeTray(); sheet.hidden = false; const shown = q => q.id === 'rear' ? (gear('snow') > 0 || has('rear')) : true; const gl = q => (q.tab || 'gear') === tab && shown(q), tools = [...TOOLS, TOOL.tank].filter(q => (q.tab || 'tool') === tab && shown(q)).map(q => {
-    const h = has(q.id), lv = tune(q.id); return `<div class="item"><img src="${img(q.id)}" alt=""><h3>${q.name}${lv ? ` <span class="num" style="color:var(--gold)">改${lv}</span>` : ''}</h3><p class="feel">${q.feel}</p><p>${q.text}</p>${bars(q.stat)}<div class="row" style="grid-column:1/3">${h ? `${q.id === SV.tool ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${q.id}">使う</button>`}${q.id === 'tank' ? '' : lv < TUNE_MAX ? price(tunePrice(q, lv), `改造${lv + 1}　力と大きさ＋`, `data-tune="${q.id}"`) : '<span class="own">改造完了</span>'}` : price(q.price, '買う', `data-buy="${q.id}"`)}</div></div>`;
+    const h = has(q.id); return `<div class="item"><img src="${img(q.id)}" alt=""><h3>${q.name}</h3><p class="feel">${q.feel}</p><p>${q.text}</p>${bars(q.stat)}<div class="row" style="grid-column:1/3">${h ? `${q.id === SV.tool ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${q.id}">使う</button>`}` : price(q.price, '買う', `data-buy="${q.id}"`)}</div></div>`;
   }).join(''), list = GEAR.filter(gl).map(g => { const n = gear(g.id); return `<div class="item"><img src="assets/${g.line ? 'l' : 'm'}_${g.id}.webp" alt=""><h3>${g.name}${g.max > 1 ? ` <span class="num" style="color:var(--dim)">${n}/${g.max}台</span>` : ''}</h3><p>${g.text}</p><div class="row" style="grid-column:1/3">${n < g.max ? price(g.price[n], '導入する', `data-gear="${g.id}"`) : '<span class="own">導入済み</span>'}</div></div>`; }).join('') + tools;
   const y = sheet.querySelector('.body')?.scrollTop || 0; sheet.innerHTML = `<header><h2>道具と重機</h2><span class="num">${yenS(SV.yen)}</span>${X}</header><div class="tabs"><button data-tab="tool" class="${tab === 'tool' ? 'sel' : ''}">壊す</button><button data-tab="haul" class="${tab === 'haul' ? 'sel' : ''}">運ぶ</button><button data-tab="gear" class="${tab === 'gear' ? 'sel' : ''}">自動化</button></div><div class="body">${list}</div>`; if (!t) sheet.querySelector('.body').scrollTop = y;
 }
@@ -63,7 +64,7 @@ sheet.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset; snd.start();
   if ('x' in d) { snd.tick(); sheet.hidden = true; goal(); return; } if (d.tab) { snd.tick(); shop(d.tab); return; }
   if (d.buy) { if (buyTool(d.buy)) { snd.buy(); buzz(30); sheet.hidden = true; if (Play.G.on) { Play.setTool(d.buy); say(`<b>${TOOL[d.buy].name}</b>が届きました。${TOOL[d.buy].feel}`, 6); } else SV.tool = d.buy; emit('bought', d.buy); } else poor(TOOL[d.buy].price); return; }
-  if (d.tune) { if (tuneTool(d.tune)) { snd.buy(); if (Play.G.on && SV.tool === d.tune) Play.setTool(d.tune, true); shop(); } else poor(tunePrice(TOOL[d.tune], tune(d.tune))); return; } if (d.gear) { if (buyGear(d.gear)) { snd.buy(); shop(); } else poor(GEAR.find(g => g.id === d.gear).price[gear(d.gear)]); return; }
+  if (d.gear) { if (buyGear(d.gear)) { snd.buy(); shop(); } else poor(GEAR.find(g => g.id === d.gear).price[gear(d.gear)]); return; }
   if (d.use) { sheet.hidden = true; if (Play.G.on) Play.setTool(d.use); return; }
 });
 // メニューの外側をタップしたら閉じる。押し始めも離した所も外側の時だけ（つまみを外まで引っぱった時や、開いた直後の連打では閉じない）

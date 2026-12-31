@@ -7,13 +7,16 @@ import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 // 素材の番号（assets/cNN.webp = 色, nNN.jpg = 凹凸(RG)+ざらつき(B)）
 export const L = { WALL: 0, PEEL: 1, SLAB: 2, FRAC: 3, BRICK: 4, BRICKP: 5, SOIL: 6, DUSTY: 7, RUBBLE: 8, RUST: 9, PAINT: 10, STEEL: 11, FENCE: 12, GREEN: 13, INNER: 14, IRON: 15, CLAY: 16, WOOD: 17, TIMBER: 18, KAWARA: 19, SHEET: 20, ASPHALT: 21, GRASS: 22 };
 const N = 23;
-export const U = { uHead: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeadD: { value: new THREE.Vector4(1, 0, 0, .02) }, uGX: { value: 0 }, tDome: { value: null }, uO: { value: new THREE.Vector3() }, uT: { value: 0 }, tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) }, uU: { value: 1 } };
+export const U = { uHead: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeadD: { value: new THREE.Vector4(1, 0, 0, .02) }, uGX: { value: 0 }, tDome: { value: null }, uO: { value: new THREE.Vector3() }, uT: { value: 0 }, tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) }, uIn: { value: new THREE.Vector4(0, 0, 0, 1) }, uBox: { value: new THREE.Vector4(0, 0, 0, 0) }, uU: { value: 1 } };
 // 1単位が何mか（敷地ごとの縮尺）。写真の貼り方を実寸にそろえる
 export const setUnit = u => { U.uU.value = u; };
 // 重機と視点の間をふさぐ建物を、網目状に透かす。
 // 透かす素材(see=true)はiPhoneのGPUでとても重い（隠れた所を描かずに済ませる仕組みが効かなくなる）ので、本当に隠れている間だけ使う
 export const seeThrough = (x, y, z) => U.uSee.value.set(x, y, z);
-const SEE = `{ float sk=min(1.,2.6/uU); vec3 sd=(cameraPosition-uSee)/sk; float sl=length(sd); sd/=sl; vec3 sp=(vWp-uSee)/sk; float st=dot(sp,sd); if(st>2.2){ float sr=length(sp-sd*st), sa=max(smoothstep(3.6,5.6,sr),0.); if(sl-st<10.) sa=min(sa,smoothstep(5.,10.,sl-st)); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
+// 透かし。uIn = 天井の下面の高さ・足元の高さ・室内の明かり(0なら外)・人の大きさ、uBox = 今いる建物の範囲(x0,z0,x1,z1)
+// 人が建物の中に居る時は、その建物を模型のように切って見せる: 天井から上を全部と、手前側の壁を取り払う。外に居て物陰に隠れた時は、間に丸い穴をあける
+const INBOX = '(uIn.z>.001&&vWp.x>uBox.x&&vWp.z>uBox.y&&vWp.x<uBox.z&&vWp.z<uBox.w)';
+const SEE = `if(${INBOX}){ vec2 id=normalize(cameraPosition.xz-uSee.xz); if((cameraPosition.y>uIn.x&&vWp.y>uIn.x-.03)||(vWp.y>uIn.y+.4*uIn.w&&vWp.y<uIn.x&&dot(vWp.xz-uSee.xz,id)>.4*uIn.w)) discard; } else { float sk=min(1.,2.6/uU); vec3 sd=(cameraPosition-uSee)/sk; float sl=length(sd); sd/=sl; vec3 sp=(vWp-uSee)/sk; float st=dot(sp,sd); if(st>2.2){ float sr=length(sp-sd*st), sa=max(smoothstep(3.6,5.6,sr),0.); if(sl-st<10.) sa=min(sa,smoothstep(5.,10.,sl-st)); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
 // むら模様（R=なめらかな1段, G=3段重ね）。毎画素で計算すると重いので先に作っておく
 function noiseTex() {
   const n = 256, d = new Uint8Array(n * n * 2), lat = (k, s) => { const a = new Float32Array(k * k); let v = s; for (let i = 0; i < k * k; i++) { v = v * 16807 % 2147483647; a[i] = v / 2147483647; } return (x, y) => { x *= k; y *= k; const X = Math.floor(x), Y = Math.floor(y); let f = x - X, g = y - Y; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g); const q = (i, j) => a[(i % k) + (j % k) * k]; return (q(X, Y) * (1 - f) + q(X + 1, Y) * f) * (1 - g) + (q(X, Y + 1) * (1 - f) + q(X + 1, Y + 1) * f) * g; }; };
@@ -95,7 +98,7 @@ uniform highp sampler2DArray tC; uniform highp sampler2DArray tN; uniform highp 
 varying vec3 vWp;
 vec3 pc(vec2 u,float l){ vec3 c=texture(tC,vec3(u,l)).rgb; return c*c*(c*.3053+.6822)+c*.01252; }
 vec4 pn(vec2 u,float l){ vec3 n=texture(tN,vec3(u,l)).rgb; vec2 q=n.xy*2.-1.; return vec4(q,sqrt(max(.05,1.-dot(q,q))),n.z); }
-uniform sampler2D tNo; uniform float uU; uniform vec3 uO; uniform float uT; uniform vec4 uHead; uniform vec4 uHeadD; uniform float uGX;
+uniform sampler2D tNo; uniform float uU; uniform vec3 uO; uniform float uT; uniform vec4 uHead; uniform vec4 uHeadD; uniform float uGX; uniform vec4 uIn; uniform vec4 uBox; uniform vec3 uSee;
 float vn(vec2 p){ return texture(tNo,p*.0625).r; }
 float fb(vec2 p){ return texture(tNo,p*.0625).g; }
 float skyAt(vec3 p){ vec3 q=(p-vec3(${OX}.,0.,${OZ}.))/vec3(48.+uGX,${(NY * S).toFixed(1)},${(NZ * S).toFixed(1)}); if(q.x<0.||q.z<0.||q.x>1.||q.z>1.||q.y>1.) return 1.; float s=texture(tSky,vec3(q.x,q.z,max(q.y,.018))).r; return s*s; }
@@ -107,7 +110,8 @@ wq=instanceMatrix*wq;
 vWp=(modelMatrix*wq).xyz; }`;
 const AO = (off) => `
 { vec3 gn=normalize(cross(dFdx(vWp),dFdy(vWp))); float s=skyAt(vWp+gn*${off}); s=mix(.06,1.,s)*pAO; reflectedLight.indirectDiffuse*=s; reflectedLight.indirectSpecular*=s*s; reflectedLight.directDiffuse*=mix(.72,1.,min(1.,s*1.6));
-  if(uHead.w>.001){ vec3 hl=uHead.xyz-vWp; float hd=length(hl); hl/=max(hd,.01); vec3 hn=inverseTransformDirection(geometryNormal,viewMatrix); float hc=smoothstep(-.45,.6,dot(-hl,uHeadD.xyz)); reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.,.93,.80)*(max(dot(hn,hl),0.)*.85+.15)*uHead.w*(.3+hc)/(1.+hd*hd*uHeadD.w); } }`;   // ヘッドライト: 前だけでなく横まで広く届く（105度まで）
+  if(uHead.w>.001){ vec3 hl=uHead.xyz-vWp; float hd=length(hl); hl/=max(hd,.01); vec3 hn=inverseTransformDirection(geometryNormal,viewMatrix); float hc=smoothstep(-.45,.6,dot(-hl,uHeadD.xyz)); reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.,.93,.80)*(max(dot(hn,hl),0.)*.85+.15)*uHead.w*(.3+hc)/(1.+hd*hd*uHeadD.w); }
+  if(${INBOX}&&vWp.y<uIn.x+.3){ vec3 fl=vec3(uSee.x,min(uIn.x-.1,uIn.y+2.3*uIn.w),uSee.z)-vWp; float fd=length(fl)/uIn.w; vec3 fn=inverseTransformDirection(geometryNormal,viewMatrix); reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(1.,.96,.88)*uIn.z*(.42+.58*max(0.,dot(fn,normalize(fl))*.6+.4))/(1.+fd*fd*.012); } }`;   // ヘッドライト: 前だけでなく横まで広く届く（105度まで）
 
 // 空からの光。撮影した空の明るさを9つの数にまとめた物（tools の sh で求めた）。つやのない面はこれで足り、画像を何度も読まずに済む
 const ENV = `
@@ -117,10 +121,10 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }, m.userData.uniforms || {});
+    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uIn: U.uIn, uBox: U.uBox, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }, m.userData.uniforms || {});
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;\n' + vcommon).replace('#include <begin_vertex>', vert || '#include <begin_vertex>').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN + (see ? 'uniform vec3 uSee;\n' : '') + fcommon)
-      .replace('#include <map_fragment>', `${see ? SEE : ''} pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n diffuseColor.rgb*=pCol;`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN + fcommon)
+      .replace('#include <map_fragment>', `${see ? SEE : ''} pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n ${see ? 'if(!gl_FrontFacing){ pCol=vec3(.045,.042,.04); pNor=vec3(0.,0.,1.); }' : ''} diffuseColor.rgb*=pCol;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(roughness*pRough,.05,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=pMetal;')
       .replace('#include <normal_fragment_maps>', 'if(dot(pT,pT)>0.) normal=normalize(pT*pNor.x+pB*pNor.y+normal*pNor.z);')
       .replace('#include <lights_fragment_maps>', ENVL).replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>' + ENV)
@@ -130,7 +134,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
 }
 export function skyLit(m) {
   m.customProgramCacheKey = () => 'skylit'; m.envMapIntensity = 1;
-  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uIn: U.uIn, uBox: U.uBox, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
   return m;
 }
 export const machineShadow = (x, z, c, s, k = 0) => U.uMach.value[k].set(x, z, c, s);

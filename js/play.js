@@ -18,12 +18,12 @@ import { Skid } from './skid.js';
 import { chamfer } from './kit.js';
 import { buildingMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label, U } from './looks.js';
 import { TOOL, MAT_OF, yenS, bulk } from './data.js';
-import { SV, earn, touch, lotOf, tune, gear, rawYen, emit } from './state.js';
+import { SV, has, earn, touch, lotOf, gear, rawYen, emit } from './state.js';
 import { putLot, getLot, delLot, packLot, readLot } from './save.js';
 import { $, clamp, rand, wrap, scene, camera, AS, M, sky, stage, dust, chips, snd, view, camF, look, saveZoom, buzz, sunAt } from './core.js';
 
 export const pit = stage.pit; const { wx, wz, lx, lz, ly } = World;
-const plan = new Plan(), solidMat = buildingMaterial(), seeMat = buildingMaterial(true);
+const plan = new Plan(), solidMat = buildingMaterial(), seeMat = buildingMaterial(true, THREE.DoubleSide);
 // 敷地の入れ物は2つ。A=いま動かしている敷地, B=直前に居た敷地か、次に入る敷地の下ごしらえ
 const mkBuf = () => { const root = new THREE.Group(), C = new Cells(100000); root.matrixAutoUpdate = false; scene.add(root); return { C, D: new Debris(3400), cm: new CellMesh(C, solidMat, root), root, ns: new Int32Array(16), id: -1, ready: false, s: null, mark: '' }; };
 let A = mkBuf(), B = mkBuf(); export let C = A.C, D = A.D; let cm = A.cm, NS = A.ns, root = A.root; const MAXD = D.max;
@@ -121,7 +121,7 @@ export const machine = id => { const t = TOOL[id]; if (t.cls === 'man') return m
 // 人と重機の本当の大きさは、巨大廃墟(u=15)へ入っても変えない（作者の指定）。手前の敷地(u=2.6)での大きさのまま、計算の単位だけ小さくする。
 // hf: その時に、画面の寄り・速さ・粉塵などを一緒に縮める割合。運べる量は縮めない
 const UM = 2.6, hf = () => G.u > UM ? UM / G.u : 1; export { hf };
-const scaleOf = (id, u) => id === 'tank' ? 1.5 : u > UM ? scale1(id, UM) * UM / u : scale1(id, u), scale1 = (id, u) => { const t = TOOL[id]; if (t.cls === 'man' || t.man) return clamp(1 / u, .72, 1.7); return clamp(t.size * (1 + tune(id) * .06) / u, .4, t.max * 1.3); };
+const scaleOf = (id, u) => id === 'tank' ? 1.5 : u > UM ? scale1(id, UM) * UM / u : scale1(id, u), scale1 = (id, u) => { const t = TOOL[id]; if (t.cls === 'man' || t.man) return clamp(1 / u, .72, 1.7); return clamp(t.size / u, .4, t.max * 1.3); };
 export let ex = null, tool = 'hammer'; const autos = [], bodies = [];
 const input = { stick: { x: 0, y: 0 }, move: { x: 0, z: 0 }, lift: 0, target: null }, idle = { move: { x: 0, z: 0 }, lift: 0, target: null }; export { input };
 class Body {
@@ -136,11 +136,14 @@ class Body {
 const ballBody = { x: 0, z: 0, hx: 1, hz: 1, c: 1, s: 0, moving: true, sync() { const b = ex.ball; this.x = b.x; this.z = b.z; this.hx = this.hz = ex.br; }, collide(Db, i) { const b = ex.ball, dx = Db.x[i] - b.x, dy = Db.y[i] - b.y, dz = Db.z[i] - b.z, s = ex.br + Db.r[i], d2 = dx * dx + dy * dy + dz * dz; if (d2 > s * s || d2 < 1e-6) return; const d = Math.sqrt(d2), p = Math.min(.12, s - d) / d; Db.x[i] += dx * p; Db.y[i] += dy * p; Db.z[i] += dz * p; Db.drive[i] = Math.max(Db.drive[i], Math.min(6, Math.hypot(b.vx, b.vz))); Db.touch[i] = 1; } };
 function fleetOf() { return G.done ? [ex] : [ex, ...autos]; }
 function refit() { bodies.length = 0; for (const m of fleetOf()) bodies.push(new Body(m)); if (ex.kind === 'crn') { ballBody.sync(); bodies.push(ballBody); } env.buckets = fleetOf().map(m => ({ m, get P() { return m.pose; }, get Q() { return m.prev; }, get B() { return m.B; }, id: m.id })); }
-function sized(m, K) { const f = m.f = hf(); if (f === 1) { m.setScale(K); return; } m.setScale(K / f); const { cap, top, view: v } = m, b = m.B.cap, c = m.cartB && m.cartB.cap; m.setScale(K); m.top = top * f; m.view = v * f; if (cap) m.cap = cap; if (m.handB) { m.handB.cap = cap; m.cartB.cap = c; } else m.B.cap = b; }
+function sized(m, K) { const f = m.f = hf(); if (f === 1) { m.setScale(K); return; } m.setScale(K / f); const { cap, top, view: v } = m, b = m.B.cap; m.setScale(K); m.top = top * f; m.view = v * f; if (cap) m.cap = cap; if (m.handB) m.handB.cap = cap; else m.B.cap = b; }
 const size = (m, K) => { sized(m, K); m.top0 = m.top; m.grow = null; };
+const snowOn = () => gear('snow') > 0 && SV.carry !== 'hand';
+// 運ぶ道具を持つ（手 hand ／ 一輪車 snow）。重機に乗っていれば降りる
+export function carry(id) { if (G.off && G.done) return; SV.carry = id; const t = ex.kind === 'man' ? SV.tool : has('drill') && SV.manTool === 'drill' ? 'drill' : 'hammer'; setTool(t); if (!ex.push) { ex.setPush(true); refit(); } touch(); emit('push', true); }
 export function setTool(id, silent) {
   const t = TOOL[id], old = ex, m = machine(id); if (old && old.held) { D.hid.fill(0); D.release(old.id, 0, 0, 0); old.held = false; } if (old) for (let i = 0; i < D.hi; i++) if (D.inB[i] === old.id) D.inB[i] = 0;
-  tool = SV.tool = id; touch(); if (t.cls === 'man') m.snow = gear('snow') > 0; if (t.cls === 'car') m.bonus = 1 + tune(id) * .3; size(m, scaleOf(id, G.u)); m.power = (1 + tune(id) * .13) * (t.pow || 1); m.fly = []; if (t.cls === 'man') m.tool = id; if (m !== old) { const x = old ? old.x : 0, z = old ? old.z : 11, yaw = old ? old.yaw : Math.PI / 2; if (old) scene.remove(old.root, ...(old.extra || [])); scene.add(m.root, ...(m.extra || [])); ex = m; m.reset(x, z); m.yaw = yaw; if (m.kind !== 'exc' && m.kind !== 'crn') m.track = yaw; if (!G.off) roomFor(m); if (m.kind === 'crn') m.reset(m.x, m.z); m.gy = old ? old.gy : 0; m.syncPose(); copyPose(m.prev, m.pose); } else if (m.kind === 'man') m.setTool(id);
+  tool = SV.tool = id; touch(); if (t.cls === 'man') m.snow = snowOn(); if (t.cls === 'car') m.bonus = 1; size(m, scaleOf(id, G.u)); m.power = t.pow || 1; m.fly = []; if (t.cls === 'man') { m.tool = id; SV.manTool = id; } if (m !== old) { const x = old ? old.x : 0, z = old ? old.z : 11, yaw = old ? old.yaw : Math.PI / 2; if (old) scene.remove(old.root, ...(old.extra || [])); scene.add(m.root, ...(m.extra || [])); ex = m; m.reset(x, z); m.yaw = yaw; if (m.kind !== 'exc' && m.kind !== 'crn') m.track = yaw; if (!G.off) roomFor(m); if (m.kind === 'crn') m.reset(m.x, m.z); m.gy = old ? old.gy : 0; m.syncPose(); copyPose(m.prev, m.pose); } else if (m.kind === 'man') m.setTool(id);
   aim = null; G.auto = false; input.lift = 0; input.target = null; cur.p = null; if (ex.kind === 'man') { ex.mode = 'open'; ex.wait = null; ex.setPush(false); } G.load = { n: 0, mass: 0, value: 0 }; refit(); view.glide = 1; if (!silent) { for (let k = 0; k < 14; k++) { const a = k * .45; dust.add(m.x + Math.cos(a) * m.hx, .3, m.z + Math.sin(a) * m.hx, rand(1, 2) * m.K, .4, 1.4, Math.cos(a) * 2, .4, Math.sin(a) * 2); } snd.clank(); } emit('tool', id);
 }
 // 乗り換えた時に、建物や回収口と重ならない所へ置く
@@ -168,7 +171,7 @@ export const env = {
       for (const q of RC) shift(outOf(X(), Z(), R, ...q));
       for (const m of others) for (const [o2, R2] of m.body) { const dx = X() - m.x - Math.cos(m.track) * o2, dz = Z() - m.z + Math.sin(m.track) * o2, d = Math.hypot(dx, dz) || .01, k = R + R2 - d; if (k > 0) shift([dx / d * k, dz / d * k]); }
     }
-    if (e.kind === 'ldr' || e.kind === 'doz' || (e.kind === 'man' && e.push && !e.hands)) {   // 突き出たバケットや押し板も壁に当たる（建物は壊さない）
+    if (e.kind === 'ldr' || e.kind === 'doz') {   // 突き出たバケットや押し板も壁に当たる（建物は壊さない）
       const P = e.pose, B = e.B, bx = P.x - x0, bz = P.z - z0, tipX = B.pts[0][0] * .94;
       for (const a of [tipX, tipX * .25]) for (const w of [-1, -.5, 0, .5, 1].map(q => q * B.hw)) {
         const qx = bx + a * P.cc * P.dx + w * P.sx, qz = bz + a * P.cc * P.dz + w * P.sz, X = () => e.x + qx, Z = () => e.z + qz; if (e !== ex) shift([clamp(X(), -20.4, 20.4 + D.xr) - X(), clamp(Z(), -20.4, 20.4) - Z()]);
@@ -362,7 +365,7 @@ function remain() { let m = 0; const u3 = G.w ** 3; for (let i = 0; i < D.hi; i+
 let aim = null; const cur = { x: 0, z: -9, p: null, on: false }, ray = new THREE.Raycaster(), ptr = new Map(); export { cur }; export const setAim = p => { aim = p; };
 const REACHR = () => ex.reach + 1.5 * ex.K;
 function pick(px, py) {
-  v2.set(px / view.w * 2 - 1, 1 - py / view.h * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction; if (seeing && ex.kind === 'man') { const l = Math.hypot(o.x - ex.x, o.y - (ex.gy || 0) - ex.K, o.z - ex.z) - 2.4 * ex.K; if (l > 0) o.addScaledVector(d, l); }   // 建物の中に居る時は、透けている手前の壁を通り越して、部屋の中を選ぶ
+  v2.set(px / view.w * 2 - 1, 1 - py / view.h * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction; if (seeing && ex.kind === 'man') { if (inside) { const B = U.uBox.value; for (let k = 0; k < 400; k++) { const i = C.at(Math.floor((o.x - OX) / S), Math.floor(o.y / S), Math.floor((o.z - OZ) / S)); if (i >= 0 && !cutAt(o.x, o.y, o.z)) break; if (o.y < U.uIn.value.y || (o.x < B.x && d.x < 0)) break; o.addScaledVector(d, .1); } o.addScaledVector(d, -.05); } else { const l = Math.hypot(o.x - ex.x, o.y - (ex.gy || 0) - ex.K, o.z - ex.z) - 2.4 * ex.K; if (l > 0) o.addScaledVector(d, l); } }   // 建物の中に居る時は、透けている手前の壁を通り越して、部屋の中を選ぶ
   const tc = C.raycast(o, d, ex.kind === 'tank' ? 500 : 160), t0 = d.y < -.02 ? -o.y / d.y : 80;
   if (tc > 0) return { x: o.x + d.x * tc, y: o.y + d.y * tc, z: o.z + d.z * tc, kind: 'cell' }; const x = o.x + d.x * t0, z = o.z + d.z * t0; if (pit.dist(x, z) < .3) return { x, y: 0, z, kind: 'hopper' }; return { x: clamp(x, -LIMIT, LIMIT + D.xr), y: 0, z: clamp(z, -LIMIT, LIMIT), kind: 'ground' };
 }
@@ -580,11 +583,22 @@ const ring = new THREE.Mesh(new THREE.RingGeometry(.8, 1, 40), new THREE.MeshBas
 const marks = new THREE.InstancedMesh(new THREE.ConeGeometry(.16, .4, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffc93c, depthTest: false }), 240); marks.count = 0; marks.frustumCulled = false; marks.renderOrder = 8; scene.add(marks);
 let skyT = 20, seeing = false, seeN = 0;
 function setSee(on) { seeing = on; A.cm.setMaterial(on ? seeMat : solidMat); for (const q of A.C.stairs || []) q.m.material = on ? seeMat : solidMat; if (!on) for (const [, d] of C.decor) if (!d.stair) d.o.visible = true; } export { setSee };
+// 人が建物の中に居るか。頭の上のまわりに天井があれば中とみなし、いちばん低い天井の高さを返す
+let inA = 0, inside = false, ceil = 0, inMiss = 0;
+function room() {
+  const man = ex.kind === 'man' || ex.man; if (!man || G.off || G.done || !C.standing) return false; const K = ex.K, gy = ex.gy || 0, a0 = Math.floor((ex.x - OX) / S), c0 = Math.floor((ex.z - OZ) / S), b0 = Math.floor((gy + 1.25 * K) / S); let n = 0, top = 99, bi = -1;
+  for (const [a, c] of ROOM) for (let b = b0; b < b0 + 14 && b < NY; b++) { const i = C.at(a0 + a, b, c0 + c); if (i < 0 || C.state[i] !== 1 || (C.type[i] !== T.SLAB && C.type[i] !== T.ROOF)) continue; n++; if (b < top) { top = b; bi = C.bld[i]; } break; }
+  if (n < 5) return false; const B = C.blds[bi].box, m = C.blds[bi].deep ? 8 : 1.5; if (!B) return false; ceil = top * S; U.uBox.value.set(OX + B[0] * S - m, OZ + B[2] * S - m, OX + B[3] * S + m, OZ + B[5] * S + m); return true;
+}
+const ROOM = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
+// 室内を見せるために取り払っている所か（looks.js の SEE と同じ決まり）
+function cutAt(x, y, z) { const I = U.uIn.value, B = U.uBox.value, c = camera.position; if (!inside || x < B.x || z < B.y || x > B.z || z > B.w) return false; const dx = c.x - ex.x, dz = c.z - ex.z, l = Math.hypot(dx, dz) || 1; return (c.y > I.x && y > I.x - .03) || (y > I.y + .4 * I.w && y < I.x && ((x - ex.x) * dx + (z - ex.z) * dz) / l > .4 * I.w); }
 function hideDecor(mode) {   // 重機と視点の間をさえぎる物を透かす
-  if (mode !== 'site') { if (seeing) setSee(false); seeN = 0; return; }
+  if (mode !== 'site') { if (seeing) setSee(false); seeN = 0; inside = false; inA = 0; U.uIn.value.z = 0; return; }
+  if (seeN % 4 === 0) { const c0 = ceil, was = inside; if (room()) { inside = true; inMiss = 0; if (!was) U.uIn.value.x = ceil; } else { ceil = c0; if (++inMiss > 2) inside = false; } } inA += ((inside ? 1 : 0) - inA) * .12; { const I = U.uIn.value; I.x += (ceil - I.x) * .3; I.y = ex.gy || 0; I.z = inside ? Math.max(.01, inA) * (hf() < 1 ? 1.9 : 1.15) : 0; I.w = ex.K; }
   if (seeN % 8 === 4) World.seeFar(ex.x, ex.gy + 1.2 * ex.K, ex.z, B.id, v => B.cm.setMaterial(v ? seeMat : solidMat)); 
-  const c = camera.position, K = ex.K; if (seeN++ % 8 === 0) { let hit = false; const h0 = (ex.kind === 'man' ? 1.2 : 1.8) * K + ex.gy; v3.set(c.x - ex.x, c.y - h0, c.z - ex.z).normalize(); if (C.standing) for (const o of [-1.4, 0, 1.4]) if (C.raycast(ex.kind === 'man' ? { x: ex.x + o * K * .3 * Math.cos(view.yaw), y: h0, z: ex.z - o * K * .3 * Math.sin(view.yaw) } : { x: ex.x + o * K, y: h0, z: ex.z }, v3, 40) > 0) { hit = true; break; } if (hit !== seeing) setSee(hit); }
-  seeThrough(ex.x, 1.2 * K + ex.gy, ex.z); if (!seeing) return; v3.set(c.x - ex.x, c.y - 1.2, c.z - ex.z).normalize(); for (const [i, d] of C.decor) { if (d.stair) continue; const x = C.x[i] - ex.x, y = C.y[i] - 1.2, z = C.z[i] - ex.z, t = x * v3.x + y * v3.y + z * v3.z; d.o.visible = !(t > 1.5 && Math.hypot(x - v3.x * t, y - v3.y * t, z - v3.z * t) < 5.4); }
+  const c = camera.position, K = ex.K; if (seeN++ % 8 === 0) { let hit = inside; const h0 = (ex.kind === 'man' ? 1.2 : 1.8) * K + ex.gy; v3.set(c.x - ex.x, c.y - h0, c.z - ex.z).normalize(); if (C.standing && !hit) for (const o of [-1.4, 0, 1.4]) if (C.raycast(ex.kind === 'man' ? { x: ex.x + o * K * .3 * Math.cos(view.yaw), y: h0, z: ex.z - o * K * .3 * Math.sin(view.yaw) } : { x: ex.x + o * K, y: h0, z: ex.z }, v3, 40) > 0) { hit = true; break; } if (hit !== seeing) setSee(hit); }
+  seeThrough(ex.x, 1.2 * K + ex.gy, ex.z); if (!seeing) return; v3.set(c.x - ex.x, c.y - 1.2, c.z - ex.z).normalize(); for (const [i, d] of C.decor) { if (d.stair) continue; const x = C.x[i] - ex.x, y = C.y[i] - 1.2, z = C.z[i] - ex.z, t = x * v3.x + y * v3.y + z * v3.z; d.o.visible = !cutAt(C.x[i], C.y[i], C.z[i]) && !(t > 1.5 && Math.hypot(x - v3.x * t, y - v3.y * t, z - v3.z * t) < 5.4); }
 }
 const floor_ = (x, z) => ly(World.ground(wx(x), wz(z)));
 export function camera_(dt) {

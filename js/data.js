@@ -31,10 +31,9 @@ export const TOOLS = [
 export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 // デバッグ用。店の「壊す」のいちばん下に0円で出す。目標には出さない
 TOOL.tank = { id: 'tank', name: '超巨大戦車', cls: 'tank', price: 0, size: 1, max: 1, feel: '一発で建物ごと吹き飛ばす', text: 'タップした所へ砲弾を撃つ。走れば建物を踏み潰す。デバッグ用。', stat: [10, 0, 5] };
-export const TUNE_MAX = 3, tunePrice = (t, lv) => Math.round((t.price || 60000) * [.35, .6, 1][lv] / 10000) * 10000;   // 改造: 1段ごとに力・速さ・量が上がる
 // 現場の設備（どの敷地にも付いてくる）
 export const GEAR = [
-  { id: 'snow', name: 'スノーダンプ', tab: 'haul', max: 1, price: [80000], text: '小さなちりとり。手で抱える代わりに、瓦礫を押してまとめて運べる。' },
+  { id: 'snow', name: '一輪車', tab: 'haul', max: 1, price: [50000], text: '工事現場のネコ車。瓦礫に近づくと勝手に積まれ、一度に5個運べる。' },
   { id: 'rolls', name: '破砕ローラー', max: 1, price: [650000], text: '回収口の底で、瓦礫をかみ砕く。買い取り額が25%上がる。' },
   { id: 'auto', name: '自動回収車', max: 3, price: [2600000, 14000000, 80000000], text: '人の乗らない小型ローダー。散らばった瓦礫を拾って回収口へ運び続ける。' },
   { id: 'speed', name: 'コンベアの高速化', max: 4, price: [250000, 2200000, 18000000, 150000000], text: '現場に敷いたコンベア・かき込み機・自動グラップルが、すべて速くなる。' },

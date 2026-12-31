@@ -12,6 +12,7 @@ import * as Play from './play.js';
 export const img = id => `assets/m_${id}.webp`;
 let shown = SV.yen, hintT = 0; const sheet = $('sheet'), panel = $('panel');
 export const open_ = () => !sheet.hidden || !panel.hidden;
+let toastN = 0; export function toast(t, sub = '') { const q = $('toast'); q.innerHTML = `<b>${t}</b>${sub ? `<small>${sub}</small>` : ''}`; q.classList.remove('on'); void q.offsetWidth; q.classList.add('on'); clearTimeout(toastN); toastN = setTimeout(() => q.classList.remove('on'), 2400); }
 export function say(t, s = 5) { const h = $('hint'); h.innerHTML = t.replace(/[^、。]+[、。]?/g, m => `<span>${m}</span>`); h.classList.add('on'); hintT = s; }
 on('say', say);
 

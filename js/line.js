@@ -25,7 +25,7 @@ const pitTile = (x, z) => { const a = ctr(x), b = ctr(z); return pit.dist(a, b) 
 const item = e => [e.t, e.x, e.z, e.r], list = () => ents.map(item), same = (a, b) => a.length === b.length && a.map(String).sort().join(';') === b.map(String).sort().join(';');
 function apply(L) { const want = new Set(L.map(String)); for (const e of [...ents]) if (!want.has(String(item(e)))) drop(e); const have = new Set(ents.map(e => String(item(e)))); for (const q of L) if (!have.has(String(q))) put(...q, true); changed(); }
 // 「完成」を押すまでの履歴。1回の操作ごとに、その前の一覧を丸ごと覚える（上限なし）
-let hist = []; const commit = base => { if (!same(base, list())) hist.push(base); bar(); palette(); };
+let before = null, sure = 0; const commit = () => { bar(); palette(); };
 const owned = t => gear(t), left = t => owned(t) - ents.filter(e => e.t === t).length;
 function survey() { shut.fill(0); const C = Play.C; for (let z = 0; z < N; z++) for (let x = 0; x < NW; x++) if (pitTile(x, z)) shut[x + z * NS] = 2; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] * S < 2) { const a = idx(C.x[i]), b = idx(C.z[i]); if (inside(a, b) && !shut[a + b * NS]) shut[a + b * NS] = 1; } }
 const free = (x, z) => inside(x, z) && !shut[x + z * NS] && !grid[x + z * NS];
@@ -142,7 +142,7 @@ const o3 = new THREE.Object3D();
 export function update(dt, time) { draw(dt, time); }
 
 // ================= 敷地の出入り =================
-function reset() { hist = []; for (const e of ents) if (e.load) for (const f of e.load) letGo(f.i); ents = []; grid.fill(null); rk.fill(0); tg.fill(0); gt.fill(0); solids.length = 0; win.rn = win.ry = win.n = win.y = 0; rev++; }
+function reset() { for (const e of ents) if (e.load) for (const f of e.load) letGo(f.i); ents = []; grid.fill(null); rk.fill(0); tg.fill(0); gt.fill(0); solids.length = 0; win.rn = win.ry = win.n = win.y = 0; rev++; }
 on('site', i => { reset(); id = i; NW = N + Math.round(SITES[i].xr / TS); const l = lotOf(i); if (l.st !== 'ruin') return; survey(); for (const [t, x, z, r] of l.line || []) if (LINE[t]) { const F = LINE[t]; let ok = true; for (let a = 0; a < F.s; a++) for (let b = 0; b < F.s; b++) if (!inside(x + a, z + b) || at(x + a, z + b)) ok = false; if (ok) { const g = F.gate; if (g) { const e = { t, x, z, r, s: 1, spin: 0 }; grid[x + z * NS] = e; ents.push(e); } else put(t, x, z, r, true); } } rev++; link(); });
 on('clear', () => { if (!ents.length) return; delete lotOf(id).line; touch(); setTimeout(reset, 2300); });
 export const count = () => ents.length, cells = () => ents;
@@ -151,10 +151,10 @@ export const count = () => ents.length, cells = () => ents;
 const focus = { x: 0, z: 0, px: 30, foot: 0 }, ptr = new Map(); let one = null, multi = false, from = null, hov = null, ghost = null, net = null, yaw0 = 0, fr2 = 0;
 export const active = () => open;
 export function enter() {
-  open = true; hist = []; survey(); yaw0 = view.yaw; let n = 0, x = 0, z = 0; const D = Play.D; for (let i = 0; i < D.hi; i++) if (D.alive[i]) { x += D.x[i]; z += D.z[i]; n++; }   // 瓦礫と回収口が両方入る所から始める
+  open = true; survey(); yaw0 = view.yaw; let n = 0, x = 0, z = 0; const D = Play.D; for (let i = 0; i < D.hi; i++) if (D.alive[i]) { x += D.x[i]; z += D.z[i]; n++; }   // 瓦礫と回収口が両方入る所から始める
   focus.px = Math.max(fit(), 30); focus.x = NW > N ? Play.ex.x : n ? (x / n + pit.x) / 2 : 0; focus.z = n ? (z / n + pit.z) / 2 : 0; focus.foot = foot(); setMode(null); showNet(); rev++;
 }
-export function leave() { cancel(); open = false; hist = []; setMode(null); if (net) { root.remove(net); net = null; } document.body.classList.remove('put'); view.cut = 0; view.yaw = yaw0; view.glide = 1.4; $('pal').innerHTML = $('fbar').innerHTML = ''; rev++; flush(true); }
+export function leave() { cancel(); open = false; setMode(null); if (net) { root.remove(net); net = null; } document.body.classList.remove('put'); view.cut = 0; view.yaw = yaw0; view.glide = 1.4; $('pal').innerHTML = $('fbar').innerHTML = ''; rev++; flush(true); }
 const foot = () => mode ? 0 : view.h < 480 ? 84 : 178, fit = () => NW > N ? Math.min((view.w - 12) / (NW + .6), (view.h - 24) / 18.6) : Math.min(view.w - 12, view.h - 24) / 18.6, upp = () => TS / focus.px;   // px = 1マスが画面で何ピクセルか
 function showNet() { if (net) { root.remove(net); net.geometry.dispose(); net.material.dispose(); } const P = [], C = []; for (let z = 0; z < N; z++) for (let x = 0; x < NW; x++) { const s = shut[x + z * NS], goal = sinkTile(x, z); if (s === 2 && !goal) continue; const a = O + x * TS + .06, b = O + z * TS + .06, w = TS - .12, y = goal ? .25 : s ? .1 : .06, c = goal ? [1, .72, .1, .5] : s ? [.75, .16, .1, .42] : [.95, .9, .8, .16]; for (const [p, q] of [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]]) { P.push(a + p * w, y, b + q * w); C.push(...c); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); net = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false })); net.renderOrder = 6; root.add(net); }
 // 真上から敷地全体を映す。手前の切り取り面(near)を地面の少し上に置き、屋根や重機に隠れず間取り図のように見せる
@@ -165,7 +165,7 @@ export function cam(dt, fly) {
 }
 const ground = (px, py) => { const u = upp(); return [focus.x + (px - view.w / 2) * u, focus.z + focus.foot / 2 * u + (py - view.h / 2) * u]; }, tile = (px, py, s = 1) => { const [x, z] = ground(px, py); return [Math.floor((x - O) / TS - (s - 1) / 2), Math.floor((z - O) / TS - (s - 1) / 2)]; };
 const gMat = new THREE.MeshBasicMaterial({ color: 0xffc93c, transparent: true, opacity: .5, depthWrite: false, depthTest: false }), arrow = new THREE.Shape([[-.9, -.28], [.2, -.28], [.2, -.7], [1.0, 0], [.2, .7], [.2, .28], [-.9, .28]].map(q => new THREE.Vector2(...q)));
-function setMode(t) { mode = t; from = null; if (open) document.body.classList.toggle('put', !!t); hover(null); if (ghost) { root.remove(ghost); ghost = null; } if (t && LINE[t] && t !== 'belt') { const F = LINE[t], s = F.s * TS; ghost = new THREE.Group(); const p = new THREE.Mesh(new THREE.PlaneGeometry(s - .1, s - .1).rotateX(-Math.PI / 2), gMat.clone()); p.position.y = .4; p.renderOrder = 8; ghost.add(p); if (t === 'rake' || t === 'crane') { const c = new THREE.Mesh(new THREE.RingGeometry(t === 'rake' ? 6.0 : 9.3, t === 'rake' ? 6.2 : 9.6, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35c, transparent: true, opacity: .8, depthTest: false })); c.position.y = .3; c.renderOrder = 8; ghost.add(c); } const a = new THREE.Mesh(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1d1a14, side: THREE.DoubleSide, depthTest: false })); a.position.y = .5; a.scale.setScalar(1.4); a.renderOrder = 9; a.visible = t === 'rake'; ghost.add(a); ghost.visible = false; ghost.p = p; root.add(ghost); } bar(); palette(); }
+function setMode(t) { if (t === 'del' && mode !== 'del') before = mode; mode = t; from = null; if (open) { document.body.classList.toggle('put', !!t); bar(); } document.body.classList.toggle('del', open && t === 'del'); hover(null); if (ghost) { root.remove(ghost); ghost = null; } if (t && LINE[t] && t !== 'belt') { const F = LINE[t], s = F.s * TS; ghost = new THREE.Group(); const p = new THREE.Mesh(new THREE.PlaneGeometry(s - .1, s - .1).rotateX(-Math.PI / 2), gMat.clone()); p.position.y = .4; p.renderOrder = 8; ghost.add(p); if (t === 'rake' || t === 'crane') { const c = new THREE.Mesh(new THREE.RingGeometry(t === 'rake' ? 6.0 : 9.3, t === 'rake' ? 6.2 : 9.6, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35c, transparent: true, opacity: .8, depthTest: false })); c.position.y = .3; c.renderOrder = 8; ghost.add(c); } const a = new THREE.Mesh(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1d1a14, side: THREE.DoubleSide, depthTest: false })); a.position.y = .5; a.scale.setScalar(1.4); a.renderOrder = 9; a.visible = t === 'rake'; ghost.add(a); ghost.visible = false; ghost.p = p; root.add(ghost); } bar(); palette(); }
 
 // ---- コンベア: なぞった道を、回収口や動いているラインへ流れる向きに自動でそろえる ----
 // g: 0 通れない / 1 空き / 2 今あるコンベア / 3 回収口
@@ -196,8 +196,8 @@ let mark = null; const quad = (w, d, c, o) => { const m = new THREE.Mesh(new THR
 function hover(t) {
   hov = t; if (!mark) { mark = { g: new THREE.Group(), r: quad(NS * TS, TS, 0xffffff, .16), c: quad(TS, N * TS, 0xffffff, .16), k: new THREE.Group(), s: new THREE.Group(), p: new THREE.InstancedMesh(new THREE.PlaneGeometry(TS - .16, TS - .16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35c, transparent: true, opacity: .6, depthTest: false, depthWrite: false }), NS * N) }; for (const [q, c] of [[mark.k, 0xffd35c], [mark.s, 0x5fd0ff]]) { q.add(quad(TS - .1, TS - .1, c, .5)); for (const s of [-1, 1]) { const a = quad(TS + .2, .2, c, 1), b = quad(.2, TS + .2, c, 1); a.position.z = s * TS / 2; b.position.x = s * TS / 2; q.add(a, b); } } mark.p.frustumCulled = false; mark.p.renderOrder = 7; mark.g.add(mark.r, mark.c, mark.k, mark.s, mark.p); root.add(mark.g); }
   mark.g.visible = open && !!mode; mark.s.visible = !!from; if (from) mark.s.position.set(ctr(from[0]), .02, ctr(from[1])); const on = !!t && inside(...t), solid = mode && mode !== 'belt' && mode !== 'del'; mark.r.visible = mark.c.visible = on; mark.k.visible = on && !solid; mark.p.count = 0; if (!on) return;
-  mark.r.scale.x = NW / NS; mark.r.position.set(wideX() / 2, .5, ctr(t[1])); mark.c.position.set(ctr(t[0]), .5, 0); mark.k.position.set(ctr(t[0]), .02, ctr(t[1])); const st = mode === 'belt' ? begin(from || t) : null, ok = mode === 'del' ? !!at(...t) : st ? !!(st.g[K(t)] || st.hot.has(K(t))) : true, col = ok ? 0xffd35c : 0xe0523a; for (const m of mark.k.children) m.material.color.setHex(col);
-  if (from && ok && extend(st, t)) { const old = new Set(st.base.map(String)); let n = 0; for (const q of lines(st, true)) if (!old.has(String(q))) { o3.position.set(ctr(q[1]), .5, ctr(q[2])); o3.rotation.set(0, 0, 0); o3.scale.setScalar(1); o3.updateMatrix(); mark.p.setMatrixAt(n++, o3.matrix); } mark.p.count = n; mark.p.instanceMatrix.needsUpdate = true; }
+  mark.r.scale.x = NW / NS; mark.r.position.set(wideX() / 2, .5, ctr(t[1])); mark.c.position.set(ctr(t[0]), .5, 0); mark.k.position.set(ctr(t[0]), .02, ctr(t[1])); const st = mode === 'belt' ? begin(from || t) : null, ok = mode === 'del' ? !!at(...t) : st ? !!(st.g[K(t)] || st.hot.has(K(t))) : true, col = ok && mode !== 'del' ? 0xffd35c : 0xe0523a; for (const m of mark.k.children) m.material.color.setHex(col);
+  if (from && ok && extend(st, t)) { const old = new Set(st.base.map(String)); let n = 0; for (const q of lines(st, true)) if (!old.has(String(q))) { o3.position.set(ctr(q[1]), .5, ctr(q[2])); o3.rotation.set(0, 0, 0); o3.scale.setScalar(1); o3.updateMatrix(); mark.p.setMatrixAt(n++, o3.matrix); } mark.p.count = n; mark.p.material.color.setHex(0xffd35c); mark.p.instanceMatrix.needsUpdate = true; }
 }
 // ---- 触った所で決まるのは、指を離した時だけ。2本目の指が触れたら、その操作はまるごと無かったことにする ----
 // コンベア: 始点をタップ → 終点をタップ。間は自動でまっすぐ、曲がりを少なくつなぐ
@@ -206,10 +206,15 @@ function belt(t) {
   if (!extend(st, t)) { snd.impact(.3); return; } const L = lines(st, true), old = new Set(st.base.map(String)); apply(L); snd.clank(); snd.stamp(); const add = ents.filter(e => !old.has(String(item(e)))); from = add.length && add.every(e => e.live) ? null : st.hot.has(K(t)) ? null : t; commit(st.base); hover(null);   // まだつながっていなければ、そこから続きを敷ける
 }
 function gear_(px, py) {
-  const base = list(), g = tile(px, py, LINE[mode].s), h = at(...tile(px, py)); if (h && h.t === mode && mode === 'rake') { apply(base.map(k => String(k) === String(item(h)) ? [k[0], k[1], k[2], (k[3] + 1) & 3] : k)); snd.clank(); commit(base); return; }   // かき込み機をタップ＝向きを変える
-  const old = left(mode) > 0 ? null : ents.find(k => k.t === mode); if (old) { const L = base.filter(k => String(k) !== String(item(old))); if (LINE[mode].gate) L.push(['belt', old.x, old.z, old.r]); apply(L); } const q = snap(mode, ...g); if (q) { put(...q); snd.metal(.7); snd.stamp(); } else { apply(base); snd.impact(.3); } commit(base);
+  const base = list(), g = tile(px, py, LINE[mode].s), h = at(...tile(px, py)); if (h && h.t === mode && mode === 'rake') { apply(base.map(k => String(k) === String(item(h)) ? [k[0], k[1], k[2], (k[3] + 1) & 3] : k)); snd.clank(); commit(); return; }   // かき込み機をタップ＝向きを変える
+  const old = left(mode) > 0 ? null : ents.find(k => k.t === mode); if (old) { const L = base.filter(k => String(k) !== String(item(old))); if (LINE[mode].gate) L.push(['belt', old.x, old.z, old.r]); apply(L); } const q = snap(mode, ...g); if (q) { put(...q); snd.metal(.7); snd.stamp(); } else { apply(base); snd.impact(.3); } commit();
 }
-const peek = e => { const s = mode && LINE[mode] ? LINE[mode].s : 1, t = tile(e.clientX, e.clientY); hover(t); if (ghost) { const g = tile(e.clientX, e.clientY, s); showGhost(snap(mode, ...g), g); } };
+// 消すモードで長押ししてからなぞると、通った所をまとめて選ぶ。消えるのは指を離した時
+function sweep(e) {
+  const S = one.set || (one.set = new Map()), [x1, z1] = tile(e.clientX, e.clientY), [x0, z0] = one.last || tile(one.x, one.y), n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0), 1); one.last = [x1, z1]; for (let i = 0; i <= n; i++) { const q = inside(Math.round(x0 + (x1 - x0) * i / n), Math.round(z0 + (z1 - z0) * i / n)) && at(Math.round(x0 + (x1 - x0) * i / n), Math.round(z0 + (z1 - z0) * i / n)); if (q) S.set(q, [q.x, q.z]); }
+  hover([x1, z1]); let c = 0; for (const q of S.keys()) { o3.position.set(ctr(q.x, q.s), .55, ctr(q.z, q.s)); o3.rotation.set(0, 0, 0); o3.scale.set(q.s, 1, q.s); o3.updateMatrix(); mark.p.setMatrixAt(c++, o3.matrix); } mark.p.count = c; mark.p.material.color.setHex(0xe0523a); mark.p.instanceMatrix.needsUpdate = true;
+}
+const peek = e => { if (mode === 'del' && one && one.k === 'hold') { sweep(e); return; } const s = mode && LINE[mode] ? LINE[mode].s : 1, t = tile(e.clientX, e.clientY); hover(t); if (ghost) { const g = tile(e.clientX, e.clientY, s); showGhost(snap(mode, ...g), g); } };
 export const touchIn = {
   down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size > 1) { multi = true; cancel(); return; } multi = false; one = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), k: 'tap' }; if (mode) { survey(); peek(e); } },
   move(e) {
@@ -219,7 +224,7 @@ export const touchIn = {
   },
   up(e) {
     ptr.delete(e.pointerId); if (!one || one.id !== e.pointerId) return; const o = one; one = null; if (ghost) ghost.visible = false; if (multi || o.k === 'pan' || e.type === 'pointercancel' || !mode) { hover(null); return; } survey(); const x = o.k === 'tap' ? o.x : e.clientX, y = o.k === 'tap' ? o.y : e.clientY, t = tile(x, y);
-    if (mode === 'belt') belt(t); else if (mode === 'del') { const base = list(); rub(t); commit(base); hover(null); } else { hover(null); gear_(x, y); }
+    if (mode === 'belt') belt(t); else if (mode === 'del') { for (const [a, b] of o.set ? o.set.values() : [t]) rub([a, b]); commit(); hover(null); } else { hover(null); gear_(x, y); }
   },
   clear() { ptr.clear(); multi = false; cancel(); }, get n() { return ptr.size; },
 };
@@ -234,15 +239,15 @@ function plan() {
   return { L, rake };
 }
 let plans = null;
-function auto() { survey(); const p = plan(), base = list(); if (!p) { snd.impact(.3); return; } apply([...base, ...p.L, ...(p.rake && left('rake') > 0 ? [p.rake] : [])]); snd.buy(); commit(base); emit('lined'); }
-const ICON = { auto: 'M4 18h5a3 3 0 003-3V9a3 3 0 013-3h5M17 3l3 3-3 3M5 4l.8 2.2L8 7l-2.2.8L5 10l-.8-2.2L2 7l2.2-.8z', del: 'M9 19h11M4 14l9-10 7 6-8 9H8z', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10H9', ok: 'M5 13l5 5L20 7' }, svg = k => `<svg viewBox="0 0 24 24">${`<path d="${ICON[k]}"/>`}</svg>`;
+function auto() { survey(); const p = plan(), base = list(); if (!p) { snd.impact(.3); return; } apply([...base, ...p.L, ...(p.rake && left('rake') > 0 ? [p.rake] : [])]); snd.buy(); commit(); emit('lined'); }
+const ICON = { auto: 'M4 18h5a3 3 0 003-3V9a3 3 0 013-3h5M17 3l3 3-3 3M5 4l.8 2.2L8 7l-2.2.8L5 10l-.8-2.2L2 7l2.2-.8z', del: 'M9 19h11M4 14l9-10 7 6-8 9H8z', ok: 'M5 13l5 5L20 7' }, svg = k => `<svg viewBox="0 0 24 24">${`<path d="${ICON[k]}"/>`}</svg>`;
 function palette() {
   if (!open) return; plans = plan(); const b = (k, im, n, c = '', off) => `<button data-k="${k}" class="${mode === k ? 'sel' : ''}" ${off ? 'style="opacity:.4"' : ''}>${im}<em>${n}${c}</em></button>`, img = k => `<img src="assets/${k}.webp" alt="">`, y = $('pal').scrollLeft;
-  $('pal').innerHTML = b('auto', svg('auto'), 'おまかせ', '', !plans) + b('belt', img('f_belt'), 'コンベア') + b('del', svg('del'), '消す', '', !ents.length) + Object.keys(LINE).filter(k => k !== 'belt' && owned(k)).map(k => b(k, img('l_' + k), LINE[k].name, ` ${left(k)}`)).join(''); $('pal').scrollLeft = y;
+  $('pal').innerHTML = b('auto', svg('auto'), 'おまかせ', '', !plans) + b('belt', img('f_belt'), 'コンベア') + Object.keys(LINE).filter(k => k !== 'belt' && owned(k)).map(k => b(k, img('l_' + k), LINE[k].name, ` ${left(k)}`)).join(''); $('pal').scrollLeft = y;
 }
 $('pal').addEventListener('click', e => { if (!open) return; const b = e.target.closest('button'); if (!b) return; snd.start(); snd.tick(); const k = b.dataset.k; if (k === 'auto') auto(); else setMode(k); });
-function bar() { if (!open) return; const u = `<button class="btn" data-a="undo" ${hist.length ? '' : 'disabled'}>${svg('undo')}もどす</button>`; $('fbar').innerHTML = mode ? `${u}<button class="btn go" data-a="ok">${svg('ok')}OK</button>` : `${u}<button class="btn" data-a="none" ${ents.length ? '' : 'disabled'}>全部消す</button><button class="btn go" data-a="done">完成</button>`; }
-$('fbar').addEventListener('click', e => { if (!open) return; const b = e.target.closest('button'); if (!b || b.disabled) return; snd.start(); snd.tick(); const a = b.dataset.a; if (a === 'done') { emit('endfac'); return; } if (a === 'ok') { setMode(null); return; } if (a === 'undo' && hist.length) { from = null; apply(hist.pop()); hover(null); bar(); palette(); } if (a === 'none') { const base = list(); apply([]); commit(base); } });
+function bar() { if (!open) return; sure = 0; const del = `<button class="btn del" data-a="del" ${ents.length || mode === 'del' ? '' : 'disabled'}>${svg('del')}消す</button>`; $('fbar').innerHTML = mode ? `${del}<button class="btn go" data-a="ok">${svg('ok')}OK</button>` : `${del}<button class="btn" data-a="none" ${ents.length ? '' : 'disabled'}>全部消す</button><button class="btn go" data-a="done">完成</button>`; }
+$('fbar').addEventListener('click', e => { if (!open) return; const b = e.target.closest('button'); if (!b || b.disabled) return; snd.start(); snd.tick(); const a = b.dataset.a; if (a === 'done') { emit('endfac'); return; } if (a === 'ok') { setMode(null); return; } if (a === 'del') { setMode(mode === 'del' ? before : 'del'); return; } if (a === 'none') { if (performance.now() - sure < 3000) { apply([]); commit(); } else { bar(); sure = performance.now(); $('fbar').querySelector('[data-a=none]').textContent = '本当に全部消す'; setTimeout(() => { if (open && !mode && sure && performance.now() - sure >= 2900) bar(); }, 3000); } } });
 export function hud() { }
 // ---- 2.11 までの保存: 置くたびに払っていた代金を精算し、置いてあった設備は買った物として引き継ぐ ----
 if (!SV.lineU) {

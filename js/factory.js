@@ -10,7 +10,7 @@ import { kit, chamfer } from './kit.js';
 import { mergeStatic, photo, gearMaterial, label, L, SHAPES as H } from './looks.js';
 import { Truck, pileGeometry, pileMaterial } from './truck.js';
 import * as Play from './play.js';
-import { say } from './ui.js';
+import { say, toast } from './ui.js';
 
 // マスは世界共通で1辺2m（x=東, z=手前がプラス）。機械は2×2マス。low=地面の物、high=高架。高さは m
 const T = World.TILE, MS = T / 2.6, UP = 5.4, BY = .77, DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1], ITEMS = 900, K = (x, z) => x * 16384 + z, op = r => (r + 2) & 3;
@@ -26,7 +26,8 @@ export const TIER = [{ kg: 35, price: 0 }, { kg: 115, price: 4000000 }, { kg: 40
 const MUL = [[.7, 2.4, 6.5], [.7, 2.2, 5], [.8, 2.3, 5.5], [.8, 1.8, 4.5], [1, 1.8, 4.5]], worth = i => i.kg * MATS[MAT_KEYS[i.m]].yen * MUL[i.m][i.k], sum = a => a[0] + a[1] + a[2] + a[3] + a[4];
 const belt_ = e => e.t === 'belt' || e.t === 'high', lotAt = (x, z) => { const v = World.landAt(x, z); return v > 0 && v < 1000 ? v - 1 : -1; };
 // 発送口は世界に1つだけ。第1面の右下（道の側）
-const SHIP = (() => { const t = World.lotTiles(SITES[0]); return [t[2] - 1, t[3] - 1]; })();
+// 広げるほど、つなげるコンベアの口が増えて詰まりにくい（右下の角はそのまま、左と奥へ広がる）
+export const DOCK = [{ s: 2, price: 0 }, { s: 3, price: 2000000 }, { s: 4, price: 10000000 }, { s: 6, price: 50000000 }], shipAt = s => { const t = World.lotTiles(SITES[0]); return [t[2] + 1 - s, t[3] + 1 - s]; };
 
 // ---------- 計算 ----------
 class Plant {
@@ -35,7 +36,7 @@ class Plant {
   // もう一度壊すことにした敷地の設備は、代金を返して片付ける
   evict() { let v = 0, n = 0; for (const e of [...this.ents]) { let ok = true; if (e.hi) ok = World.landAt(e.x, e.z) > 0; else for (let a = 0; a < e.s; a++) for (let b = 0; b < e.s; b++) if (lotAt(e.x + a, e.z + b) !== e.lot) ok = false; if (ok) continue; n++; this.del(e); if (e === this.ship) this.ship = null; else v += cost(e.t); } if (!n) return; this.link(); this.store(); if (v) { SV.yen += v; emit('money'); } }
   // 第1面が更地になったら、発送口が現れる
-  ready() { if (this.ship || lotOf(0).st === 'ruin') return; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const q = this.low.get(K(SHIP[0] + a, SHIP[1] + b)); if (q) this.del(q); } this.ship = this.put('ship', ...SHIP, 0, true); this.link(); }
+  ready() { if (this.ship || lotOf(0).st === 'ruin') return; const s = FAC.ship.s = DOCK[this.S.dock || 0].s, [x, z] = shipAt(s); for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) { const q = this.low.get(K(x + a, z + b)), h = this.high.get(K(x + a, z + b)); if (q) this.del(q); if (h && (h.up || h.down)) this.del(h); } this.ship = this.put('ship', x, z, 0, true); this.link(); }
   can(t, x, z) { const s = FAC[t].s; if (t === 'high') { const v = World.landAt(x, z); return v > 0 && !this.high.has(K(x, z)); } const id = lotAt(x, z); if (id < 0) return false; for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) { const q = this.low.get(K(x + a, z + b)); if (q || lotAt(x + a, z + b) !== id) return false; const h = this.high.get(K(x + a, z + b)); if (h && (h.up || h.down)) return false; } return t !== 'intake' || this.side(x, z) >= 0; }
   side(x, z) { const id = lotAt(x, z); if (id < 0) return -1; const t = World.lotTiles(SITES[id]); return x + 1 === t[2] ? 0 : x === t[0] ? 2 : z + 1 === t[3] ? 1 : z === t[1] ? 3 : -1; }   // 敷地のどの縁か（トラックが寄せる側）
   put(t, x, z, r, quiet) { if (!FAC[t] || !this.can(t, x, z)) return null; const s = FAC[t].s, e = { t, x, z, r, s, hi: t === 'high', X: (x + s / 2) * T, Z: (z + s / 2) * T, in: [], out: [], side: [], T: 0, act: 0, n: 0, spin: Math.random() * 6 }; e.lot = lotAt(x, z); e.Y = e.lot >= 0 ? SITES[e.lot].y : 0; if (belt_(e)) e.items = []; if (t === 'intake') { e.road = this.side(x, z); e.r = op(e.road); const k = x + ',' + z; e.stk = this.S.stk[k] || (this.S.stk[k] = [0, 0, 0, 0, 0]); } if (t === 'ship') e.road = 0; const G = e.hi ? this.high : this.low; for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) G.set(K(x + a, z + b), e); this.ents.push(e); if (!quiet) this.link(); return e; }
@@ -45,13 +46,14 @@ class Plant {
   takes(q, r) { return belt_(q) ? q.r !== op(r) : q.t !== 'intake' && (q.t === 'ship' ? r !== op(q.r) : r !== op(q.r)); }
   // e の r の向きの先にいる、受け取れる相手。高さが違う時は、高架の端のマスが昇り降りのリフトになる
   find(e, r) {
-    for (let k = 0; k < e.s; k++) { const x = r === 0 ? e.x + e.s : r === 2 ? e.x - 1 : e.x + k, z = r === 1 ? e.z + e.s : r === 3 ? e.z - 1 : e.z + k, c = K(x, z), l = this.low.get(c), h = this.high.get(c); if (e.hi) { if (h) { if (this.takes(h, r)) return h; continue; } if (l && this.takes(l, r) && this.foot(e)) return l; continue; } if (l) { if (this.takes(l, r)) return l; continue; } if (h && h.r !== op(r) && this.foot(h) && !this.fed(h)) return h; } return null;
+    for (let k = 0; k < e.s; k++) { const x = r === 0 ? e.x + e.s : r === 2 ? e.x - 1 : e.x + k, z = r === 1 ? e.z + e.s : r === 3 ? e.z - 1 : e.z + k, c = K(x, z), l = this.low.get(c), h = this.high.get(c); if (e.hi) { if (h) { if (this.takes(h, r)) return h; continue; } if (l && (l.t === 'ship' || (this.takes(l, r) && this.foot(e)))) return l; continue; } if (l) { if (this.takes(l, r)) return l; continue; } if (h && h.r !== op(r) && this.foot(h) && !this.fed(h)) return h; } return null;
   }
+  // 発送口へは、高架からそのまま滑り台（chute）で落とせる。向きは問わず、道の上からでもよい
   foot(h) { return lotAt(h.x, h.z) >= 0 && !this.low.has(K(h.x, h.z)); }
   fed(h) { for (let r = 0; r < 4; r++) { if (r === op(h.r)) continue; const q = this.high.get(K(h.x - DX[r], h.z - DZ[r])); if (q && q.r === r) return true; } return false; }
   // つながりを全部調べ直す（置いた時・消した時だけ）
   link() {
-    this.rev++; for (const e of this.ents) { e.up = e.down = false; e.f = e.r; e.src = 0; } for (const e of this.ents) { e.to = [null, null, null, null]; for (const r of this.outs(e)) { const q = e.to[r] = this.find(e, r); if (!q) continue; if (belt_(q)) { if (r === q.r) q.src = 9; else if (q.src < 9) { q.src = 1; q.fs = r; } if (q.hi && !e.hi) q.up = true; } if (e.hi && !q.hi) e.down = true; } }
+    this.rev++; for (const e of this.ents) { e.up = e.down = e.chute = false; e.f = e.r; e.src = 0; } for (const e of this.ents) { e.to = [null, null, null, null]; for (const r of this.outs(e)) { const q = e.to[r] = this.find(e, r); if (!q) continue; if (belt_(q)) { if (r === q.r) q.src = 9; else if (q.src < 9) { q.src = 1; q.fs = r; } if (q.hi && !e.hi) q.up = true; } if (e.hi && !q.hi) { if (q.t === 'ship') e.chute = true; else e.down = true; } } }
     for (const e of this.ents) if (belt_(e) && e.src === 1) e.f = e.fs; for (const e of this.ents) if (belt_(e)) shape(e);
   }
   room(q) { return q.items ? !q.items.length || q.items[q.items.length - 1].p > .34 : q.in.length < 5; }
@@ -98,7 +100,7 @@ export function catchUp() {
 // ---------- コンベアの形。p=0〜1 の位置 [x,y,z,向きx,向きz]（m） ----------
 const hy = (x, z) => World.hgt(x, z) + UP;
 function shape(e) {
-  const x = e.X, z = e.Z, f = e.f, r = e.r, h = T / 2, L0 = e.Y + BY, a = [x - DX[f] * h, z - DZ[f] * h], b = [x + DX[r] * h, z + DZ[r] * h], ya = e.hi ? hy(...a) : L0, yb = e.hi ? hy(...b) : L0; e.ya = ya; e.yb = yb;
+  const x = e.X, z = e.Z, f = e.f, r = e.r, h = T / 2, L0 = e.Y + BY, a = [x - DX[f] * h, z - DZ[f] * h], b = [x + DX[r] * h, z + DZ[r] * h], ya = e.hi ? hy(...a) : L0, yb = e.chute ? SITES[0].y + 3.3 : e.hi ? hy(...b) : L0; e.ya = ya; e.yb = yb;
   if (e.up || e.down) { const y0 = e.up ? L0 : ya, y1 = e.up ? yb : L0; e.c = p => p < .2 ? [a[0] + DX[f] * h * p * 5, y0, a[1] + DZ[f] * h * p * 5, DX[f], DZ[f]] : p < .8 ? [x, y0 + (y1 - y0) * (p - .2) / .6, z, DX[r], DZ[r]] : [x + DX[r] * h * (p - .8) * 5, y1, z + DZ[r] * h * (p - .8) * 5, DX[r], DZ[r]]; return; }
   if (f === r) { e.c = p => [a[0] + (b[0] - a[0]) * p, ya + (yb - ya) * p, a[1] + (b[1] - a[1]) * p, DX[r], DZ[r]]; return; }
   const cx = x + (DX[r] - DX[f]) * h, cz = z + (DZ[r] - DZ[f]) * h, a0 = Math.atan2(a[1] - cz, a[0] - cx), da = wrap(Math.atan2(b[1] - cz, b[0] - cx) - a0), s = Math.sign(da); e.c = p => { const q = a0 + da * p; return [cx + Math.cos(q) * h, ya + (yb - ya) * p, cz + Math.sin(q) * h, -Math.sin(q) * s, Math.cos(q) * s]; };
@@ -122,8 +124,8 @@ function itemKinds() {
 }
 const sign = (t, c = '#27483a') => new THREE.MeshStandardMaterial({ map: label(t, 512, 120, '#e9e4d2', c, '900 78px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .7 });
 // 設備の模型。前(+x)が出口。幅 5.2 四方
-function build(t) {
-  const g = new THREE.Group(), K = kit(M, g), { add, V, CY, EX, tube, cyl } = K, { paint, green, dark, steel, worn, conc, hazard, rust, red, rubber } = M, W = 5.0, an = {}, keep = [], part = (fn, x = 0, y = 0, z = 0) => { const p = new THREE.Group(); p.position.set(x, y, z); g.add(p); fn(p); mergeStatic(p); keep.push(p); return p; }, legs = (xs, zs, h, m = dark, w = .22) => { for (const x of xs) for (const z of zs) { V(w, h, w, m, x, h / 2, z); V(w * 1.9, .07, w * 1.9, steel, x, .04, z); } }, spout = (x, z, ry = 0) => { const q = new THREE.Group(); q.position.set(x, 0, z); q.rotation.y = ry; g.add(q); V(.9, .12, 1.7, green, -.25, 1.05, 0, q); for (const s of [-1, 1]) V(1.0, .5, .08, green, -.25, 1.3, s * .82, q); V(.06, .5, 1.6, rubber, .22, 1.32, 0, q, .01); }, rail = (x0, z0, x1, z1, y) => { tube([[x0, y + .95, z0], [x1, y + .95, z1]], .03, hazard, g, 1); tube([[x0, y + .5, z0], [x1, y + .5, z1]], .022, paint, g, 1); const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.1)); for (let i = 0; i <= n; i++) V(.05, .95, .05, paint, x0 + (x1 - x0) * i / n, y + .48, z0 + (z1 - z0) * i / n, g, .008); };
+function build(t, s2 = 2) {
+  const g = new THREE.Group(), K = kit(M, g), { add, V, CY, EX, tube, cyl } = K, { paint, green, dark, steel, worn, conc, hazard, rust, red, rubber } = M, W = 2.5 * s2, an = {}, keep = [], part = (fn, x = 0, y = 0, z = 0) => { const p = new THREE.Group(); p.position.set(x, y, z); g.add(p); fn(p); mergeStatic(p); keep.push(p); return p; }, legs = (xs, zs, h, m = dark, w = .22) => { for (const x of xs) for (const z of zs) { V(w, h, w, m, x, h / 2, z); V(w * 1.9, .07, w * 1.9, steel, x, .04, z); } }, spout = (x, z, ry = 0) => { const q = new THREE.Group(); q.position.set(x, 0, z); q.rotation.y = ry; g.add(q); V(.9, .12, 1.7, green, -.25, 1.05, 0, q); for (const s of [-1, 1]) V(1.0, .5, .08, green, -.25, 1.3, s * .82, q); V(.06, .5, 1.6, rubber, .22, 1.32, 0, q, .01); }, rail = (x0, z0, x1, z1, y) => { tube([[x0, y + .95, z0], [x1, y + .95, z1]], .03, hazard, g, 1); tube([[x0, y + .5, z0], [x1, y + .5, z1]], .022, paint, g, 1); const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.1)); for (let i = 0; i <= n; i++) V(.05, .95, .05, paint, x0 + (x1 - x0) * i / n, y + .48, z0 + (z1 - z0) * i / n, g, .008); };
   V(W, .14, W, conc, 0, .06, 0, g, .04);
   if (t === 'intake') {
     for (const s of [-1, 1]) { EX([[-2.4, .1], [1.0, .1], [1.0, 2.5], [-2.4, 1.6]], .16, green, g, .03, s * 2.1); for (let k = 0; k < 4; k++) V(.12, 1.5 + k * .24, .16, green, -2.1 + k * .95, .85 + k * .11, s * 2.24); const o2 = V(3.4, 1.7, .08, worn, -.7, 1.45, s * 1.5); o2.rotation.x = s * .62; } V(.16, 2.3, 4.3, green, 1.0, 1.3, 0); { const o2 = V(1.6, .1, 4.2, conc, -2.0, .55, 0); o2.rotation.z = -.38; } V(.3, .14, 4.3, hazard, -2.42, 1.0, 0); V(3.2, .3, 1.7, dark, -.4, .7, 0);
@@ -146,7 +148,7 @@ function build(t) {
   } else if (t === 'mill') {
     V(4.4, .4, 2.6, dark, 0, .35, 0, g, .05); V(2.0, 1.9, 2.3, paint, -.9, 1.4, 0, g, .08); an.saw = [-1, 1].map(s => part(p => { CY(.85, .85, .06, steel, 0, 0, 0, p, 'z', 30); for (let i = 0; i < 18; i++) { const a = i / 18 * 6.283, q = V(.16, .1, .07, steel, Math.cos(a) * .88, Math.sin(a) * .88, 0, p, .01); q.rotation.z = a + .5; } CY(.18, .18, .2, dark, 0, 0, 0, p, 'z', 14); }, .75, 1.5, s * .55)); V(1.7, .3, 2.2, green, 1.3, .85, 0, g, .04); { for (const s of [-1, 1]) { const a = V(1.7, 1.0, .1, worn, -.9, 2.8, s * .95); a.rotation.x = -s * .3; } } EX([[1.2, 1.0], [2.3, 1.0], [2.3, 1.9], [1.6, 2.5], [1.2, 2.5]], 2.2, green, g, .05); CY(.35, .35, 2.2, dark, -.9, 3.0, 1.6, g, 'y', 18); { const c = new THREE.CylinderGeometry(.75, .3, 1.1, 20); add(c, steel, -.9, 4.4, 1.6, g); } CY(.75, .75, .8, steel, -.9, 5.3, 1.6, g, 'y', 20); tube([[-.9, 2.2, 1.0], [-.9, 3.4, 1.0], [-.9, 5.2, 1.3]], .16, steel, g, 14); spout(2.35, 0);
   } else if (t === 'ship') {
-    V(W, .5, W, conc, 0, .25, 0, g, .05); for (const s of [-1, 1]) { V(.2, 3.4, .2, dark, -2.2, 2.1, s * 2.2); V(.2, 3.9, .2, dark, 2.2, 2.3, s * 2.2); } { const n = 28, p = new THREE.PlaneGeometry(5.6, 5.4, n, 1).rotateX(-Math.PI / 2), a = p.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, (i % (n + 1)) & 1 ? .05 : -.05); p.computeVertexNormals(); const r = add(p, gearMaterial({ name: 'roof2', layer: L.SHEET, rep: .4, tint: [.62, .8, .72], side: THREE.DoubleSide, metal: .3, grime: .5 }), 0, 4.05, 0, g); r.rotation.z = .1; } V(5.0, .16, .16, dark, 0, 3.8, -2.2); V(5.0, .16, .16, dark, 0, 3.8, 2.2); V(.3, .16, 4.8, hazard, 2.35, .5, 0); const sg = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .56), sign('発 送 口')); sg.position.set(2.75, 3.6, 0); sg.rotation.y = Math.PI / 2; g.add(sg); keep.push(sg); an.stock = [];
+    const h = W / 2 - .3, np = s2 >> 1; V(W, .5, W, conc, 0, .25, 0, g, .05); for (let k = 0; k <= np; k++) { const z = -h + k / np * h * 2; V(.2, 3.4, .2, dark, -h, 2.1 - .02 * (s2 - 2), z); V(.2, 3.9, .2, dark, h, 2.3 + .02 * (s2 - 2), z); if (k && k < np) V(h * 2, .16, .16, dark, 0, 3.8, z); } { const n = 14 * s2, p = new THREE.PlaneGeometry(W + .6, W + .4, n, 1).rotateX(-Math.PI / 2), a = p.attributes.position; for (let i = 0; i < a.count; i++) a.setY(i, (i % (n + 1)) & 1 ? .05 : -.05); p.computeVertexNormals(); const r = add(p, gearMaterial({ name: 'roof2', layer: L.SHEET, rep: .4, tint: [.62, .8, .72], side: THREE.DoubleSide, metal: .3, grime: .5 }), 0, 4.05 + (s2 - 2) * .06, 0, g); r.rotation.z = .2 / s2; } V(W, .16, .16, dark, 0, 3.8, -h); V(W, .16, .16, dark, 0, 3.8, h); V(.3, .16, W - .2, hazard, W / 2 - .15, .5, 0); const sg = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .56), sign('発 送 口')); sg.position.set(W / 2 + .25, 3.6, 0); sg.scale.setScalar(1 + (s2 - 2) * .25); sg.rotation.y = Math.PI / 2; g.add(sg); keep.push(sg); an.stock = [];
   }
   if (t !== 'ship') { an.lamp = CY(.09, .09, .18, red.clone(), -2.1, 1.0 + (t === 'intake' ? 1.6 : 0), -2.15, g); keep.push(an.lamp); }
   mergeStatic(g, keep); return { g, an };
@@ -156,8 +158,8 @@ const facing = e => e.t === 'intake' ? op(e.road) : e.t === 'ship' ? e.road : e.
 const models = new Map(), chunks = new Map(), CH = 24; let seenRev = -1;
 function rebuild() {
   if (!KIND.length) itemKinds(); const P = plant; seenRev = P.rev; for (const [e, m] of models) if (!P.ents.includes(e)) { root.remove(m.g); models.delete(e); } const G = new Map();
-  for (const e of P.ents) { if (!e.items) { let m = models.get(e); if (!m) { m = build(e.t); m.g.position.set(e.X, e.Y, e.Z); m.g.scale.setScalar(MS); root.add(m.g); models.set(e, m); } m.g.rotation.y = -facing(e) * Math.PI / 2; continue; } const k = Math.floor(e.x / CH) + ',' + Math.floor(e.z / CH); let g = G.get(k); if (!g) G.set(k, g = []); g.push(e); }
-  for (const [k, c] of chunks) if (!G.has(k)) { c.drop(); chunks.delete(k); } for (const [k, E] of G) { const key = E.map(e => [e.t, e.x, e.z, e.r, e.f, e.up ? 1 : 0, e.down ? 1 : 0].join()).join(';'); let c = chunks.get(k); if (c && c.key === key) { c.E = E; let v = 0; for (const e of E) { e.v0 = v; v += e.nv = vcount(e); } continue; } if (c) c.drop(); chunks.set(k, chunk(E, key)); } root.updateMatrixWorld(true); solids(); fleet(); if (!cur) Play.unstick();
+  for (const e of P.ents) { if (!e.items) { let m = models.get(e); if (!m) { m = build(e.t, e.s); m.g.position.set(e.X, e.Y, e.Z); m.g.scale.setScalar(MS); root.add(m.g); models.set(e, m); } m.g.rotation.y = -facing(e) * Math.PI / 2; continue; } const k = Math.floor(e.x / CH) + ',' + Math.floor(e.z / CH); let g = G.get(k); if (!g) G.set(k, g = []); g.push(e); }
+  for (const [k, c] of chunks) if (!G.has(k)) { c.drop(); chunks.delete(k); } for (const [k, E] of G) { const key = E.map(e => [e.t, e.x, e.z, e.r, e.f, e.up ? 1 : 0, e.down ? 1 : 0, e.chute ? 1 : 0].join()).join(';'); let c = chunks.get(k); if (c && c.key === key) { c.E = E; let v = 0; for (const e of E) { e.v0 = v; v += e.nv = vcount(e); } continue; } if (c) c.drop(); chunks.set(k, chunk(E, key)); } root.updateMatrixWorld(true); solids(); fleet(); if (!cur) Play.unstick();
 }
 const vcount = e => e.up || e.down ? 8 : e.f === e.r ? 4 : 14;
 function chunk(E, key) {
@@ -216,12 +218,12 @@ function fleet() { const E = plant.ents.filter(e => e.t === 'intake' || e.t === 
 
 // ---------- 出入り（建てる時だけ、真上から見る）----------
 export function enter(at) {
-  cur = getPlant(); cur.land(); cur.ready(); cur.link(); hist = []; yaw0 = view.yaw; const q = at !== undefined && at !== null ? SITES[at] : null; focus.x = q ? q.cx : World.wx(Play.ex.x); focus.z = q ? q.z : World.wz(Play.ex.z); focus.px = clamp(Math.min(view.w, view.h) / ((q ? Math.min(q.half, 30) : 16) * 2.3 / T), 5, 40); mode = null; focus.foot = foot(); field(); setMode(null); flows();
+  cur = getPlant(); cur.land(); cur.ready(); cur.link(); yaw0 = view.yaw; const q = at !== undefined && at !== null ? SITES[at] : null; focus.x = q ? q.cx : World.wx(Play.ex.x); focus.z = q ? q.z : World.wz(Play.ex.z); focus.px = clamp(Math.min(view.w, view.h) / ((q ? Math.min(q.half, 30) : 16) * 2.3 / T), 5, 40); mode = null; focus.foot = foot(); field(); setMode(null); flows();
 }
-export function leave() { if (!cur) return; cancel(); cur.store(); setMode(null); for (const q of [mark && mark.g, arrows, land]) if (q) q.visible = false; cur = null; hist = []; document.body.classList.remove('put'); view.cut = 0; view.yaw = yaw0; view.glide = 1.6; $('pal').innerHTML = $('fbar').innerHTML = ''; solids(); Play.unstick(); flush(true); }
+export function leave() { if (!cur) return; cancel(); cur.store(); setMode(null); for (const q of [mark && mark.g, arrows, land]) if (q) q.visible = false; cur = null; document.body.classList.remove('put'); view.cut = 0; view.yaw = yaw0; view.glide = 1.6; $('pal').innerHTML = $('fbar').innerHTML = ''; solids(); Play.unstick(); flush(true); }
 export function reset() { if (plant) for (const t of plant.trucks) t.free(); for (const m of models.values()) root.remove(m.g); models.clear(); for (const c of chunks.values()) c.drop(); chunks.clear(); plant = null; seenRev = -1; SV.pile = {}; boot(); }
 // 設備にぶつかる: 今いる敷地の近くにある機械とリフトだけ
-export function solids() { const O = Play.env.solids; O.length = 0; if (!plant) return; const u = World.F.u, q = SITES[World.F.id]; for (const e of plant.ents) { if (World.rectDist(q, e.X, e.Z) > 12) continue; if (!e.items) O.push([World.lx(e.X), World.lz(e.Z), T * .97 / u, T * .97 / u]); else if (e.up || e.down) O.push([World.lx(e.X), World.lz(e.Z), .8 / u, .8 / u]); } }
+export function solids() { const O = Play.env.solids; O.length = 0; if (!plant) return; const u = World.F.u, q = SITES[World.F.id]; for (const e of plant.ents) { if (World.rectDist(q, e.X, e.Z) > 12) continue; if (!e.items) O.push([World.lx(e.X), World.lz(e.Z), T * e.s * .485 / u, T * e.s * .485 / u]); else if (e.up || e.down) O.push([World.lx(e.X), World.lz(e.Z), .8 / u, .8 / u]); } }
 
 // ---------- 毎コマ ----------
 export const hear = { hum: 0, belt: 0 }; const cp = new THREE.Vector3(); let calm = 0;
@@ -232,7 +234,7 @@ export function update(dt, time) {
   for (const c of chunks.values()) {
     const d = Math.hypot(c.x - cx, c.z - cz); c.st.visible = c.top.visible = d < R + 200; if (!c.st.visible) continue; const A = c.top.geometry.attributes.aOff; let ch = false; for (const e of c.E) { const off = e.items.length ? 0 : 1; if (A.array[e.v0] !== off) { A.array.fill(off, e.v0, e.v0 + e.nv); ch = true; } if (off || d > R) continue; hear.belt = Math.max(hear.belt, .7 * clamp(1 - Math.hypot(e.X - cx, e.Z - cz) / 45, 0, 1)); for (const i of e.items) { const p = e.c(Math.min(1, i.p)); item(n, i, p[0], p[1] + (i.k ? 0 : .17), p[2], -Math.atan2(p[4], p[3])); } } if (ch) A.needsUpdate = true;   // 品物が乗っているコンベアだけが回る
   }
-  for (const [e, m] of models) if (e.t === 'ship' && e.last && m.g.visible) { const t = plant.trucks.find(q => q.e === e), w = Math.min(12, e.n - (t ? t.n0 : 0)), a = m.g.rotation.y, c = Math.cos(a), s = Math.sin(a); for (let k = 0; k < w; k++) { const X = (-1.5 + (k % 3) * 1.35) * MS, Y = (.5 + (k / 9 | 0) * .85) * MS, Z = (-1.4 + ((k / 3 | 0) % 3) * 1.35) * MS; item(n, { ...e.last, s: k * .37 }, e.X + X * c + Z * s, e.Y + Y + (e.last.k ? 0 : .2), e.Z - X * s + Z * c, a); } }
+  for (const [e, m] of models) if (e.t === 'ship' && e.last && m.g.visible) { const t = plant.trucks.find(q => q.e === e), nc = Math.floor(e.s * 1.5), w = Math.min(nc * nc * 1.4 | 0, e.n - (t ? t.n0 : 0)), a = m.g.rotation.y, c = Math.cos(a), s = Math.sin(a); for (let k = 0; k < w; k++) { const X = ((k % nc) * 1.35 - (nc - 1) * .675 - .15) * MS, Y = (.5 + (k / (nc * nc) | 0) * .85) * MS, Z = (((k / nc | 0) % nc) * 1.35 - (nc - 1) * .675) * MS; item(n, { ...e.last, s: k * .37 }, e.X + X * c + Z * s, e.Y + Y + (e.last.k ? 0 : .2), e.Z - X * s + Z * c, a); } }
   KIND.forEach((k, a) => k.forEach((m, b) => { m.count = n[a][b]; m.visible = m.count > 0; if (m.count) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; } }));
   if (!cur) return; snd.frame({ scrape: 0, rumble: 0, crush: .3 * hear.hum, track: 0, load: .2, arm: 0, engine: 0, pitch: .8, hum: hear.hum, belt: hear.belt });
 }
@@ -244,7 +246,7 @@ function animate(e, m, dt, time) {
 }
 
 // ---------- 建てる: 真上から見る編集画面。操作は現場のコンベア(line.js)と同じ。「完成」まで何度でも戻せて、代金も全部戻る ----------
-const ptr = new Map(); let one = null, multi = false, from = null, hist = [], yaw0 = 0, arrows = null, lastR = 0, note_ = 0, land = null, landKey = '';
+const ptr = new Map(); let one = null, multi = false, from = null, before = null, sure = 0, yaw0 = 0, arrows = null, lastR = 0, land = null, landKey = '';
 const foot = () => mode ? 0 : view.h < 480 ? 84 : 186, upp = () => T / focus.px;   // px = 1マスが画面で何ピクセルか
 export const FOV = 16;   // 望遠で見て、高い物と低い物が横にずれて見えないようにする
 export function cam(dt, fly) {
@@ -270,15 +272,15 @@ const arrowG = new THREE.ShapeGeometry(new THREE.Shape([[-.9, -.28], [.2, -.28],
 const topY = (x, z, hi) => World.hgt((x + .5) * T, (z + .5) * T) + (hi ? UP + .4 : .3);
 
 // ---- 一覧と段階を丸ごと覚え、変わった分だけ置き直し、差額を払う（減った分は全額もどる） ----
-const list = () => cur.ents.filter(e => e.t !== 'ship').map(e => [e.t, e.x, e.z, e.r]), snapS = () => ({ L: list(), tier: cur.S.tier }), same = (a, b) => a.tier === b.tier && a.L.length === b.L.length && (k => b.L.every(q => k.has(String(q))))(new Set(a.L.map(String)));
-const worthOf = q => { let v = 0; for (const e of q.L) v += cost(e[0]); for (let k = 1; k <= q.tier; k++) v += TIER[k].price; return v; };
+const list = () => cur.ents.filter(e => e.t !== 'ship').map(e => [e.t, e.x, e.z, e.r]), snapS = () => ({ L: list(), tier: cur.S.tier, dock: cur.S.dock || 0 }), same = (a, b) => a.tier === b.tier && a.dock === b.dock && a.L.length === b.L.length && (k => b.L.every(q => k.has(String(q))))(new Set(a.L.map(String)));
+const worthOf = q => { let v = 0; for (const e of q.L) v += cost(e[0]); for (let k = 1; k <= q.tier; k++) v += TIER[k].price; for (let k = 1; k <= q.dock; k++) v += DOCK[k].price; return v; };
 function apply(b) {   // 払えなければ何もしない
-  const d = worthOf(b) - worthOf(snapS()); if (d > 0 && !pay(d)) { note(`あと ${yenS(d - SV.yen)}`); return false; } if (d < 0) { SV.yen -= d; emit('money'); } const key = q => q[0] + ',' + q[1] + ',' + q[2], want = new Map(b.L.map(q => [key(q), q]));
-  for (const e of [...cur.ents]) if (e.t !== 'ship' && !want.has(key([e.t, e.x, e.z]))) cur.del(e); const have = new Map(cur.ents.map(e => [key([e.t, e.x, e.z]), e])); for (const q of b.L) { const e = have.get(key(q)); if (e) e.r = q[3]; else cur.put(...q, true); } cur.S.tier = b.tier; cur.link(); cur.store(); return true;
+  const d = worthOf(b) - worthOf(snapS()); if (d > 0 && !pay(d)) { poor(d); return false; } if (d < 0) { SV.yen -= d; emit('money'); } const key = q => q[0] + ',' + q[1] + ',' + q[2], want = new Map(b.L.map(q => [key(q), q]));
+  for (const e of [...cur.ents]) if (e.t !== 'ship' && !want.has(key([e.t, e.x, e.z]))) cur.del(e); if (b.dock !== (cur.S.dock || 0)) { cur.S.dock = b.dock; if (cur.ship) cur.del(cur.ship); cur.ship = null; cur.ready(); } const have = new Map(cur.ents.map(e => [key([e.t, e.x, e.z]), e])); for (const q of b.L) { const e = have.get(key(q)); if (e) e.r = q[3]; else cur.put(...q, true); } cur.S.tier = b.tier; cur.link(); cur.store(); return true;
 }
-function edit(b) { const base = snapS(); if (same(base, b) || !apply(b)) { bar(); return false; } hist.push(base); flows(); bar(); palette(); return true; }
+function edit(b) { const base = snapS(); if (same(base, b) || !apply(b)) { bar(); return false; } flows(); bar(); palette(); return true; }
 const withL = L2 => ({ ...snapS(), L: L2 });
-function note(t) { snd.impact(.3); clearTimeout(note_); const q = $('fbar').querySelector('.note'); if (q) { q.textContent = t; q.classList.add('on'); note_ = setTimeout(() => q.classList.remove('on'), 1800); } }
+const poor = d => { snd.impact(.3); toast('⚠ お金が足りません', `あと ${yenS(d - SV.yen)}`); };
 
 // ---- 流れの矢印: 発送口まで続いていれば緑、切れていれば赤 ----
 function flows() {
@@ -299,9 +301,9 @@ function route(a, b, hi) {
     if (x === b[0] && z === b[1] && !mach(Z) && !cross(Z) && !st) { if (Z) return done(Z.r); const r2 = [d, (d + 1) & 3, (d + 3) & 3].find(q => { const t = G(x + DX[q], z + DZ[q]); return t && cur.takes(t, q); }) ?? d; return done(r2); }
     for (let r2 = 0; r2 < 4; r2++) {
       if (!st && r2 === op(d)) continue; if (!st && e && e.items && e.r !== r2) continue; const X = x + DX[r2], Y = z + DZ[r2], onLow = st && A && A.items && !A.hi;
-      if (hi && goalLow && !st && lo(X, Y) === Z && !up(X, Y) && cur.takes(Z, r2) && foot(x, z) && (par.get(id(x, z, d)) || (mach(A) && false))) return done(r2);   // 高架 → 地面の物（このマスが降り口）
+      if (hi && goalLow && !st && lo(X, Y) === Z && !up(X, Y) && (Z.t === 'ship' || (cur.takes(Z, r2) && foot(x, z))) && (par.get(id(x, z, d)) || (mach(A) && false))) return done(r2);   // 高架 → 地面の物（このマスが降り口）
       if (!hi && mach(Z) && lo(X, Y) === Z && cur.takes(Z, r2)) return done(r2); if (!hi && goalHigh && up(X, Y) === Z && !lo(X, Y) && Z.r !== op(r2) && foot(X, Y) && !cur.fed(Z)) return done(r2);   // 地面 → 高架の始まり
-      if (!free(X, Y, r2) || (hi && onLow && !lift(X, Y)) || (hi && goalLow && !mach(Z) && X === b[0] && Y === b[1])) continue; const t = G(X, Y); add(X, Y, r2, v + (t ? 1.4 : 1) + (!st && d !== r2 ? .3 : 0) + (hi && lo(X, Y) ? .15 : 0), [x, z, d]);
+      if (!free(X, Y, r2) || (hi && onLow && !lift(X, Y)) || (hi && goalLow && !mach(Z) && X === b[0] && Y === b[1])) continue; const t = G(X, Y); add(X, Y, r2, v + (t ? Z && Z.t === 'ship' ? 5 : 1.4 : 1) + (!st && d !== r2 ? .3 : 0) + (hi && lo(X, Y) ? .15 : 0), [x, z, d]);
     }
   } return null;
 }
@@ -324,7 +326,7 @@ function place(px, py) {
   const q = snap(mode, ...tile(px, py, 2)); if (!q) { snd.impact(.3); return; } if (!edit(withL([...list(), q]))) return; if (mode !== 'intake') lastR = q[3]; snd.metal(.7); snd.stamp();
 }
 function setMode(t) {
-  mode = t; from = null; if (cur) document.body.classList.toggle('put', !!t); if (ghost) { root.remove(ghost); ghost = null; } hover(null);
+  if (t === 'del' && mode !== 'del') before = mode; mode = t; from = null; if (cur) document.body.classList.toggle('put', !!t); document.body.classList.toggle('del', !!cur && t === 'del'); if (ghost) { root.remove(ghost); ghost = null; } hover(null);
   if (t && FAC[t] && FAC[t].s === 2) { const s = 2 * T; ghost = new THREE.Group(); const p = quad(s - .1, s - .1, 0xffc93c, .5), a = flat(arrowG, 0x1d1a14, .95, 9); a.position.y = .1; a.scale.setScalar(1.25); ghost.add(p, a); ghost.p = p; ghost.visible = false; root.add(ghost); } bar(); palette();
 }
 function cancel() { one = null; hover(null); if (ghost) ghost.visible = false; }
@@ -333,9 +335,14 @@ let mark = null; const MP = 2400;
 function hover(t) {
   if (!mark) { if (!cur) return; const frame = c => { const g = new THREE.Group(); g.add(quad(T - .1, T - .1, c, .5)); for (const s of [-1, 1]) { const a = quad(T + .16, .16, c, 1), b = quad(.16, T + .16, c, 1); a.position.z = s * T / 2; b.position.x = s * T / 2; g.add(a, b); } return g; }; mark = { g: new THREE.Group(), r: quad(400, T, 0xffffff, .16), c: quad(T, 400, 0xffffff, .16), k: frame(0xffd35c), s: frame(0x5fd0ff), p: new THREE.InstancedMesh(new THREE.PlaneGeometry(T - .14, T - .14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd35c, transparent: true, opacity: .6, depthTest: false, depthWrite: false, fog: false }), MP) }; mark.p.frustumCulled = false; mark.p.renderOrder = 7; mark.g.add(mark.r, mark.c, mark.k, mark.s, mark.p); root.add(mark.g); }
   mark.g.visible = !!cur && !!mode; if (!mark.g.visible) return; const hi = mode === 'high', any = q => (hi && cur.high.get(K(...q))) || cur.low.get(K(...q)) || cur.high.get(K(...q)), at = (m, q) => { const e = any(q), w = e ? e.s : 1; m.position.set(e ? e.X : (q[0] + .5) * T, topY(...q, e ? e.hi : hi), e ? e.Z : (q[1] + .5) * T); m.scale.set(w, 1, w); }; mark.s.visible = !!from; if (from) at(mark.s, from); const on = !!t, mc = FAC[mode] && FAC[mode].s === 2; mark.r.visible = mark.c.visible = on; mark.k.visible = on && !mc; mark.p.count = 0; mark.g.updateMatrixWorld(true); if (!on) return;
-  const y = topY(...t, hi); mark.r.position.set((t[0] + .5) * T, y, (t[1] + .5) * T); mark.c.position.copy(mark.r.position); at(mark.k, t); let ok = mode === 'del' ? !!any(t) && any(t).t !== 'ship' : mode === 'high' ? World.landAt(...t) > 0 : !!any(t) || lotAt(...t) >= 0; if ((mode === 'belt' || hi) && from) { const q = link(from, t); ok = !!q; if (q) { let n = 0; for (const [k, x, z] of q.P) { if (n >= MP) break; o.position.set((x + .5) * T, topY(x, z, k === 'high'), (z + .5) * T); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrix(); mark.p.setMatrixAt(n++, o.matrix); } mark.p.count = n; mark.p.instanceMatrix.needsUpdate = true; } } for (const m of mark.k.children) m.material.color.setHex(ok ? 0xffd35c : 0xe0523a); mark.g.updateMatrixWorld(true);
+  const y = topY(...t, hi); mark.r.position.set((t[0] + .5) * T, y, (t[1] + .5) * T); mark.c.position.copy(mark.r.position); at(mark.k, t); let ok = mode === 'del' ? !!any(t) && any(t).t !== 'ship' : mode === 'high' ? World.landAt(...t) > 0 : !!any(t) || lotAt(...t) >= 0; if ((mode === 'belt' || hi) && from) { const q = link(from, t); ok = !!q; if (q) { let n = 0; for (const [k, x, z] of q.P) { if (n >= MP) break; o.position.set((x + .5) * T, topY(x, z, k === 'high'), (z + .5) * T); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrix(); mark.p.setMatrixAt(n++, o.matrix); } mark.p.count = n; mark.p.material.color.setHex(0xffd35c); mark.p.instanceMatrix.needsUpdate = true; } } for (const m of mark.k.children) m.material.color.setHex(ok && mode !== 'del' ? 0xffd35c : 0xe0523a); mark.g.updateMatrixWorld(true);
 }
-const peek = e => { hover(tile(e.clientX, e.clientY)); if (ghost) { const g = tile(e.clientX, e.clientY, 2), h = cur.low.get(K(...tile(e.clientX, e.clientY))), q = h && h.t === mode ? [mode, h.x, h.z, mode === 'intake' ? h.r : (h.r + 1) & 3] : snap(mode, ...g); ghost.visible = true; const [x, z, d] = q ? [q[1], q[2], q[3]] : [g[0], g[1], 0]; ghost.position.set((x + 1) * T, topY(x, z), (z + 1) * T); ghost.rotation.y = -d * Math.PI / 2; ghost.p.material.color.setHex(q ? 0xffc93c : 0xe0523a); ghost.updateMatrixWorld(true); } };
+const peek = e => { if (mode === 'del' && one && one.k === 'hold') { sweep(e); return; } hover(tile(e.clientX, e.clientY)); if (ghost) { const g = tile(e.clientX, e.clientY, 2), h = cur.low.get(K(...tile(e.clientX, e.clientY))), q = h && h.t === mode ? [mode, h.x, h.z, mode === 'intake' ? h.r : (h.r + 1) & 3] : snap(mode, ...g); ghost.visible = true; const [x, z, d] = q ? [q[1], q[2], q[3]] : [g[0], g[1], 0]; ghost.position.set((x + 1) * T, topY(x, z), (z + 1) * T); ghost.rotation.y = -d * Math.PI / 2; ghost.p.material.color.setHex(q ? 0xffc93c : 0xe0523a); ghost.updateMatrixWorld(true); } };
+// 消すモードで長押ししてからなぞると、通った所をまとめて選ぶ。消えるのは指を離した時
+function sweep(e) {
+  const S = one.set || (one.set = new Set()), [x1, z1] = tile(e.clientX, e.clientY), [x0, z0] = one.last || tile(one.x, one.y), n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0), 1); one.last = [x1, z1]; for (let i = 0; i <= n; i++) { const k = K(Math.round(x0 + (x1 - x0) * i / n), Math.round(z0 + (z1 - z0) * i / n)), h = cur.high.get(k) || cur.low.get(k); if (h && h.t !== 'ship') S.add(h); }
+  hover([x1, z1]); let c = 0; for (const h of S) { if (c >= MP) break; o.position.set(h.X, topY(h.x, h.z, h.hi), h.Z); o.rotation.set(0, 0, 0); o.scale.set(h.s, 1, h.s); o.updateMatrix(); mark.p.setMatrixAt(c++, o.matrix); } mark.p.count = c; mark.p.material.color.setHex(0xe0523a); mark.p.instanceMatrix.needsUpdate = true;
+}
 // 決まるのは指を離した時だけ。2本目の指が触れたら、その操作は無かったことにする
 export const touchIn = {
   down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size > 1) { multi = true; cancel(); return; } multi = false; one = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), k: 'tap' }; if (mode) peek(e); },
@@ -346,21 +353,28 @@ export const touchIn = {
   },
   up(e) {
     ptr.delete(e.pointerId); if (!one || one.id !== e.pointerId) return; const q = one; one = null; if (ghost) ghost.visible = false; if (multi || q.k === 'pan' || e.type === 'pointercancel' || !mode) { hover(null); return; } const x = q.k === 'tap' ? q.x : e.clientX, y = q.k === 'tap' ? q.y : e.clientY, t = tile(x, y);
-    if (mode === 'belt' || mode === 'high') belt(t); else if (mode === 'del') { const h = cur.high.get(K(...t)) || cur.low.get(K(...t)); if (h && h.t !== 'ship' && edit(withL(list().filter(k => k[0] !== h.t || k[1] !== h.x || k[2] !== h.z)))) snd.metal(.5); hover(null); } else { hover(null); place(x, y); }
+    if (mode === 'belt' || mode === 'high') belt(t); else if (mode === 'del') { const h = cur.high.get(K(...t)) || cur.low.get(K(...t)), S = q.set || new Set(h && h.t !== 'ship' ? [h] : []), X = new Set([...S].map(e => [e.t, e.x, e.z].join())); if (X.size && edit(withL(list().filter(k => !X.has(k.slice(0, 3).join()))))) snd.metal(.5); hover(null); } else { hover(null); place(x, y); }
   }, clear() { ptr.clear(); multi = false; cancel(); }, get n() { return ptr.size; },
 };
 const flatAt = (px, py) => { const u = upp(); return [focus.x + (px - view.w / 2) * u, focus.z + focus.foot / 2 * u + (py - view.h / 2) * u]; };
 function doTier() { if (TIER[cur.S.tier + 1] && edit({ ...snapS(), tier: cur.S.tier + 1 })) { snd.buy(); flush(true); } }
-// ---- 道具を選ぶ画面。値段と所持金はここにだけ出す ----
-const ICON = { del: 'M9 19h11M4 14l9-10 7 6-8 9H8z', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10H9', ok: 'M5 13l5 5L20 7' }, svg = k => `<svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg>`;
-const priceOf = k => k === '+tier' ? TIER[cur.S.tier + 1].price : k === 'del' ? 0 : cost(k), mine = () => cur.ents.some(e => e.t !== 'ship');
-function palette() {
-  if (!cur) return; const t = TIER[cur.S.tier + 1], b = (k, im, n) => `<button data-k="${k}">${im}<em>${n}</em>${k === 'del' ? '' : `<span class="num">${yenS(priceOf(k))}</span>`}</button>`, img = k => `<img src="assets/${k}.webp" alt="">`, y = $('pal').scrollLeft;
-  $('pal').innerHTML = b('belt', img('f_belt'), 'コンベア') + b('high', img('f_high'), '高架') + (mine() ? b('del', svg('del'), '消す') : '') + Object.keys(FAC).filter(k => FAC[k].s === 2 && !FAC[k].fixed).map(k => b(k, img('f_' + k), FAC[k].name)).join('') + (t ? b('+tier', img('f_tier'), '大型化') : ''); $('pal').scrollLeft = y; hud();
+// 発送口を広げる。下になるコンベアは片付けて代金を返す（手前のコンベアがそのまま口につながる）。機械があれば広げない
+function doDock() {
+  const d = (cur.S.dock || 0) + 1; if (!DOCK[d] || !cur.ship) return; const s = DOCK[d].s, [x, z] = shipAt(s), G = new Set(); let block = false; for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) { const q = cur.low.get(K(x + a, z + b)), h = cur.high.get(K(x + a, z + b)); if (q && !q.items && q.t !== 'ship') block = true; if (q && q.items) G.add(q); if (h && (h.up || h.down)) G.add(h); }
+  if (block) { snd.impact(.3); toast('⚠ 広げる場所に設備があります', '先に消すか、ずらしてください'); return; }
+  for (let go = true; go;) { go = false; for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) { const h = cur.high.get(K(x + a, z + b)); if (h && !G.has(h) && (!h.to[h.r] || h.to[h.r] === cur.ship || G.has(h.to[h.r]))) { G.add(h); go = true; } } }
+  const X = new Set([...G].map(e => [e.t, e.x, e.z].join())); if (edit({ ...snapS(), dock: d, L: list().filter(k => !X.has(k.slice(0, 3).join())) })) { snd.buy(); snd.stamp(); flush(true); const q = cur.ship; focus.x = q.X; focus.z = q.Z; }
 }
-$('pal').addEventListener('click', e => { if (!cur) return; const b = e.target.closest('button'); if (!b) return; snd.start(); snd.tick(); const k = b.dataset.k; if (k === '+tier') return doTier(); if (SV.yen < priceOf(k) && !cur.ents.some(q => q.t === k)) { note(`あと ${yenS(priceOf(k) - SV.yen)}`); return; } setMode(k); });
-function bar() { if (!cur) return; const u = `<button class="btn" data-a="undo" ${hist.length ? '' : 'disabled'}>${svg('undo')}もどす</button>`, n = '<span class="note"></span>'; $('fbar').innerHTML = mode ? `${u}${n}<button class="btn go" data-a="ok">${svg('ok')}OK</button>` : `<div class="cash"><span class="num">${yenS(SV.yen)}</span>${n}</div>${u}<button class="btn" data-a="none" ${mine() ? '' : 'disabled'}>全部消す</button><button class="btn go" data-a="done">完成</button>`; }
-$('fbar').addEventListener('click', e => { if (!cur) return; const b = e.target.closest('button'); if (!b || b.disabled) return; snd.start(); snd.tick(); const a = b.dataset.a; if (a === 'done') emit('endfac'); else if (a === 'ok') setMode(null); else if (a === 'undo' && hist.length) { from = null; const q = hist.pop(); if (!apply(q)) { hist.push(q); return; } flows(); hover(null); bar(); palette(); } else if (a === 'none') edit({ ...snapS(), L: [] }); });
+// ---- 道具を選ぶ画面。値段と所持金はここにだけ出す ----
+const ICON = { del: 'M9 19h11M4 14l9-10 7 6-8 9H8z', ok: 'M5 13l5 5L20 7' }, svg = k => `<svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg>`;
+const priceOf = k => k === '+tier' ? TIER[cur.S.tier + 1].price : k === '+dock' ? DOCK[(cur.S.dock || 0) + 1].price : cost(k), mine = () => cur.ents.some(e => e.t !== 'ship');
+function palette() {
+  if (!cur) return; const t = TIER[cur.S.tier + 1], b = (k, im, n) => `<button data-k="${k}">${im}<em>${n}</em><span class="num">${yenS(priceOf(k))}</span></button>`, img = k => `<img src="assets/${k}.webp" alt="">`, y = $('pal').scrollLeft;
+  $('pal').innerHTML = b('belt', img('f_belt'), 'コンベア') + b('high', img('f_high'), '高架') + (cur.ship && DOCK[(cur.S.dock || 0) + 1] ? b('+dock', img('f_ship'), '発送口を広げる') : '') + Object.keys(FAC).filter(k => FAC[k].s === 2 && !FAC[k].fixed).map(k => b(k, img('f_' + k), FAC[k].name)).join('') + (t ? b('+tier', img('f_tier'), '大型化') : ''); $('pal').scrollLeft = y; hud();
+}
+$('pal').addEventListener('click', e => { if (!cur) return; const b = e.target.closest('button'); if (!b) return; snd.start(); snd.tick(); const k = b.dataset.k; if (k === '+tier') return doTier(); if (k === '+dock') return doDock(); if (SV.yen < priceOf(k) && !cur.ents.some(q => q.t === k)) { poor(priceOf(k)); return; } setMode(k); });
+function bar() { if (!cur) return; const del = `<button class="btn del" data-a="del" ${mine() || mode === 'del' ? '' : 'disabled'}>${svg('del')}消す</button>`; $('fbar').innerHTML = mode ? `${del}<button class="btn go" data-a="ok">${svg('ok')}OK</button>` : `<div class="cash"><span class="num">${yenS(SV.yen)}</span></div>${del}<button class="btn" data-a="none" ${mine() ? '' : 'disabled'}>全部消す</button><button class="btn go" data-a="done">完成</button>`; sure = 0; }
+$('fbar').addEventListener('click', e => { if (!cur) return; const b = e.target.closest('button'); if (!b || b.disabled) return; snd.start(); snd.tick(); const a = b.dataset.a; if (a === 'done') emit('endfac'); else if (a === 'ok') setMode(null); else if (a === 'del') setMode(mode === 'del' ? before : 'del'); else if (a === 'none') { if (performance.now() - sure < 3000) edit({ ...snapS(), L: [] }); else { bar(); sure = performance.now(); $('fbar').querySelector('[data-a=none]').textContent = '本当に全部消す'; setTimeout(() => { if (cur && !mode && sure && performance.now() - sure >= 2900) bar(); }, 3000); } } });
 export function hud() { if (!cur || mode) return; const c = $('fbar').querySelector('.cash .num'); if (c) c.textContent = yenS(SV.yen); for (const b of $('pal').children) b.style.opacity = SV.yen >= priceOf(b.dataset.k) ? 1 : .45; }
-export { build, itemKinds, KIND, focus, route, SHIP, tile, chunks, models }; export const theCur = () => cur, thePlant = () => plant;
+export { build, itemKinds, KIND, focus, route, tile, chunks, models }; export const theCur = () => cur, thePlant = () => plant;
 Play.env.hear = hear;

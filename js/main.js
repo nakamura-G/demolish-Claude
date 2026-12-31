@@ -59,6 +59,8 @@ document.addEventListener('touchmove', e => { if (!e.target.closest || !e.target
 for (const t of ['touchend', 'click']) document.addEventListener(t, () => snd.start(), { passive: true });   // iPhone は指を離した時にしか音を出せない
 addEventListener('keydown', e => { keys[e.code] = 1; if (e.repeat) return; if (e.code === 'Space' && mode === 'site') { e.preventDefault(); Play.action(); UI.hud(); } }); addEventListener('keyup', e => { keys[e.code] = 0; });
 for (const t of ['touchstart', 'touchend', 'touchcancel']) addEventListener(t, e => { if (sid !== null && ![...e.touches].some(q => stick.contains(q.target))) { sid = null; Play.stickIn.v = null; knob.style.transform = ''; } }, { capture: true, passive: true });   // 離れた合図の取りこぼし対策
+// 画面に触れている指の数に合わせる。離れた合図が届かなかった指が残ると、1本指の操作が2本指として扱われてしまう
+for (const t of ['touchstart', 'touchend', 'touchcancel']) addEventListener(t, e => { const n = [...e.touches].filter(q => q.target === canvas).length; for (const h of [Play.touchIn, Line.touchIn, Fac.touchIn]) h.trim(n); }, { capture: true, passive: true });
 addEventListener('blur', () => { for (const k in keys) keys[k] = 0; Play.touchIn.clear(); sid = null; Play.stickIn.v = null; });
 function keyStick() { if (sid !== null) return; const x = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), y = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0); Play.stickIn.v = x || y ? [x, y] : null; }
 

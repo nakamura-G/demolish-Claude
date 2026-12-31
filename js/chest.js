@@ -7,12 +7,13 @@ import { kit, chamfer } from './kit.js';
 import { mergeStatic, gearMaterial, L } from './looks.js';
 
 const DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1];
-// 屋上へ出る階段の先で、まわりの床がそろっている所。すぐ目に入るよう、出口から数マスにする
+// 屋上のまん中あたり（作者の指定）。階段の出口から歩いて行けて、まわりの床がそろっている所
 export function findSpot(C) {
   const q = (C.stairs || []).filter(q => q.bi === 0).sort((a, b) => b.s1 - a.s1)[0]; if (!q || q.s1 < C.blds[0].H) return null;
   const y = q.s1, hole = new Set(); for (const p of C.stairs) if (p.s1 === y) for (let i = -1; i <= p.L; i++) for (let j = 0; j < p.lw; j++) hole.add(Math.floor(p.x + DX[p.r] * (i + .5) - DZ[p.r] * (j + .5)) + ',' + Math.floor(p.z + DZ[p.r] * (i + .5) + DX[p.r] * (j + .5)));
-  const ok = (a, c) => { const i = C.at(a, y - 1, c); return i >= 0 && C.type[i] === T.SLAB && C.state[i] === 1 && C.at(a, y, c) < 0 && !hole.has(a + ',' + c); }, a0 = Math.floor(q.x + DX[q.r] * (q.L + .5) - DZ[q.r] * .5), c0 = Math.floor(q.z + DZ[q.r] * (q.L + .5) + DX[q.r] * .5), D = new Map([[a0 + ',' + c0, 0]]), Q = [[a0, c0]]; let best = null, bv = 1e9;
-  for (let h = 0; h < Q.length; h++) { const [a, c] = Q[h], d = D.get(a + ',' + c); let n = 0; for (let i = -1; i < 2; i++) for (let k = -1; k < 2; k++) if (ok(a + i, c + k)) n++; const v = Math.abs(d - 3) + (9 - n) * 2; if (d > 1 && ok(a, c) && v < bv) { bv = v; best = [a, c]; } if (d > 9) continue; for (let r = 0; r < 4; r++) { const A = a + DX[r], Z = c + DZ[r], k = A + ',' + Z; if (!D.has(k) && ok(A, Z)) { D.set(k, d + 1); Q.push([A, Z]); } } }
+  const ok = (a, c) => { const i = C.at(a, y - 1, c); return i >= 0 && C.type[i] === T.SLAB && C.state[i] === 1 && C.at(a, y, c) < 0 && !hole.has(a + ',' + c); }, a0 = Math.floor(q.x + DX[q.r] * (q.L + .5) - DZ[q.r] * .5), c0 = Math.floor(q.z + DZ[q.r] * (q.L + .5) + DX[q.r] * .5), B0 = C.blds[0], cx = B0.x + B0.w / 2, cz = B0.z + B0.d / 2, D = new Map([[a0 + ',' + c0, 0]]), Q = [[a0, c0]]; let best = null, bv = 1e9;
+  const line = (a, c) => { const dx = a - a0, dz = c - c0, l = Math.hypot(dx, dz) || 1; for (let t = .8; t < l; t += .3) for (const w of [-.7, 0, .7]) if (!ok(Math.floor(a0 + .5 + dx / l * t - dz / l * w), Math.floor(c0 + .5 + dz / l * t + dx / l * w))) return false; return true; };   // 階段の出口から、裂け目をよけずに歩けるか
+  for (let h = 0; h < Q.length; h++) { const [a, c] = Q[h], d = D.get(a + ',' + c); let n = 0; for (let i = -1; i < 2; i++) for (let k = -1; k < 2; k++) if (ok(a + i, c + k)) n++; const far = Math.hypot(a + .5 - cx, c + .5 - cz) + (9 - n) * 1.5, v = far < bv && ok(a, c) && !line(a, c) ? far + 6 : far; if (d > 1 && ok(a, c) && v < bv) { bv = v; best = [a, c]; } for (let r = 0; r < 4; r++) { const A = a + DX[r], Z = c + DZ[r], k = A + ',' + Z; if (!D.has(k) && ok(A, Z)) { D.set(k, d + 1); Q.push([A, Z]); } } }
   if (!best) return null; const i = C.at(best[0], y - 1, best[1]), ex = OX + (a0 + .5) * S, ez = OZ + (c0 + .5) * S, x = OX + (best[0] + .5) * S, z = OZ + (best[1] + .5) * S; return { i, x, z, y: C.y[i] + C.hy[i], yaw: Math.atan2(ex - x, ez - z) };   // 正面（+z）を階段の側へ向ける
 }
 export const stands = (C, q) => C.state[q.i] === 1 && Math.abs(C.y[q.i] + C.hy[q.i] - q.y) < .02;

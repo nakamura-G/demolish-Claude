@@ -354,7 +354,7 @@ export const touchIn = {
   up(e) {
     ptr.delete(e.pointerId); if (!one || one.id !== e.pointerId) return; const q = one; one = null; if (ghost) ghost.visible = false; if (multi || q.k === 'pan' || e.type === 'pointercancel' || !mode) { hover(null); return; } const x = q.k === 'tap' ? q.x : e.clientX, y = q.k === 'tap' ? q.y : e.clientY, t = tile(x, y);
     if (mode === 'belt' || mode === 'high') belt(t); else if (mode === 'del') { const h = cur.high.get(K(...t)) || cur.low.get(K(...t)), S = q.set || new Set(h && h.t !== 'ship' ? [h] : []), X = new Set([...S].map(e => [e.t, e.x, e.z].join())); if (X.size && edit(withL(list().filter(k => !X.has(k.slice(0, 3).join()))))) snd.metal(.5); hover(null); } else { hover(null); place(x, y); }
-  }, clear() { ptr.clear(); multi = false; cancel(); }, get n() { return ptr.size; },
+  }, trim(n) { while (ptr.size > n) ptr.delete(ptr.keys().next().value); if (!ptr.size) multi = false; }, clear() { ptr.clear(); multi = false; cancel(); }, get n() { return ptr.size; },
 };
 const flatAt = (px, py) => { const u = upp(); return [focus.x + (px - view.w / 2) * u, focus.z + focus.foot / 2 * u + (py - view.h / 2) * u]; };
 function doTier() { if (TIER[cur.S.tier + 1] && edit({ ...snapS(), tier: cur.S.tier + 1 })) { snd.buy(); flush(true); } }

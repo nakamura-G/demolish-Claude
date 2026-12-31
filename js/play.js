@@ -15,6 +15,7 @@ import { Crane } from './crane.js';
 import { Worker } from './worker.js';
 import { Carrier } from './carrier.js';
 import { Skid } from './skid.js';
+import { findNotices, noticeMesh, syncNotices } from './notices.js';
 import { findSpot, stands, chestModel, blueprint } from './chest.js';
 import { chamfer } from './kit.js';
 import { buildingMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label, U } from './looks.js';
@@ -282,18 +283,9 @@ function dress(d, r) {   // 室外機や看板。くっついているセルが�
   if (['shoten', 'danchi', 'kogyo', 'office', 'kousou', 'kyodai'].includes(d.id)) { for (let q = 0; q < 5; q++) { const i = any(L2); if (i < 0) break; const g = new THREE.Group(), o = AS.models.aircon.clone(); o.scale.setScalar(.95 * k); g.add(o); g.position.set(C.x[i], C.y[i], C.z[i] + .28 + .24 * k); put(g, i, 3); } for (let q = 0; q < 4; q++) { const i = any(Rf); if (i < 0) break; const g = new THREE.Group(), o = AS.models.aircon.clone(); o.scale.setScalar(1.3 * k); o.rotation.y = r() < .5 ? 0 : Math.PI; g.add(o); g.position.set(C.x[i], C.y[i] + .3 + .4 * k, C.z[i]); put(g, i, 4); } }
   const names = SIGN[d.id] || []; for (let q = 0; q < Math.min(3, names.length); q++) { const i = any(L2.filter(j => C.gy[j] >= 4)); if (i < 0) break; const w = 2.3 * k, h = .62 * k, g = new THREE.Group(), b = new THREE.Mesh(chamfer(w, h, .1, .015), M.rust), P2 = [['#f0e9da', '#8c2a20'], ['#2c332c', '#cfc8b0'], ['#e9e4d2', '#27483a'], ['#23303f', '#d8d2be']][r() * 4 | 0], f = new THREE.Mesh(new THREE.PlaneGeometry(w * .97, h * .92), new THREE.MeshStandardMaterial({ map: label(names[q], 512, 138, P2[0], P2[1], '900 84px "Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif'), roughness: .75 })); f.position.z = .055; g.add(b, f); g.position.set(C.x[i], C.y[i], C.z[i] + .38); g.rotation.z = (r() - .5) * .3; put(g, i, 3); }
 }
-// 階段の入口の印。緑に光る板を、入口の上の壁に付ける（巨大廃墟では、台座の入口と塔の入口の2か所。遠くからも見える大きさ）
-let signMat = null;
-function signs(q) {
-  const B = C.blds[q.bi], G2 = q.gate; if (!G2) return; if (!signMat) { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#0b7a4b'; x.fillRect(0, 0, 256, 128); x.strokeStyle = '#eafff2'; x.lineWidth = 6; x.strokeRect(8, 8, 240, 112); x.lineWidth = 13; x.beginPath(); x.moveTo(40, 100); for (let k = 0; k < 4; k++) { x.lineTo(40 + k * 27, 100 - k * 21); x.lineTo(67 + k * 27, 100 - k * 21); } x.stroke(); x.beginPath(); x.moveTo(200, 100); x.lineTo(200, 34); x.moveTo(178, 56); x.lineTo(200, 32); x.lineTo(222, 56); x.stroke(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; signMat = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }); }
-  const spots = [], inB = ([a, c]) => a >= B.x && c >= B.z && a < B.x + B.w && c < B.z + B.d, find = f => { for (let k = G2.length - 1; k > 0; k--) if (!f(G2[k]) && f(G2[k - 1])) { spots.push([G2[k - 1], G2[k][0] - G2[k - 1][0], G2[k][1] - G2[k - 1][1]]); return; } }; if (q.deep) find(([, c]) => c < 37); find(inB);
-  spots.forEach(([[a, c], dx, dz], n) => {   // 入口の真上で、外へいちばん出ている壁
-    let y = 1; const mx = a + (q.need >> 1), mz = c + (q.need >> 1); while (y < 7 && C.at(mx, y, mz) < 0) y++; const i = C.at(mx, y, mz); if (i < 0) return; const w = q.deep ? n ? 1.1 : 2.4 : clamp(1.15 / G.u, .55, 1.6), m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), signMat); m.position.set(OX + (a + q.need / 2 + dx * (q.need / 2 + .2)) * S, Math.max(y * S + w * .25 + .04, 0), OZ + (c + q.need / 2 + dz * (q.need / 2 + .2)) * S); m.rotation.y = Math.atan2(dx, dz); const j = [i, C.at(mx, y + 1, mz), C.at(mx + 1, y, mz)].find(k => k >= 0 && !C.decor.has(k)); if (j === undefined) return; m.updateMatrix(); m.matrixAutoUpdate = false; C.decor.set(j, { o: m, base: m.matrix.clone(), n: 0 }); root.add(m);
-  });
-}
 // 階段を置く。登り切った所の床にくっつける（床が沈めば一緒に沈み、抜ければ崩れる）
 function setStairs() {
-  C.stairs = (C.stairs || []).filter(q => sound(C, q)); for (const q of C.stairs) { const e = q.end[0]; q.y1 = C.gy[e] + 1; q.off = q.beg.length ? C.gy[q.beg[0]] - C.gy[e] : 0; const m = new THREE.Mesh(stairGeometry(q, G.u), q.wood || !q.deep ? solidMat : solidMat); m.castShadow = m.receiveShadow = true; m.position.set(OX + q.x * S, (q.y1 - q.fh) * S, OZ + q.z * S); m.rotation.y = -q.r * Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false; q.m = m; q.key = q.end.find(i => !C.decor.has(i)) ?? C.near(C.x[e], C.y[e], C.z[e], 2, []).find(i => C.state[i] === 1 && !C.decor.has(i)) ?? e; if (C.decor.has(q.key)) root.remove(C.decor.get(q.key).o); C.decor.set(q.key, { o: m, base: m.matrix.clone(), n: 0, stair: q }); root.add(m); } for (const q of C.stairs) signs(q);
+  C.stairs = (C.stairs || []).filter(q => sound(C, q)); for (const q of C.stairs) { const e = q.end[0]; q.y1 = C.gy[e] + 1; q.off = q.beg.length ? C.gy[q.beg[0]] - C.gy[e] : 0; const m = new THREE.Mesh(stairGeometry(q, G.u), q.wood || !q.deep ? solidMat : solidMat); m.castShadow = m.receiveShadow = true; m.position.set(OX + q.x * S, (q.y1 - q.fh) * S, OZ + q.z * S); m.rotation.y = -q.r * Math.PI / 2; m.updateMatrix(); m.matrixAutoUpdate = false; q.m = m; q.key = q.end.find(i => !C.decor.has(i)) ?? C.near(C.x[e], C.y[e], C.z[e], 2, []).find(i => C.state[i] === 1 && !C.decor.has(i)) ?? e; if (C.decor.has(q.key)) root.remove(C.decor.get(q.key).o); C.decor.set(q.key, { o: m, base: m.matrix.clone(), n: 0, stair: q }); root.add(m); }
 }
 function dropStair(q, quiet) { C.stairs.splice(C.stairs.indexOf(q), 1); const d = C.decor.get(q.key); if (d && d.stair === q) C.decor.delete(q.key); root.remove(q.m); q.m.geometry.dispose(); if (quiet) return; const k = q.L * S / 2, X = OX + q.x * S + [1, 0, -1, 0][q.r] * k, Z = OZ + q.z * S + [0, 1, 0, -1][q.r] * k, Y = (q.y1 - q.fh / 2) * S; for (let i = 0; i < 6; i++) dust.add(X + rand(-1, 1), Y + rand(-1, 1), Z + rand(-1, 1), rand(1.4, 2.4), .5, rand(1.2, 2), rand(-.8, .8), rand(-.4, .4), rand(-.8, .8)); for (let i = 0; i < 24; i++) { const v = rand(.14, .34); chips.add(X + rand(-1, 1), Y + rand(-1, 1), Z + rand(-1, 1), rand(-1, 1), rand(-.5, 1), rand(-1, 1), v, v * .95, v * .86); } snd.metal(.5); }
 // つながっている床が抜けた階段は崩れる
@@ -317,11 +309,11 @@ async function build(j) {
   const b = B, id = j.id, q = SITES[id], st = lotOf(id), ruin = st.st === 'ruin'; let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 < (j.rush ? 45 : 5)) return; await nextFrame(); t0 = performance.now(); };
   if (b.id >= 0) { World.hideMesh(-1); World.show(b.id, true); } b.root.visible = false; b.id = id; b.ready = false; b.mark = ''; const saved = ruin ? await getLot(key(id)) : null; await rest(); let ok = null, r = null;
   within(b, () => {
-    b.chest = null; clearBuf(); const u = q.u; D.widen(q.xr); cm.wide = q.xr > 0; cm.farMat = World.farMat; cm.px = ex ? (wx(ex.x) - q.x) / q.u : pit0x(q); Object.assign(G, { u, w: q.w, brokeN: 0, n: 0, finish: false, done: !ruin, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
-    r = buildSite(plan, id, SV.gen); plan.commit(C); if (q.mega) b.chest = findSpot(C); G.dens = clamp(3300 / C.standing, .3, id ? u < .7 ? .62 : .85 : .5) * FEW; if (saved) try { ok = readLot(saved); if (ok.old || ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
+    b.chest = null; if (b.noteM) { b.root.remove(b.noteM); b.noteM.dispose(); b.noteM.geometry.dispose(); b.noteM.material.dispose(); } b.notes = b.noteM = null; clearBuf(); const u = q.u; D.widen(q.xr); cm.wide = q.xr > 0; cm.farMat = World.farMat; cm.px = ex ? (wx(ex.x) - q.x) / q.u : pit0x(q); Object.assign(G, { u, w: q.w, brokeN: 0, n: 0, finish: false, done: !ruin, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
+    r = buildSite(plan, id, SV.gen); plan.commit(C); if (q.mega) { b.chest = findSpot(C); b.notes = findNotices(C); } G.dens = clamp(3300 / C.standing, .3, id ? u < .7 ? .62 : .85 : .5) * FEW; if (saved) try { ok = readLot(saved); if (ok.old || ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
     if (ok) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !ok.up(i)) C.drop(i); if (ok.dn) C.shift(ok.dn); asIs = true; for (const p of ok.P) { const i = spawn(p[0], p[1], p[5], p[2], p[3], p[4], 0, 0, 0); if (i >= 0) { D.seed[i] = p[6]; D.fresh[i] = 0; } } asIs = false; }
   }); await rest();
-  if (ruin) { for (let k = 0; k < b.cm.chunks.length; k++) { b.cm.rebuild(k); await rest(); } b.cm.dirty.clear(); b.C.gone.length = 0; within(b, () => { setStairs(); dress(q.d, r); }); await rest(); envB.cells = b.C; for (let i = 0; i < (ok ? 24 : 110); i++) { b.D.step(envB); await rest(); } b.D.updateHeight(); within(b, () => { C.gone.length = 0; G.kg0 = ok ? ok.kg0 : remain(); G.prog = clamp(1 - remain() / G.kg0, 0, 1); }); }
+  if (ruin) { for (let k = 0; k < b.cm.chunks.length; k++) { b.cm.rebuild(k); await rest(); } b.cm.dirty.clear(); b.C.gone.length = 0; within(b, () => { setStairs(); dress(q.d, r); if (b.notes && b.notes.length) { b.noteM = noticeMesh(C, b.notes, scaleOf('hammer', q.u)); syncNotices(C, b.notes, b.noteM); root.add(b.noteM); } }); await rest(); envB.cells = b.C; for (let i = 0; i < (ok ? 24 : 110); i++) { b.D.step(envB); await rest(); } b.D.updateHeight(); within(b, () => { C.gone.length = 0; G.kg0 = ok ? ok.kg0 : remain(); G.prog = clamp(1 - remain() / G.kg0, 0, 1); }); }
   else for (const m of b.cm.chunks) m.visible = false;
   b.ready = true;
 }
@@ -474,20 +466,21 @@ export const touchIn = {
   down(e) { ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, far: 0, t: performance.now() }); if (ptr.size > 1) for (const p of ptr.values()) p.far = 99; },
   move(e) {
     const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
-    if (ptr.size >= 2) {   // 2本指: 回す・広げる
-      const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], a0 = Math.atan2(p.y - o.y, p.x - o.x), l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY; const l1 = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)); view.yaw += wrap(Math.atan2(p.y - o.y, p.x - o.x) - a0); view.zoom = clamp(view.zoom * l0 / l1, .25, 1.6); saveZoom(); return;
+    if (ptr.size >= 2) {   // 2本指: 広げる・縮めるだけ（作者の指定。回さない）
+      const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY; const l1 = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)); view.zoom = clamp(view.zoom * Math.max(20, l0) / l1, .25, 1.6); saveZoom(); return;
     }
     p.x = e.clientX; p.y = e.clientY; p.far += Math.hypot(dx, dy); if (p.far < 10) return;   // タップの小さなぶれでは回さない
     view.yaw = wrap(view.yaw - dx * .0062); view.tilt = clamp(view.tilt + dy * .004, -1.38, .95); G.looked = (G.looked || 0) + Math.abs(dx); saveZoom();
   },
-  up(e) { const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (G.hold) return; if (p && ex.kind === 'tank' && e.type !== 'pointercancel' && p.far < 10 && !G.off && !G.done) { const q = pick(e.clientX, e.clientY); ex.fire([q.x, q.y, q.z]); return; } if (!p || e.type === 'pointercancel' || p.far >= 10 || performance.now() - p.t > 400 || ex.kind !== 'man' || G.off || G.done) return; if (chestNear()) { openChest(); return; } if (ex.push) return; if (ex.tool === 'hammer') hitTap(e.clientX, e.clientY); else { faceTap(e.clientX, e.clientY); ex.jab = .25; } },
-  clear() { ptr.clear(); padUp(); }, get n() { return ptr.size + (pid === null ? 0 : 1); },
+  up(e) { const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (G.hold) return; if (!p || e.type === 'pointercancel' || p.far >= 10 || performance.now() - p.t > 400 || ex.kind !== 'man' || G.off || G.done) return; if (chestNear()) { openChest(); return; } if (ex.push) return; if (ex.tool === 'hammer') hitTap(e.clientX, e.clientY); else { faceTap(e.clientX, e.clientY); ex.jab = .25; } },
+  trim(n) { while (ptr.size > n) ptr.delete(ptr.keys().next().value); }, clear() { ptr.clear(); padUp(); }, get n() { return ptr.size + (pid === null ? 0 : 1); },
 };
 // 大槌: タップした所の高さに合わせて、振り方を選ぶ
 function hitTap(x, y) { const p = faceTap(x, y), h = p.kind === 'cell' ? (p.y - (ex.gy || 0)) / ex.K : 1; ex.swing(h > 1.6 ? 'up' : h < .7 ? 'down' : tapN++ & 1 ? 'left' : 'right'); }
 function faceTap(x, y) { const p = pick(x, y), d = Math.hypot(p.x - ex.x, p.z - ex.z); if (p.kind === 'cell' && d < 3 * ex.K && d > .2) ex.yaw = ex.track = Math.atan2(-(p.z - ex.z), p.x - ex.x); return p; }
 // ---------- 主塔の屋上の宝箱。近づいてタップか「開ける」で開く。開けている間は動けない（作者の指定） ----------
 let box = null, boxAt = null, boxT = -1; const boxK = () => scaleOf('hammer', G.u);
+export const notes = () => A.notes;
 export const chestNear = () => boxAt && !SV.chest && !G.hold && ex.kind === 'man' && !G.off && Math.hypot(ex.x - boxAt.x, ex.z - boxAt.z) < 2.3 * ex.K && Math.abs((ex.gy || 0) - boxAt.y) < .6 * ex.K;
 function openChest() { G.hold = true; boxT = 0; ex.yaw = ex.track = Math.atan2(-(boxAt.z - ex.z), boxAt.x - ex.x); SV.chest = 1; SV.own.tank = SV.own.tank ?? 0; touch(); snd.metal(.6); snd.clank(); buzz(30); }
 export const release = () => { G.hold = false; };
@@ -615,6 +608,13 @@ function drawCracks() { let n = 0; for (const w of cracks) { if (!w.m) continue;
 
 // ---------- 描画への反映 ----------
 const mI = new THREE.Matrix4(), mC = new THREE.Matrix4(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+let drawN = 0;
+// 戦車の照準: いま砲が向いている先に、小さく薄い輪と十字を出す
+const sightM = (() => { const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: 0xfff4dc, transparent: true, opacity: .5, depthTest: false, depthWrite: false, fog: false }); g.add(new THREE.Mesh(new THREE.RingGeometry(.86, 1, 40), m), new THREE.Mesh(new THREE.CircleGeometry(.1, 12), m)); for (let k = 0; k < 4; k++) { const t = new THREE.Mesh(new THREE.PlaneGeometry(.42, .1), m), a = k * Math.PI / 2; t.position.set(Math.cos(a) * 1.25, Math.sin(a) * 1.25, 0); t.rotation.z = a; g.add(t); } g.traverse(o => { o.renderOrder = 9; }); g.visible = false; scene.add(g); return g; })();
+function tankAim(mode) {
+  const on = sightM.visible = mode === 'site' && ex.kind === 'tank' && !G.off && !G.done && !G.hold; if (!on) return; const o = ex.muzzle(), d = ex.dir(), O = { x: o[0], y: o[1], z: o[2] }; v3.set(d[0], d[1], d[2]); let t = C.standing ? C.raycast(O, v3, 260) : -1; const g = d[1] < -.01 ? (.05 - o[1]) / d[1] : -1; if (g > 0 && (t <= 0 || g < t)) t = g; if (t <= 0) t = 90; vv.set(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t);
+  const k = camera.position.distanceTo(vv) * Math.tan(camera.fov * Math.PI / 360) / view.h * 2; sightM.position.copy(vv); sightM.quaternion.copy(camera.quaternion); sightM.scale.setScalar(k * 13);
+}
 const ring = new THREE.Mesh(new THREE.RingGeometry(.8, 1, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .55, depthTest: false, depthWrite: false, fog: false })); ring.renderOrder = 9; ring.visible = false; scene.add(ring);
 const marks = new THREE.InstancedMesh(new THREE.ConeGeometry(.16, .4, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: 0xffc93c, depthTest: false }), 240); marks.count = 0; marks.frustumCulled = false; marks.renderOrder = 8; scene.add(marks);
 let skyT = 20, seeing = false, seeN = 0;
@@ -654,7 +654,7 @@ function under() {
   const p = plumb.geometry.attributes.position; p.setXYZ(0, x, y0, z); p.setXYZ(1, x, y, z); p.needsUpdate = true; return { x, y: y + .05, z };
 }
 export function draw(dt, time, mode = 'site') {
-  drawRubble(); drawCracks(); hideDecor(mode); cm.update(3);
+  drawRubble(); drawCracks(); hideDecor(mode); if (A.noteM && !G.done && drawN++ % 6 === 0) syncNotices(C, A.notes, A.noteM, inside ? cutAt : null, ex.x); tankAim(mode); cm.update(3);
   for (const I of C.islands) if (C.decor.size) { let has = false; for (const i of I.cells) { const d = C.decor.get(i); if (d) { if (!has) { has = true; mI.compose(vv.set(I.p[0], I.p[1], I.p[2]), qq.set(I.q[0], I.q[1], I.q[2], I.q[3]), one).multiply(mC.makeTranslation(-I.c[0], -I.c[1], -I.c[2])); } d.o.matrix.multiplyMatrices(mI, d.base); } } }
   stage.flush(); if (D.na || C.islands.length || ex.speed > .1) skyT = 14; if (skyT-- > 0) sky.step(C, D);   // 動きが収まったら光の計算も休む
   { const q = 1 / ex.K / (ex.kind === 'man' ? (ex.push ? .22 : .1) : 1); machineShadow(ex.x, ex.z, Math.cos(ex.track) * q, Math.sin(ex.track) * q); } if (autos[0]) machineShadow(autos[0].x, autos[0].z, Math.cos(autos[0].track) / autos[0].K, Math.sin(autos[0].track) / autos[0].K, 1); else machineShadow(999, 999, 1, 0, 1);

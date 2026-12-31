@@ -226,7 +226,7 @@ export const touchIn = {
     ptr.delete(e.pointerId); if (!one || one.id !== e.pointerId) return; const o = one; one = null; if (ghost) ghost.visible = false; if (multi || o.k === 'pan' || e.type === 'pointercancel' || !mode) { hover(null); return; } survey(); const x = o.k === 'tap' ? o.x : e.clientX, y = o.k === 'tap' ? o.y : e.clientY, t = tile(x, y);
     if (mode === 'belt') belt(t); else if (mode === 'del') { for (const [a, b] of o.set ? o.set.values() : [t]) rub([a, b]); commit(); hover(null); } else { hover(null); gear_(x, y); }
   },
-  clear() { ptr.clear(); multi = false; cancel(); }, get n() { return ptr.size; },
+  trim(n) { while (ptr.size > n) ptr.delete(ptr.keys().next().value); if (!ptr.size) multi = false; }, clear() { ptr.clear(); multi = false; cancel(); }, get n() { return ptr.size; },
 };
 // ---------- おまかせ配線: 瓦礫と建物の多い所を選び、回収口か今あるラインまで最短でつなぐ ----------
 function plan() {

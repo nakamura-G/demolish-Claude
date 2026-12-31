@@ -13,7 +13,7 @@ export const setUnit = u => { U.uU.value = u; };
 // 重機と視点の間をふさぐ建物を、網目状に透かす。
 // 透かす素材(see=true)はiPhoneのGPUでとても重い（隠れた所を描かずに済ませる仕組みが効かなくなる）ので、本当に隠れている間だけ使う
 export const seeThrough = (x, y, z) => U.uSee.value.set(x, y, z);
-const SEE = `{ vec3 sd=cameraPosition-uSee; float sl=length(sd); sd/=sl; vec3 sp=vWp-uSee; float st=dot(sp,sd); if(st>2.2){ float sr=length(sp-sd*st), sa=max(smoothstep(3.6,5.6,sr),0.); if(sl-st<10.) sa=min(sa,smoothstep(5.,10.,sl-st)); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
+const SEE = `{ float sk=min(1.,2.6/uU); vec3 sd=(cameraPosition-uSee)/sk; float sl=length(sd); sd/=sl; vec3 sp=(vWp-uSee)/sk; float st=dot(sp,sd); if(st>2.2){ float sr=length(sp-sd*st), sa=max(smoothstep(3.6,5.6,sr),0.); if(sl-st<10.) sa=min(sa,smoothstep(5.,10.,sl-st)); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
 // むら模様（R=なめらかな1段, G=3段重ね）。毎画素で計算すると重いので先に作っておく
 function noiseTex() {
   const n = 256, d = new Uint8Array(n * n * 2), lat = (k, s) => { const a = new Float32Array(k * k); let v = s; for (let i = 0; i < k * k; i++) { v = v * 16807 % 2147483647; a[i] = v / 2147483647; } return (x, y) => { x *= k; y *= k; const X = Math.floor(x), Y = Math.floor(y); let f = x - X, g = y - Y; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g); const q = (i, j) => a[(i % k) + (j % k) * k]; return (q(X, Y) * (1 - f) + q(X + 1, Y) * f) * (1 - g) + (q(X, Y + 1) * (1 - f) + q(X + 1, Y + 1) * f) * g; }; };

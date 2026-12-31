@@ -29,7 +29,7 @@ export class Worker {
   setTool(t) { this.tool = t; this.setPush(this.push); }
   // 手で運ぶ: 近い瓦礫から両腕に抱える（積む処理は play.js の carrying。リヤカーと同じ）
   get bed() { return HAND; }
-  slot(k) { const a = k % 3, b = k / 3 | 0, r = i => (Math.sin(k * 12.9 + i * 78.2) * 43758.5 % 1) * .05; return [.12 * this.K + (a === 1 ? .1 : 0) + r(1), b * .36 + r(2), (a === 1 ? 0 : a ? 1 : -1) * (.36 - b * .06) + r(3)]; }
+  slot(k) { const g = this.f || 1, a = k % 3, b = k / 3 | 0, r = i => (Math.sin(k * 12.9 + i * 78.2) * 43758.5 % 1) * .05; return [.12 * this.K + ((a === 1 ? .1 : 0) + r(1)) * g, (b * .36 + r(2)) * g, ((a === 1 ? 0 : a ? 1 : -1) * (.36 - b * .06) + r(3)) * g]; }
   scoop() { } dump() { if (this.hands && this.held && this.mode === 'open') { this.mode = 'dump'; this.modeT = 0; } }
   syncPose() { const P = this.pose, r = (this.hands ? .34 : this.push ? .62 : .9) * this.K; P.yaw = this.yaw; P.c = 0; P.x = this.x + Math.cos(this.yaw) * r; P.z = this.z - Math.sin(this.yaw) * r; P.y = this.hands ? 1.0 * this.K + (this.gy || 0) : this.push ? this.y * this.K : 60; finishPose(P); }
   // 指を払った向きに一振り。振っている途中なら、次の一振りとして1つだけ覚える

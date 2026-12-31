@@ -1,6 +1,6 @@
 // 進行。題字 → 現場 / 建設 / 見渡す を、同じ1つの世界の中で行き来する（画面の切り替えはない）
 import * as THREE from 'three';
-import { $, canvas, renderer, scene, camera, clamp, view, resize, Q, quality, snd, stage, sky, dust, chips, look, camF, frameOf, sunAt } from './core.js';
+import { $, canvas, renderer, scene, camera, clamp, view, resize, Q, quality, snd, stage, sky, dust, chips, look, camF, frameOf, sunAt, camAt, setCamAt, saveZoom } from './core.js';
 import { SV, first, on, emit, flush, touch, lotOf, earn, adopt } from './state.js';
 import * as World from './world.js';
 import * as Play from './play.js';
@@ -65,7 +65,7 @@ function keyStick() { if (sid !== null) return; const x = (keys.KeyD || keys.Arr
 // ---------- 最小限の案内。やってみせた事は出さない ----------
 const T = { i: -1, n: 0, t: 0 }, STEPS = [
   { k: 'move', cls: 'man', text: '<b>左下</b>を倒して、廃屋へ歩く', ok: () => Play.G.moved > 1.2 }, { k: 'look', cls: 'man', text: '<b>右側</b>をスライドすると、見る向きが変わる', ok: () => (Play.G.looked || 0) > 60 }, { k: 'swing2', cls: 'man', text: '壁に近づいて<b>タップ</b>すると、大槌で殴る', ok: () => Play.G.brokeN > 24 }, { k: 'push', cls: 'man', text: '瓦礫がたまったら<b>右下のボタン</b>。近づくと瓦礫を集められる', ok: () => Play.ex.push }, { k: 'pit', cls: 'man', text: '集めた瓦礫を、縞の<b>回収口</b>へ入れる', ok: () => Play.G.n > 5 }, { k: 'line', cls: 'man', text: '右上の<b>コンベア</b>で回収口までつなぐと、のせるだけで勝手に運ぶ', ok: () => Line.count() > 0 || T.t > 12 }, { k: 'loop', cls: 'man', text: '<b>壊す</b>を押すと大槌に戻る。お金がたまったら新しい道具へ', ok: () => T.t > 6 },
-  { k: 'arm2', cls: 'exc', text: '右の<b>アーム</b>を上で伸ばし、下で引き、左右で振る。当たった所が壊れる', ok: () => Play.G.brokeN - T.n > 40 }, { k: 'scoop', cls: 'exc', text: '瓦礫も手前に引いて集め、<b>すくう</b>。回収口の近くで<b>投入</b>', ok: () => Play.ex.mode === 'dump' },
+  { k: 'arm3', cls: 'exc', text: '右の<b>アーム</b>を倒した向きへ、腕が伸びる。戻すと手前に引く。当たった所が壊れる', ok: () => Play.G.brokeN - T.n > 40 }, { k: 'scoop', cls: 'exc', text: '瓦礫も手前に引いて集め、<b>すくう</b>。回収口の近くで<b>投入</b>', ok: () => Play.ex.mode === 'dump' },
   { k: 'load', cls: 'ldr', text: '走るだけで瓦礫がたまる。<b>すくう</b>→ 回収口で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'car', cls: 'car', text: '瓦礫に<b>近づくだけ</b>で荷台に積まれる。回収口かコンベアの前で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'doz', cls: 'doz', text: '押して、そのまま<b>回収口</b>へ流し込む', ok: () => Play.G.popN > 8 }, { k: 'ball', cls: 'crn', text: '右の<b>アーム</b>で腕先を振ると、鉄球が遅れて突っ込む。左右に大きく', ok: () => Play.G.brokeN - T.n > 60 },
 ];
 function teach() { T.i = -1; } on('help', () => { SV.seen = {}; T.i = -1; touch(); });
@@ -73,6 +73,13 @@ function teaching(dt) {
   if (busy || fl || UI.open_() || Play.G.done || Play.G.off) return; const G = Play.G; if (Play.ex.moving) G.moved = (G.moved || 0) + dt; const s = STEPS[T.i]; if (s) { T.t += dt; if (TOOL[SV.tool].cls !== s.cls) { T.i = -1; return; } if (s.ok()) { SV.seen[s.k] = 1; touch(); T.i = -1; T.t = 0; $('hint').classList.remove('on'); T.gap = .6; } else if (T.t % 9 < dt) UI.say(s.text, 8.4); return; }
   if ((T.gap = (T.gap || 0) - dt) > 0) return; const n = STEPS.findIndex(q => q.cls === TOOL[SV.tool].cls && !SV.seen[q.k]); if (n < 0) return; T.i = n; T.t = 0; T.n = G.brokeN; UI.say(STEPS[n].text, 8.4);
 }
+
+// ---------- カメラの位置。主人公を、画面の好きな所までスライドで動かす ----------
+{ const box = $('camset'), P = new Map(); on('camset', () => { if (mode !== 'site' || busy || tour) return; view.tilt = 0; $('hint').classList.remove('on'); document.body.classList.add('camset'); box.hidden = false; }); const end = () => { P.clear(); setCamAt(...camAt(), true); saveZoom(); box.hidden = true; document.body.classList.remove('camset'); UI.toolView(); UI.hud(); };
+  box.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); try { box.setPointerCapture(e.pointerId); } catch (_) { } P.set(e.pointerId, [e.clientX, e.clientY]); });
+  box.addEventListener('pointermove', e => { const p = P.get(e.pointerId); if (!p) return; const o = [...P.entries()].find(q => q[0] !== e.pointerId), l0 = o && Math.hypot(p[0] - o[1][0], p[1] - o[1][1]), dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; view.glide = .3; if (o) { view.zoom = clamp(view.zoom * l0 / Math.max(20, Math.hypot(p[0] - o[1][0], p[1] - o[1][1])), .25, 1.6); return; } const c = camAt(); setCamAt(c[0] + dx / view.w, c[1] + dy / view.h); });
+  for (const t of ['pointerup', 'pointercancel']) box.addEventListener(t, e => P.delete(e.pointerId)); addEventListener('touchend', e => { if (!e.touches.length) P.clear(); }, { passive: true });
+  $('camOk').onclick = () => { snd.tick(); end(); }; $('camBack').onclick = () => { snd.tick(); setCamAt(0, 0); view.zoom = 1; }; }
 
 // ---------- ループ ----------
 let last = 0, acc = 0, rf = 0, manual = false, calmT = 0, skip = 0, fN = 0, fT = 0, uiT = 0, saveT = 0, titleT = 0; const perf = { phys: 0, sync: 0, draw: 0 };

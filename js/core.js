@@ -24,22 +24,27 @@ sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalB
 export const M = makeMaterials(), aoSky = new Sky(), stage = new Stage(scene, M, AS), dust = new Dust(scene, 260), chips = new Chips(scene, 520), snd = new Sound(); export { aoSky as sky };
 
 // ---------- 視点 ----------
-export const view = { yaw: 0, zoom: clamp(+store.get('kaitai2.zoom') || 1, .25, 1.6), pitch: .56, base: .56, tilt: 0, u: 1, floor: null, glide: 0, w: 1, h: 1, shake: 1, trauma: 0, dist: 40 }, camF = new THREE.Vector3(1e9, 0, 0); const camV = new THREE.Vector3();
+export const view = { yaw: 0, zoom: clamp(+store.get('kaitai2.zoom') || 1, .25, 1.6), pitch: .56, base: .56, tilt: 0, sh: [0, 0], shK: '', u: 1, floor: null, glide: 0, w: 1, h: 1, shake: 1, trauma: 0, dist: 40 }, camF = new THREE.Vector3(1e9, 0, 0); const camV = new THREE.Vector3();
 export const saveZoom = () => store.set('kaitai2.zoom', view.zoom.toFixed(2));
 export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = view.w < view.h ? 52 : 50;   // 横画面でも、奥の巨大廃墟が画面の上に入る広さ
   camera.updateProjectionMatrix(); }
 // (x,z) を画面の手前側に置き、その先に街と地平線が入るように映す。need: 横に何単位映すか, lead: 先へどれだけ寄せるか。flat=true は見下ろすだけ（工場・見渡し）
 export function look(dt, x, y, z, need, lead = 1, side = 0, flat = false) {
-  view.pitch += (clamp(view.base + view.tilt, .2, 1.35) - view.pitch) * Math.min(1, dt * 4);
-  const portrait = view.w < view.h, t = Math.tan(camera.fov * Math.PI / 360), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), E = view.pitch; if (!portrait) need *= 2.7;
+  view.pitch += (clamp(view.base + (flat ? clamp(view.tilt, -.4, .5) : view.tilt), flat ? .2 : -1, 1.35) - view.pitch) * Math.min(1, dt * 7);
+  const portrait = view.w < view.h, t = Math.tan(camera.fov * Math.PI / 360), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), E = Math.max(.12, view.pitch), up = E - view.pitch;   // これ以上カメラを下げられない所からは、その場で上を見上げる
+   if (!portrait) need *= 2.7;
   const dist = need / (2 * t * camera.aspect) * view.zoom, ahead = .09 * need * view.zoom * lead; view.dist = dist; camV.set(x - sy * ahead + cy * side, y, z - cy * ahead - sy * side); if (camF.x > 1e8) camF.copy(camV); view.glide = Math.max(0, view.glide - dt); camF.lerp(camV, 1 - Math.exp(-dt * (view.glide ? 4 : 11)));
-  const h = Math.sin(E) * dist, r = Math.cos(E) * dist, q = clamp((E - .66) / .5, 0, 1), P = E - (flat ? 0 : (portrait ? .17 : .22) * (1 - q * q * (3 - 2 * q))); camera.position.set(camF.x + sy * r, camF.y + h, camF.z + cy * r); if (view.floor) { const g = view.floor(camera.position.x, camera.position.z) + dist * .09; if (camera.position.y < g) camera.position.y = g; }
-  camera.rotation.set(-P, view.yaw, 0, 'YXZ'); frameOf(dist);
+  const h = Math.sin(E) * dist, r = Math.cos(E) * dist, q = clamp((E - .66) / .5, 0, 1), P = E - (flat ? 0 : (portrait ? .17 : .22) * (1 - q * q * (3 - 2 * q))) - up; camera.position.set(camF.x + sy * r, camF.y + h, camF.z + cy * r); if (view.floor) { const g = view.floor(camera.position.x, camera.position.z) + dist * .09; if (camera.position.y < g) camera.position.y = g; }
+  camera.rotation.set(-P, view.yaw, 0, 'YXZ'); frameOf(dist, !flat);
   if (!calm && view.shake && view.trauma > .05) { const k = view.trauma * view.trauma * [0, .0022, .006, .0135][view.shake] * dist, q2 = performance.now() * .001; camera.position.x += Math.sin(q2 * 27) * k; camera.position.y += Math.sin(q2 * 33 + 2) * k; }
   camera.updateMatrixWorld();
 }
+// 主人公を画面のどこに映すか（人が選ぶ。縦画面と横画面で別々に覚える）。絵をずらすだけで、遠近は変えない
+const CK = 'kaitai2.cam', camP = (() => { try { const v = JSON.parse(store.get(CK) || '{}'); return { p: v.p || [0, 0], l: v.l || [0, 0] }; } catch (e) { return { p: [0, 0], l: [0, 0] }; } })(), way = () => view.w < view.h ? 'p' : 'l';
+export const camAt = () => camP[way()], setCamAt = (x, y, save) => { camP[way()] = [clamp(x, -.38, .38), clamp(y, -.45, .2)]; if (save) store.set(CK, JSON.stringify(camP)); };
+function lens(own) { const t = own ? camAt() : [0, 0], s = view.sh; for (const k of [0, 1]) { const d = t[k] - s[k]; s[k] = Math.abs(d) < .001 ? t[k] : s[k] + d * .25; } const key = s[0] + ',' + s[1] + ',' + view.w + ',' + view.h; if (key === view.shK) return; view.shK = key; if (s[0] || s[1]) camera.setViewOffset(view.w, view.h, -s[0] * view.w, -s[1] * view.h, view.w, view.h); else camera.clearViewOffset(); }
 // 見える奥行きと、かすみ方。どの敷地の縮尺でも同じ見え方にそろえる
-export function frameOf(dist) { const n = view.cut || clamp(dist * .05, .25, 12), f = 7600 / view.u; if (Math.abs(camera.near - n) > n * .02 || camera.far !== f) { camera.near = n; camera.far = f; camera.updateProjectionMatrix(); } view.fk = (view.fk ?? 1) + (clamp(Math.pow(view.u, -.42), .42, 1) - (view.fk ?? 1)) * .03; scene.fog.density = .00052 * view.u * view.fk; }
+export function frameOf(dist, own) { lens(own); const n = view.cut || clamp(dist * .05, .06, 12), f = 7600 / view.u; if (Math.abs(camera.near - n) > n * .02 || camera.far !== f) { camera.near = n; camera.far = f; camera.updateProjectionMatrix(); } view.fk = (view.fk ?? 1) + (clamp(Math.pow(view.u, -.42), .42, 1) - (view.fk ?? 1)) * .03; scene.fog.density = .00052 * view.u * view.fk; }
 
 // ---------- 画質の自動調整 ----------
 // 重い端末では細かさを下げる。効き目がなければ（30コマ制限の省電力モードなど）元に戻して、それ以上は下げない。決まった細かさは次の起動でも使う

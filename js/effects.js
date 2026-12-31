@@ -22,7 +22,7 @@ export class Dust {
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; scene.add(this.mesh);
   }
   add(x, y, z, size, alpha, life, vx = 0, vy = .4, vz = 0, red = 0) {
-    const i = this.i = (this.i + 1) % this.max;
+    const q = this.k || 1; size *= q; vx *= q; vy *= q; vz *= q; const i = this.i = (this.i + 1) % this.max;
     this.pos.set([x, y, z, size], i * 4); this.vel.set([vx, vy, vz], i * 3); this.life[i * 2] = 0; this.life[i * 2 + 1] = life; this.base[i * 2] = size; this.base[i * 2 + 1] = alpha; this.dat[i * 4 + 1] = red; this.dat[i * 4 + 3] = Math.random();
   }
   update(dt) {
@@ -44,10 +44,11 @@ export class Chips {   // 計算の軽い飾りの小片（ガラスや砂粒）
     const g = this.g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.c, 3));
     this.o = new THREE.Points(g, new THREE.PointsMaterial({ size: .075, vertexColors: true })); this.o.frustumCulled = false; scene.add(this.o);
   }
-  add(x, y, z, vx, vy, vz, r, g, b) { const i = this.i = (this.i + 1) % this.max; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.c.set([r, g, b], i * 3); this.t[i] = 1.6 + Math.random(); this.g.attributes.color.needsUpdate = true; }
+  size(k) { if (this.k === k) return; this.k = k; this.o.material.size = .075 * k; }
+  add(x, y, z, vx, vy, vz, r, g, b) { const q = this.k || 1; vx *= q; vy *= q; vz *= q; const i = this.i = (this.i + 1) % this.max; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.c.set([r, g, b], i * 3); this.t[i] = 1.6 + Math.random(); this.g.attributes.color.needsUpdate = true; }
   update(dt) {
     let any = false;
-    for (let i = 0; i < this.max; i++) { if (this.t[i] <= 0) continue; any = true; const k = i * 3; this.t[i] -= dt; if (this.t[i] <= 0) { this.p[k + 1] = -50; continue; } this.v[k + 1] -= 11 * dt; this.p[k] += this.v[k] * dt; this.p[k + 1] += this.v[k + 1] * dt; this.p[k + 2] += this.v[k + 2] * dt; if (this.p[k + 1] < .03) { this.p[k + 1] = .03; this.v[k + 1] *= -.3; this.v[k] *= .6; this.v[k + 2] *= .6; } }
+    for (let i = 0; i < this.max; i++) { if (this.t[i] <= 0) continue; any = true; const k = i * 3; this.t[i] -= dt; if (this.t[i] <= 0) { this.p[k + 1] = -50; continue; } this.v[k + 1] -= 11 * (this.k || 1) * dt; this.p[k] += this.v[k] * dt; this.p[k + 1] += this.v[k + 1] * dt; this.p[k + 2] += this.v[k + 2] * dt; if (this.p[k + 1] < .03) { this.p[k + 1] = .03; this.v[k + 1] *= -.3; this.v[k] *= .6; this.v[k + 2] *= .6; } }
     if (any) this.g.attributes.position.needsUpdate = true;
   }
 }

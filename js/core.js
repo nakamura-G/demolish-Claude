@@ -25,8 +25,11 @@ export const M = makeMaterials(), aoSky = new Sky(), stage = new Stage(scene, M,
 
 // ---------- 視点 ----------
 export const view = { yaw: 0, zoom: clamp(+store.get('kaitai2.zoom') || 1, .25, 1.6), pitch: .56, base: .56, tilt: 0, sh: [0, 0], shK: '', u: 1, floor: null, glide: 0, w: 1, h: 1, shake: 1, trauma: 0, dist: 40 }, camF = new THREE.Vector3(1e9, 0, 0); const camV = new THREE.Vector3();
+const baseFov = () => view.w < view.h ? 52 : 50;
+// 工場の編集（望遠）から戻る時に、画角をなめらかに戻す
+export function backFov(dt) { const f = baseFov(); if (camera.fov === f) return; camera.fov = Math.abs(camera.fov - f) < .1 ? f : camera.fov + (f - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
 export const saveZoom = () => store.set('kaitai2.zoom', view.zoom.toFixed(2));
-export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = view.w < view.h ? 52 : 50;   // 横画面でも、奥の巨大廃墟が画面の上に入る広さ
+export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = baseFov();   // 横画面でも、奥の巨大廃墟が画面の上に入る広さ
   camera.updateProjectionMatrix(); }
 // (x,z) を画面の手前側に置き、その先に街と地平線が入るように映す。need: 横に何単位映すか, lead: 先へどれだけ寄せるか。flat=true は見下ろすだけ（工場・見渡し）
 export function look(dt, x, y, z, need, lead = 1, side = 0, flat = false) {

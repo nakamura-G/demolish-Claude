@@ -84,17 +84,34 @@ export const siteAt = (x, z, pad = 0) => { for (const q of SITES) if (Math.abs(x
 // ---------- トラックの通り道 ----------
 // 幹線に接していない敷地は、手前の敷地の端を通って入る
 const VIA = { 6: ['eki'], 8: ['hw'], 9: ['hw', [-44.5, -62], [-44.5, -100]], 10: ['hw', [-44.5, -62], [-44.5, -146]], 14: ['ind'], 15: ['ind', [78, -228], [79, -262]], 18: ['ind', [78, -228], [80, -290], [84, -318]], 16: ['port'], 19: ['port', [-93, -258], [-94, -314]], 22: ['port', [-93, -258], [-94, -346], [-94, -376]], 27: [[TWX - 24, ZF], [MEGAP.x - 84 * MU, ZF]] };
-viaCaps();
 const mainAt = z => { const P = ROADS[0].pts; let b = 0; for (let i = 0; i < P.length; i++) if (Math.abs(P[i][1] - z) < Math.abs(P[b][1] - z)) b = i; return b; };
 function branch(id) {   // [幹線の番号, 幹線から敷地の門までの点の列]
   const q = SITES[id], v = VIA[id], M0 = ROADS[0].pts; if (v) { const o = []; let i = M0.length - 1; for (const p of v) if (typeof p === 'string') { const R = ROADS.find(r => r.id === p).pts; i = mainAt(R[0][1]); o.push(...R.slice(1)); } else o.push(p); const l = o[o.length - 1], h = q.u * 18.5; o.push([clamp(l[0], q.x - h, q.x + h), clamp(l[1], q.z - h, q.z + h)]); return [i, o]; }
   const z = clamp(q.z + q.half * .5, -662, 20), i = mainAt(z), s = Math.sign(M0[i][0] - q.x) || 1; return [i, [[q.x + s * q.u * 18.5, z]]];
 }
+// 幹線に面した敷地: 道から門までを必ずつなぐ（道の幅の外にすき間があると、入ることも出ることもできない）
+viaCaps(); for (const q of SITES) if (!VIA[q.id]) { const [i, [g]] = branch(q.id), a = ROADS[0].pts[i]; caps.push([a[0], a[1], g[0], g[1], clamp(q.u * 5, 5, 26), q.need, false]); }
 // from=-1 は街の外（手前）。side: 左側通行のずらし
 export function route(from, to, side = .5) {
   const M0 = ROADS[0].pts, [ib, pb] = branch(to), [ia, pa] = from < 0 ? [0, []] : branch(from), P = [...pa.slice().reverse()], st = ib >= ia ? 1 : -1; for (let i = ia; i !== ib + st; i += st) P.push([M0[i][0], M0[i][1]]); P.push(...pb); const n = P.length;
   return P.map((p, i) => { if (i === n - 1) return p; const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [p[0] + (b[1] - a[1]) / l * side, p[1] - (b[0] - a[0]) / l * side]; });
 }
+
+// ---------- 工場の土地。2mのマスで、更地はどこでも、道の上は高架だけ ----------
+export const TILE = 2; const kinds = new Map(), rowCaps = new Map(), hts = new Map(); let kindKey = '', isClear = () => false, kindN = 0;
+export const lotTiles = q => q.tiles || (q.tiles = [Math.ceil((q.cx - q.hx + .9) / TILE - .5), Math.ceil((q.z - q.half + .9) / TILE - .5), Math.floor((q.cx + q.hx - .9) / TILE - .5), Math.floor((q.z + q.half - .9) / TILE - .5)]);
+export function setLand(n, clear) { const k = n + ':' + SITES.map(q => clear(q.id) ? 1 : 0).join(''); if (k === kindKey) return false; kindKey = k; kindN = n; isClear = clear; kinds.clear(); return true; }
+// 0 = 使えない、1000 = 道など（高架だけ）、1+id = 更地
+export function landAt(gx, gz) {
+  const k = gx * 16384 + gz; let v = kinds.get(k); if (v !== undefined) return v; v = 0; const x = (gx + .5) * TILE, z = (gz + .5) * TILE; let no = false;
+  for (const q of SITES) { const d = rectDist(q, x, z); if (d > 1.6) continue; if (!isClear(q.id)) { no = true; break; } const t = lotTiles(q); if (gx >= t[0] && gx <= t[2] && gz >= t[1] && gz <= t[3]) { v = 1 + q.id; break; } v = 1000; }
+  if (no) v = 0; else if (!v) { let L = rowCaps.get(gz); if (!L) { L = caps.filter(c => z > Math.min(c[1], c[3]) - c[4] && z < Math.max(c[1], c[3]) + c[4]); rowCaps.set(gz, L); } for (const c of L) { if (kindN < c[5] || c[6]) continue; const bx = c[2] - c[0], bz = c[3] - c[1], t = clamp(((x - c[0]) * bx + (z - c[1]) * bz) / (bx * bx + bz * bz || 1), 0, 1); if (Math.hypot(x - c[0] - bx * t, z - c[1] - bz * t) < c[4] - .4) { v = 1000; break; } } }
+  kinds.set(k, v); return v;
+}
+// 高さ（4mおきに計って、間はなめらかに）。敷地の中は平ら
+const node = (i, j) => { const k = i * 8192 + j; let v = hts.get(k); if (v === undefined) hts.set(k, v = ground(i * 4, j * 4)); return v; };
+export function hgt(x, z) { for (const q of SITES) if (rectDist(q, x, z) < .1) return q.y; const X = x / 4, Z = z / 4, i = Math.floor(X), j = Math.floor(Z), f = X - i, g = Z - j; return (node(i, j) * (1 - f) + node(i + 1, j) * f) * (1 - g) + (node(i, j + 1) * (1 - f) + node(i + 1, j + 1) * f) * g; }
+export const onPave = (x, z) => { for (const R of ROADS) if (z > R.pts[0][1] - 4000 && seg(x, z, R.pts)[0] < R.w(z) + .6) return true; return false; };
 
 // ---------- 大地の形 ----------
 const steps = (a, b, fn) => { const o = [a]; while (o[o.length - 1] < b) o.push(o[o.length - 1] + fn(o[o.length - 1])); return o; };

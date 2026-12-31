@@ -146,9 +146,11 @@ export function setTool(id, silent) {
   tool = SV.tool = id; touch(); if (t.cls === 'man') m.snow = snowOn(); if (t.cls === 'car') m.bonus = 1; size(m, scaleOf(id, G.u)); m.power = t.pow || 1; m.fly = []; if (t.cls === 'man') { m.tool = id; SV.manTool = id; } if (m !== old) { const x = old ? old.x : 0, z = old ? old.z : 11, yaw = old ? old.yaw : Math.PI / 2; if (old) scene.remove(old.root, ...(old.extra || [])); scene.add(m.root, ...(m.extra || [])); ex = m; m.reset(x, z); m.yaw = yaw; if (m.kind !== 'exc' && m.kind !== 'crn') m.track = yaw; if (!G.off) roomFor(m); if (m.kind === 'crn') m.reset(m.x, m.z); m.gy = old ? old.gy : 0; m.syncPose(); copyPose(m.prev, m.pose); } else if (m.kind === 'man') m.setTool(id);
   aim = null; G.auto = false; input.lift = 0; input.target = null; cur.p = null; if (ex.kind === 'man') { ex.mode = 'open'; ex.wait = null; ex.setPush(false); } G.load = { n: 0, mass: 0, value: 0 }; refit(); view.glide = 1; if (!silent) { for (let k = 0; k < 14; k++) { const a = k * .45; dust.add(m.x + Math.cos(a) * m.hx, .3, m.z + Math.sin(a) * m.hx, rand(1, 2) * m.K, .4, 1.4, Math.cos(a) * 2, .4, Math.sin(a) * 2); } snd.clank(); } emit('tool', id);
 }
+// 工場の設備と重なっていたら、近くの空いた所へ出す
+export function unstick() { if (ex && !G.off) roomFor(ex); }
 // 乗り換えた時に、建物や回収口と重ならない所へ置く
 function roomFor(m) {
-  const W = (m.clear || m.body[0][1]) + .2, ok = (x, z) => { if (x < W - 20.4 || x > 20.4 - W + D.xr || Math.abs(z) > 20.4 - W) return false; if (pit.dist(x, z) < W + .3) return false; if (!C.standing) return true; near2.length = 0; C.near(x, 1, z, W + .4, near2); return !near2.some(k => C.gy[k] * S < 2.6 && C.type[k] !== T.WIN && !C.isStub(k)); };
+  const W = (m.clear || m.body[0][1]) + .2, ok = (x, z) => { if (x < W - 20.4 || x > 20.4 - W + D.xr || Math.abs(z) > 20.4 - W) return false; if (!G.done && pit.dist(x, z) < W + .3) return false; for (const q of env.solids) if (Math.hypot(Math.max(0, Math.abs(x - q[0]) - q[2]), Math.max(0, Math.abs(z - q[1]) - q[3])) < W) return false; if (!C.standing) return true; near2.length = 0; C.near(x, 1, z, W + .4, near2); return !near2.some(k => C.gy[k] * S < 2.6 && C.type[k] !== T.WIN && !C.isStub(k)); };
   if (ok(m.x, m.z)) return; for (let R = .8; R < 34; R += .8) for (let a = 0; a < 16; a++) { const x = m.x + Math.cos(a * .3927) * R, z = m.z + Math.sin(a * .3927) * R; if (ok(x, z)) { m.x = x; m.z = z; return; } } m.x = pit.x - 12.6; m.z = 13;
 }
 export function syncAutos() { const n = gear('auto'); while (autos.length < n) { const m = new Loader(M, { bid: 2 + autos.length, speed: 5.2, paint: paintOf('long') }); m.on = true; m.ai = { s: 0, t: 0, x: 0, z: 0 }; m.inp = { move: { x: 0, z: 0 }, lift: 0, target: null }; autos.push(m); if (G.on) { scene.add(m.root); placeAuto(m, autos.length - 1); } } if (G.on && ex) refit(); }
@@ -293,7 +295,8 @@ function checkStairs() { for (const q of [...C.stairs]) { const e = q.end, s0 = 
 function clearBuf() { for (const d of C.decor.values()) root.remove(d.o); for (const I of [...C.islands]) if (I.mesh) root.remove(I.mesh); for (const q of C.stairs || []) q.m && q.m.geometry.dispose(); C.reset(); C.stairs = []; D.clear(); NS.fill(0); }
 // 巨大廃墟は5つの区間を合わせて1つの建物。進み具合も合計で出す
 export const boss = () => { let p = 0, n = 0; for (const q of SITES) if (q.mega) { const s = lotOf(q.id); p += s.st !== 'ruin' ? 1 : q.id === G.id && G.on ? G.prog : s.p || 0; n++; } return p / n; };
-const roam = () => SV.dbgAll ? 99 : cleared();   // デバッグで巨大廃墟へ飛んだ後は、どの敷地にも入れる
+const pileOf = id => SV.pile[id] || (SV.pile[id] = [0, 0, 0, 0, 0]);   // 回収口に入れて、工場のトラックを待っている瓦礫
+export const roam = () => SV.dbgAll ? 99 : cleared();   // デバッグで巨大廃墟へ飛んだ後は、どの敷地にも入れる
 export const cleared = () => { let n = 0; for (const q of SITES) if (lotOf(q.id).st !== 'ruin') n++; return n; }, key = id => 'w:' + SV.gen + ':' + id;
 const KEEP = ['u', 'w', 'dens', 'debt', 'kg0', 'brokeN', 'n', 'yen', 'time', 'prog', 'done', 'finish'], stash = () => Object.fromEntries(KEEP.map(k => [k, k === 'debt' ? G.debt.slice() : G[k]])), unstash = o => { for (const k of KEEP) G[k] = k === 'debt' ? o.debt.slice() : o[k]; };
 const point = b => { C = b.C; D = b.D; cm = b.cm; NS = b.ns; root = b.root; };
@@ -332,6 +335,8 @@ export function activate(id, at) {
   else { ex.x = lx(p0[0]); ex.z = lz(p0[1]); ex.vx *= k; ex.vz *= k; ex.vel *= k; const K0 = ex.K * k, K1 = scaleOf(SV.tool, q.u); size(ex, K0); if (ex.kind === 'man') ex.setPush(ex.push); if (Math.abs(K0 / K1 - 1) > .01) ex.grow = [K0, K1, 0]; if (ex.kind === 'crn') ex.reset(ex.x, ex.z); camF.set(lx(c0[0]), (c0[1] - q.y) / q.u, lz(c0[2])); if (view.need) view.need *= k; if (view.side) view.side *= k; for (const o of [ex, view]) if (o.gy !== undefined) o.gy = (o.gy * F0.u + F0.y - q.y) / q.u; aim = null; cur.p = null; input.target = null; }
   ground_(); ex.syncPose(); copyPose(ex.prev, ex.pose); syncAutos(); autos.forEach((m, i) => { if (ruin) { scene.add(m.root); placeAuto(m, i); } else scene.remove(m.root); }); refit(); for (const b of bodies) b.sync(); sky.blank(); hold = -1; emit('site', id); return true;
 }
+// 遠くの敷地へ運んでもらう。同じ敷地なら、組み立て直さずに立ち位置だけ戻す
+export async function goTo(id) { if (A.id === id && G.on) { const [x, z] = startAt(id); ex.x = x; ex.z = z; ex.vx = ex.vz = ex.vel = 0; G.off = false; ex.gy = 0; view.gy = undefined; if (ex.kind === 'crn') ex.reset(x, z); roomFor(ex); ex.syncPose(); copyPose(ex.prev, ex.pose); camF.set(1e9, 0, 0); hold = -1; return; } if (G.on) freeze(); for (let k = 0; k < 4; k++) { await prep(id, true); if (activate(id, startAt(id))) return; } }
 export async function enter(id, at) { if (A.id === id && G.on && !at) return; if (G.on && A.id !== id) freeze(); await prep(id, true); activate(id, at || startAt(id)); }
 export function keep() { if (!G.on) return; SV.pos = [+wx(ex.x).toFixed(1), +wz(ex.z).toFixed(1), +ex.yaw.toFixed(2)]; if (G.done) return; const st = lotOf(G.id); st.p = G.prog; st.yen = Math.round(G.yen); touch(); return putLot(key(G.id), packLot(C, D, G.kg0)); }
 export async function restartAt(id) { A.mark = ''; for (const q of SITES) World.show(q.id, true); A.id = B.id = -1; A.ready = B.ready = false; A.root.visible = B.root.visible = false; await prep(id, true); G.on = false; activate(id, startAt(id)); B.id = -1; B.ready = false; B.root.visible = false; }
@@ -442,7 +447,7 @@ let stickV = [0, 0];
 function knobTo(e) { let x = e.clientX - pcx, y = e.clientY - pcy; { const R = padBox.offsetWidth * .5, k = Math.max(R, Math.hypot(x, y)); stickV = [x / k, y / k]; } const m = padBox.offsetWidth * .32, l = Math.hypot(x, y); tilt = l > 12 ? [x / l, y / l] : null; if (l > m) { x *= m / l; y *= m / l; } pad.style.transform = `translate(${x}px,${y}px)`; }
 padBox.addEventListener('pointermove', e => {   // 指はパッドの外へ出てもよい。動かした分だけ動く
   if (e.pointerId !== pid) return; const dx = e.clientX - px0, dy = e.clientY - py0; px0 = e.clientX; py0 = e.clientY; knobTo(e); if (!aim) return;
-  if (ex.kind === 'exc' || ex.kind === 'crn') moveCursor(dx, dy); else if (ex.kind === 'ldr') input.lift = clamp(input.lift - dy * .016, -1, 3.5);   // ローダーは指の上下でバケットを上げ下げ
+  if (ex.kind === 'exc' || ex.kind === 'crn') moveCursor(dx, dy);
 });
 // 電動ハンマー: パッドを倒した方角（カメラから見た向き）へ体ごと向き、倒している間、前の壁を近い所から砕く
 let tilt = null, sweep = 0;
@@ -531,17 +536,18 @@ export function step() {
     if (m.mode === 'dump' && m.modeT > .95) { if (pit.dist(m.pose.x, m.pose.z) < 1) for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.inB[i] === m.id) pit.guide[i] = 1; D.purge(m.id); }   // つかえて残った分も、必ず落とす
     gather(m, G.finish);
   }
+  if (G.done) { pit.active = Math.max(0, pit.active - dt * 1.5); stage.flow = 0; stage.truckMoving = false; }   // 終わった敷地では回収口が動かないので、砕く音もここで止める
   if (G.auto && ex.kind === 'exc' && ex.mode === 'closed' && ex.stage === 1 && ex.c > 1.2 && pit.dist(ex.pose.x, ex.pose.z) < -.6 * hf() && Math.abs(ex.vyaw) < .25) { ex.dump(); G.auto = false; snd.clank(); }
   if (G.shut > 0 && (G.shut -= dt) <= 0 && G.done) { stage.cutGround(false); for (const m of autos) scene.remove(m.root); refit(); for (let k = 0; k < 14; k++) dust.add(pit.x + rand(-3, 3), .3, pit.z + rand(-3, 3), rand(1.4, 2.6), .5, 1.8, rand(-1, 1), .3, rand(-1, 1)); }
   ground_(); travel(); for (const b of bodies) b.sync(); if (frame % 5 === 0) D.updateHeight(); C.update(dt, D, bodies); pit.queue.length = 0; if (C.stairs.length && frame % 3 === 0) checkStairs(); if (env.line) env.line.step(dt); D.step(env); collect(dt); effects(dt); if (frame % (D.xr ? 30 : 12) === 0) check();
 }
 // 1個を売る。mul=出口ごとの上乗せ。続けて入れた個数が多いほど高い
-export function sell(i, mul = 1) { const kg = D.mass[i], mat = MAT_OF[D.shape[i]]; G.popN++; const y = rawYen(mat, kg) * (1 + D.value[i]) * mul * (1 + bulk(G.popN)); earn(y, kg, mat, 'raw'); SV.pool[mat] += kg; G.yen += y; G.n++; G.popYen += y; G.popT = 1.1; if (env.line) env.line.sold(i, y); return y; }
+export function sell(i, mul = 1) { const kg = D.mass[i], mat = MAT_OF[D.shape[i]]; G.popN++; const y = rawYen(mat, kg) * (1 + D.value[i]) * mul * (1 + bulk(G.popN)); earn(y, kg, mat, 'raw'); pileOf(G.id)[mat] += kg; G.yen += y; G.n++; G.popYen += y; G.popT = 1.1; if (env.line) env.line.sold(i, y); return y; }
 export const eat = i => drop(i);
 function collect(dt) {   // 回収口に落ちた分をお金にする
   if (!pit.queue.length) return; const seen = new Set(); let q = 0, big = 0; void dt;
   for (const i of pit.queue) {
-    if (seen.has(i) || !D.alive[i]) continue; seen.add(i); if (++q > 9) break; const mat = MAT_OF[D.shape[i]], kg = D.mass[i], y = sell(i, env.line ? env.line.trunk() : 1); pit.active = Math.min(1.4, pit.active + .25); pit.eaten += kg; big += D.r[i];
+    if (seen.has(i) || !D.alive[i]) continue; seen.add(i); if (++q > 9) break; const mat = MAT_OF[D.shape[i]], kg = D.mass[i], y = sell(i); pit.active = Math.min(1.4, pit.active + .25); pit.eaten += kg; big += D.r[i];
     if (Math.random() < .35) dust.add(D.x[i], .1, D.z[i], rand(.9, 1.7), .3, rand(.8, 1.6), rand(-.4, .4), rand(.5, 1.3), rand(-.4, .4)); if (Math.random() < .4) { const v = rand(.14, .3); chips.add(D.x[i], -.4, D.z[i], rand(-.8, .8), rand(1.5, 3.4), rand(-.8, .8), v, v * .92, v * .82); } if (mat === 3) snd.metal(.4); if (mat === 4) { snd.coin(8); emit('copper', y); } drop(i);
   }
   if (q) { snd.gulp(clamp(q / 9, .15, 1)); if (G.popN % 4 < q) snd.coin(G.popN / 6 | 0); if (q > 6) view.trauma = Math.min(.45, view.trauma + .04); } void big;
@@ -567,12 +573,12 @@ function effects(dt) {
 }
 // 破片にしきれなかった重さを、同じ素材の破片へ分けて足す（進み具合が100%に届くように）
 function settleDebt(clear) {
-  for (let m = 0; m < G.debt.length; m++) { const q = G.debt[m]; if (q < 1) continue; let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) n++; if (n > 30 || (n && clear)) { for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) D.mass[i] += q / n; G.debt[m] = 0; } else if (clear) { const y = rawYen(m, q); earn(y, q, m, 'raw'); SV.pool[m] += q; G.yen += y; G.debt[m] = 0; } }
+  for (let m = 0; m < G.debt.length; m++) { const q = G.debt[m]; if (q < 1) continue; let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) n++; if (n > 30 || (n && clear)) { for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) D.mass[i] += q / n; G.debt[m] = 0; } else if (clear) { const y = rawYen(m, q); earn(y, q, m, 'raw'); pileOf(G.id)[m] += q; G.yen += y; G.debt[m] = 0; } }
 }
 function check() {
   if (ex.kind === 'car' || ex.hands) G.load = D.load(ex.pose, ex.B, ex.id); else if (G.off && !ex.held) { G.load = { n: 0, mass: 0, value: 0 }; } else if (!ex.held || frame % 60 === 0) G.load = ex.B.hw ? D.load(ex.pose, ex.B, ex.id) : { n: 0, mass: 0, value: 0 }; if (G.done) return; G.prog = clamp(1 - remain() / G.kg0, 0, 1); const clear = !C.standing && !C.islands.length && G.brokeN + G.n > 5; if (frame % 30 === 0) settleDebt(clear);
   if (clear && !G.finish && D.count < 240) { G.finish = true; snd.register(); emit('say', '<b>仕上げ</b>：残りの破片に印が付きます', 7); }
-  if (clear && D.count <= 18) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); SV.pool[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.yen = Math.round(G.yen); touch(); delLot(key(G.id)); World.clearFar(G.id); World.show(G.id, false); snd.fanfare(); G.shut = 2.2; emit('clear', G.id); }   // 最後の数個は自動で片付ける
+  if (clear && D.count <= 18) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); pileOf(G.id)[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.yen = Math.round(G.yen); touch(); delLot(key(G.id)); World.clearFar(G.id); World.show(G.id, false); snd.fanfare(); G.shut = 2.2; emit('clear', G.id); }   // 最後の数個は自動で片付ける
 }
 pit.guide = new Uint8Array(MAXD);
 export function clearNow() { for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { C.drop(i); C.gone.push(i); } for (let i = 0; i < D.hi; i++) if (D.alive[i]) drop(i); G.brokeN += 9; }   // 動作確認用: この敷地を片付ける

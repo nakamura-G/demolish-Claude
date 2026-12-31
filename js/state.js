@@ -8,6 +8,7 @@ if (SV.lot > 27) { SV.lot = 27; SV.pos = null; }
 // 2.22 で道具の改造をなくした。前に払った改造代は全額返す
 function untune(o) { for (const id of Object.keys(o.own || {})) { const lv = o.own[id] || 0; if (!lv) continue; for (let k = 0; k < lv; k++) o.yen += Math.round((TOOL[id]?.price || 60000) * [.35, .6, 1][k] / 10000) * 10000; o.own[id] = 0; } return o; }
 untune(SV);
+if (!SV.fac) SV.fac = {};
 export const first = !store.get('kaitai3.save');
 const L = {}; export const on = (e, f) => { (L[e] = L[e] || []).push(f); }, emit = (e, ...a) => { for (const f of L[e] || []) f(...a); };
 let dirty = false; export const touch = () => { dirty = true; };

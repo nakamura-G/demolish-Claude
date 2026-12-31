@@ -84,7 +84,7 @@ function lorry(e, dt, D) {
 }
 const on_ = (x, z) => { const e = at(idx(x), idx(z)); return !!e && ((flowing(e) && e.live) || e.t === 'dump'); };
 const nearLive = (x, z, R) => ents.some(e => ((flowing(e) && e.live) || e.t === 'dump') && Math.hypot(ctr(e.x, e.s) - x, ctr(e.z, e.s) - z) < R + 1);
-let trunkOn = false; Play.env.line = { solids, collide, step, on: on_, near: nearLive, forget(i) { rk[i] = tg[i] = gt[i] = 0; }, sold(i, y) { if (tg[i]) { win.n++; win.y += y; } }, trunk: () => trunkOn ? 1.2 : 1, busy: () => ents.some(e => e.live && e.t !== 'dump') };
+Play.env.line = { solids, collide, step, on: on_, near: nearLive, forget(i) { rk[i] = tg[i] = gt[i] = 0; }, sold(i, y) { if (tg[i]) { win.n++; win.y += y; } }, busy: () => ents.some(e => e.live && e.t !== 'dump') };
 
 // ================= 見た目 =================
 const root = new THREE.Group(); scene.add(root); let stat = null, top = null, dead = null; const models = new Map(), sheets = {};
@@ -138,17 +138,8 @@ let mk = null, markRev = -1; function marks() {
   markRev = rev; if (!mk) { mk = new THREE.InstancedMesh(new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, depthTest: false, transparent: true }), NS * N); mk.renderOrder = 7; mk.frustumCulled = false; root.add(mk); } mk.visible = open; if (!open) return; let n = 0; const c = new THREE.Color(); for (const e of ents) if (flowing(e) || e.t === 'rake') { o3.position.set(ctr(e.x, e.s), .45, ctr(e.z, e.s)); o3.rotation.set(0, -e.r * Math.PI / 2, 0); o3.scale.setScalar(e.s === 1 ? .8 : 1.5); o3.updateMatrix(); mk.setMatrixAt(n, o3.matrix); mk.setColorAt(n++, c.setHex(e.live ? 0x6fe39a : 0xff5a36)); } o3.scale.setScalar(1); mk.count = n; mk.instanceMatrix.needsUpdate = true; if (mk.instanceColor) mk.instanceColor.needsUpdate = true;
 }
 
-// ---------- 幹線コンベア: 回収口から、いちばん近い自分の工場まで高架でつなぐ ----------
-let tk = null, tkey = '', lumps = null, path = null; const o3 = new THREE.Object3D();
-function trunk(dt) {
-  const q = id >= 0 ? SITES[id] : null; let f = null; if (q && gear('trunk') && lotOf(id).st === 'ruin') for (const s of SITES) if (lotOf(s.id).st === 'fac' && s.id !== id) { const d = Math.hypot(s.cx - q.cx, s.z - q.z); if (!f || d < f.d) f = { d, s }; } trunkOn = !!f; const key = f ? id + '>' + f.s.id : ''; if (key !== tkey) {
-    tkey = key; if (tk) { World.W.remove(tk); tk.traverse(k => k.geometry && k.geometry.dispose()); tk = null; } if (!f) return; const R = World.route(id, f.s.id, 7), P = [[q.x + (pit.x + 9) * q.u, q.z + pit.z * q.u], ...R.slice(q.xr ? 2 : 1), [f.s.x, f.s.z]], g = tk = new THREE.Group(); path = [0]; const y = p => World.ground(p[0], p[1]) + 6.2; let py = P.map(y);
-    for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || .1, ry = -Math.atan2(b[1] - a[1], b[0] - a[0]), n = Math.max(1, Math.ceil(l / 14)); path.push(path[i - 1] + l); for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, h0 = py[i - 1] + (py[i] - py[i - 1]) * t0, h1 = py[i - 1] + (py[i] - py[i - 1]) * t1, x = a[0] + (b[0] - a[0]) * (t0 + t1) / 2, z = a[1] + (b[1] - a[1]) * (t0 + t1) / 2, L = Math.hypot(l / n, h1 - h0) + .3, put2 = (w, h, d, m, dy, s = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x + Math.sin(ry) * s, (h0 + h1) / 2 + dy, z + Math.cos(ry) * s); o.rotation.set(0, ry, Math.atan2(h1 - h0, l / n), 'YXZ'); o.castShadow = true; g.add(o); }; put2(L, .14, 1.7, M.rubber, 0); for (const s of [-1, 1]) { put2(L, .7, .12, M.green, .05, s * .92); put2(L, .06, .06, M.hazard, 1.0, s * 1.1); } const gy = World.ground(x, z), H = (h0 + h1) / 2 - gy; if (g.px === undefined || Math.hypot(x - g.px, z - g.pz) > 11) for (const s of [-1, 1]) { const o = new THREE.Mesh(new THREE.BoxGeometry(.32, H, .32), M.dark); o.position.set(x + Math.sin(ry) * s, gy + H / 2, z + Math.cos(ry) * s); o.castShadow = true; g.add(o); g.px = x; g.pz = z; } } }
-    mergeStatic(g); path.P = P; path.y = py; lumps = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.42, 0), M.conc, 260); lumps.frustumCulled = false; lumps.castShadow = true; g.add(lumps); World.W.add(g); lumps.t = 0; g.updateMatrixWorld(true);
-  }
-  if (!tk) return; const L = path[path.length - 1], n = Math.min(260, Math.floor(L / 2.6)), run = clamp((lumps.run || 0) + (pit.active > .05 ? dt * .5 : -dt * .06), 0, 1); lumps.run = run; lumps.t += dt * 5; lumps.count = Math.round(n * run); for (let i = 0, s = 1; i < lumps.count; i++) { const d = (i * 2.6 + lumps.t) % L; while (s < path.length - 1 && path[s] < d) s++; if (path[s - 1] > d) { s = 1; while (path[s] < d) s++; } const t = (d - path[s - 1]) / (path[s] - path[s - 1]), a = path.P[s - 1], b = path.P[s]; o3.position.set(a[0] + (b[0] - a[0]) * t + (i % 3 - 1) * .3, path.y[s - 1] + (path.y[s] - path.y[s - 1]) * t + .36, a[1] + (b[1] - a[1]) * t + (i % 5 - 2) * .15); o3.rotation.set(i, i * 2, 0); o3.updateMatrix(); lumps.setMatrixAt(i, o3.matrix); } lumps.instanceMatrix.needsUpdate = true;
-}
-export function update(dt, time) { draw(dt, time); trunk(dt); }
+const o3 = new THREE.Object3D();
+export function update(dt, time) { draw(dt, time); }
 
 // ================= 敷地の出入り =================
 function reset() { hist = []; for (const e of ents) if (e.load) for (const f of e.load) letGo(f.i); ents = []; grid.fill(null); rk.fill(0); tg.fill(0); gt.fill(0); solids.length = 0; win.rn = win.ry = win.n = win.y = 0; rev++; }

@@ -1,6 +1,6 @@
 // 進行。題字 → 現場 / 建設 / 見渡す を、同じ1つの世界の中で行き来する（画面の切り替えはない）
 import * as THREE from 'three';
-import { $, canvas, renderer, scene, camera, clamp, view, resize, Q, quality, snd, stage, sky, dust, chips, look, camF, frameOf, sunAt, camAt, setCamAt, saveZoom } from './core.js';
+import { $, canvas, renderer, scene, camera, clamp, view, resize, Q, quality, snd, stage, sky, dust, chips, look, camF, frameOf, sunAt, camAt, setCamAt, saveZoom, backFov } from './core.js';
 import { SV, first, on, emit, flush, touch, lotOf, earn, adopt } from './state.js';
 import * as World from './world.js';
 import * as Play from './play.js';
@@ -24,14 +24,14 @@ function flying(dt) { if (!fl) return; fl.t += dt / fl.d; if (fl.t >= 1) { fl = 
 function aimCam(p, t) { camera.position.copy(toLocal(p)); const a = camera.position.clone(); camera.quaternion.setFromRotationMatrix(M4.lookAt(a, toLocal(t), camera.up)); frameOf(Math.hypot(p[0] - t[0], p[1] - t[1], p[2] - t[2]) / World.F.u * .4); camera.updateMatrixWorld(); }
 
 // ---------- 移動。歩いて行けない遠さなら、見渡す画面から一気に運ぶ ----------
-async function goSite(id) { if (busy) return; busy = true; flyFrom(2); await Play.prep(id, true); if (mode === 'fac') Fac.leave(); if (Play.G.id !== id) Play.activate(id, Play.startAt(id)); else Play.enter(id, Play.startAt(id)); const keep = fl; setMode('site'); fl = keep; view.yaw = 0; UI.toolView(); acc = 0; touch(); flush(); UI.hud(); busy = false; }
-async function goFac(id) { if (busy || mode === 'fac') return; if (Play.G.id !== id || Play.G.off) { busy = true; flyFrom(1.8); await Play.prep(id, true); if (Play.G.id !== id) Play.activate(id, [-18.4, 18.2]); busy = false; } else flyFrom(1.3); setMode('fac'); Fac.enter(id); acc = 0; flush(true); }
+async function goSite(id) { if (busy) return; busy = true; try { flyFrom(2); if (mode === 'fac') Fac.leave(); await Play.goTo(id); const keep = fl; setMode('site'); fl = keep; view.yaw = 0; UI.toolView(); acc = 0; touch(); flush(); UI.hud(); } finally { busy = false; } }
+function goFac(id) { if (busy || tour || mode === 'fac' || mode === 'line') return; $('hint').classList.remove('on'); flyFrom(1.3); setMode('fac'); Fac.enter(id); acc = 0; flush(true); }
 function endFac() { flyFrom(1.3); Fac.leave(); setMode('site'); UI.toolView(); UI.hud(); flush(true); }
 on('go', goSite); on('fac', goFac); on('endfac', () => mode === 'line' ? endLine() : endFac());
 function goLine() { if (busy || tour || mode !== 'site' || Play.G.off || Play.G.done) return; $('hint').classList.remove('on'); flyFrom(1.2); Line.enter(); setMode('line'); } function endLine() { flyFrom(1.2); Line.leave(); setMode('site'); UI.toolView(); UI.hud(); } on('line', goLine);
 on('redo', async () => { if (mode !== 'site' || busy) return; busy = true; UI.card('', 'もう一度', ''); await wait(300); await Play.redo(); UI.toolView(); UI.cardOff(); busy = false; });
-on('nextgen', async () => { if (busy) return; busy = true; UI.card('', '街を元の廃墟に戻しています', ''); await wait(400); for (const k in SV.lots) delete SV.lots[k]; SV.fac = {}; SV.gen++; SV.lot = 0; Play.G.done = true; Fac.reset(); touch(); flush(true); await Play.farAll(() => { }); await Play.restartAt(0); World.openGates(0); setMode('site'); UI.toolView(); UI.cardOff(); busy = false; });
-on('gear', id => { if (id === 'snow') SV.carry = 'snow'; if (id === 'snow' && Play.G.on) Play.setTool(SV.tool, true); if (id === 'auto' && Play.G.on) Play.syncAutos(); }); on('built', () => Fac.solids()); on('site', id => { Fac.solids(); if (mode === 'site') { UI.place(SITES[id]); lastSite = id; $('hint').classList.remove('on'); } });
+on('nextgen', async () => { if (busy) return; busy = true; UI.card('', '街を元の廃墟に戻しています', ''); await wait(400); for (const k in SV.lots) delete SV.lots[k]; SV.fac = {}; SV.pile = {}; SV.gen++; SV.lot = 0; Play.G.done = true; Fac.reset(); touch(); flush(true); await Play.farAll(() => { }); await Play.restartAt(0); World.openGates(0); setMode('site'); UI.toolView(); UI.cardOff(); busy = false; });
+on('gear', id => { if (id === 'snow') SV.carry = 'snow'; if (id === 'snow' && Play.G.on) Play.setTool(SV.tool, true); if (id === 'auto' && Play.G.on) Play.syncAutos(); }); on('site', id => { Fac.solids(); if (mode === 'site') { UI.place(SITES[id]); lastSite = id; $('hint').classList.remove('on'); } });
 on('edge', () => { const g = SITES.filter(q => Play.cleared() < q.need).sort((a, b) => a.need - b.need)[0]; if (g) UI.say(`この先はまだ入れません。あと<b>${g.need - Play.cleared()}か所</b>更地にすると、道が開きます`, 5); });
 on('clear', id => { if (mode === 'line') endLine(); const bonus = Math.round((lotOf(id).yen || 0) * .15), n = Play.cleared(), neu = SITES.filter(q => q.need === n); setTimeout(() => { if (Play.G.id !== id) return; earn(bonus, 0, 0, 'bonus'); UI.cleared(id, photo(), bonus, neu, n === SITES.length); flush(true); }, 2600); });
 // 新しい区画が開く瞬間を、上から見せる
@@ -92,7 +92,7 @@ function loop(now) {
 function tick(ms) {
   const dt = ms / 1000, time = performance.now() / 1000, paused = UI.open_(), t0 = performance.now(); let n = 0; const sim = mode === 'site' || mode === 'over' || mode === 'line';
   if (sim && !busy) { if (!tour) keyStick(); if (mode !== 'site' || tour) Play.stickIn.v = null; const G = Play.G; if (!paused) { let k = 1; if (G.slow > 0) { G.slow -= dt; k = .5; } acc += dt * k; } if (!tour && mode === 'site') { Play.camera_(dt); Play.track(); } const fr = World.F.id; while (acc >= 1 / 60 - .0008 && n < 3) { Play.step(); acc -= 1 / 60; n++; } if (n === 3) acc = 0; if (World.F.id !== fr && !tour && mode === 'site') Play.camera_(1e-4); if (mode === 'site' && !tour) teaching(dt); } else if (mode === 'site') Play.camera_(dt);
-  if (mode === 'title') title(dt); else { Fac.update(paused ? 0 : dt, time); if (tour) touring(dt); else if (mode === 'over') overCam(); else if (mode === 'line') Line.cam(dt, !!fl); else if (mode === 'fac') Fac.cam(dt, !!fl); flying(dt); Line.update(paused ? 0 : dt, time); }
+  if (mode === 'title') title(dt); else { Fac.update(paused ? 0 : dt, time); if (tour) touring(dt); else if (mode === 'over') overCam(); else if (mode === 'line') Line.cam(dt, !!fl); else if (mode === 'fac') Fac.cam(dt, !!fl); flying(dt); if (mode !== 'fac' && mode !== 'title') backFov(dt); Line.update(paused ? 0 : dt, time); }
   const t1 = performance.now(); Play.draw(dt, time, tour || fl ? 'fly' : mode); World.update(dt, mode === 'site' && !tour ? Play.ex : null); dust.update(dt); chips.update(dt); UI.frame(dt); if (mode === 'over') UI.moveLabels(); const t2 = performance.now();
   if ((uiT += dt) > .2) { uiT = 0; if (!$('hud').hidden && !busy) { if (mode === 'site') UI.hud(); else if (mode === 'fac') Fac.hud(); else if (mode === 'line') Line.hud(); } } if ((saveT += dt) > 12) { saveT = 0; if (mode !== 'title') Play.keep(); flush(); }
   if (rf++ % Q.sh === 0 && (rf < 9 || mode !== 'site' || Play.shadowBusy() || view.glide || fl)) renderer.shadowMap.needsUpdate = true; if (!manual) renderer.render(scene, camera); const t3 = performance.now();

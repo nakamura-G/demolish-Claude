@@ -30,7 +30,7 @@ export const TOOLS = [
 ];
 export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 // デバッグ用。店の「壊す」のいちばん下に0円で出す。目標には出さない
-TOOL.tank = { id: 'tank', name: '超巨大戦車', cls: 'tank', price: 0, size: 1, max: 1, feel: '一発で建物ごと吹き飛ばす', text: 'タップした所へ砲弾を撃つ。走れば建物を踏み潰す。デバッグ用。', stat: [10, 0, 5] };
+TOOL.tank = { id: 'tank', name: '超巨大戦車', cls: 'tank', price: 0, size: 1, max: 1, feel: '一発で建物ごと吹き飛ばす', text: 'タップした所へ砲弾を撃つ。走れば建物を踏み潰す。設計図から組み上げた、昔の重機。', stat: [10, 0, 5] };
 // 現場の設備（どの敷地にも付いてくる）
 export const GEAR = [
   { id: 'snow', name: '一輪車', tab: 'haul', max: 1, price: [50000], text: '工事現場のネコ車。瓦礫に近づくと勝手に積まれ、一度に5個運べる。' },

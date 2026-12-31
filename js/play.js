@@ -15,6 +15,7 @@ import { Crane } from './crane.js';
 import { Worker } from './worker.js';
 import { Carrier } from './carrier.js';
 import { Skid } from './skid.js';
+import { findSpot, stands, chestModel, blueprint } from './chest.js';
 import { chamfer } from './kit.js';
 import { buildingMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label, U } from './looks.js';
 import { TOOL, MAT_OF, yenS, bulk } from './data.js';
@@ -316,8 +317,8 @@ async function build(j) {
   const b = B, id = j.id, q = SITES[id], st = lotOf(id), ruin = st.st === 'ruin'; let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 < (j.rush ? 45 : 5)) return; await nextFrame(); t0 = performance.now(); };
   if (b.id >= 0) { World.hideMesh(-1); World.show(b.id, true); } b.root.visible = false; b.id = id; b.ready = false; b.mark = ''; const saved = ruin ? await getLot(key(id)) : null; await rest(); let ok = null, r = null;
   within(b, () => {
-    clearBuf(); const u = q.u; D.widen(q.xr); cm.wide = q.xr > 0; cm.farMat = World.farMat; cm.px = ex ? (wx(ex.x) - q.x) / q.u : pit0x(q); Object.assign(G, { u, w: q.w, brokeN: 0, n: 0, finish: false, done: !ruin, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
-    r = buildSite(plan, id, SV.gen); plan.commit(C); G.dens = clamp(3300 / C.standing, .3, id ? u < .7 ? .62 : .85 : .5) * FEW; if (saved) try { ok = readLot(saved); if (ok.old || ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
+    b.chest = null; clearBuf(); const u = q.u; D.widen(q.xr); cm.wide = q.xr > 0; cm.farMat = World.farMat; cm.px = ex ? (wx(ex.x) - q.x) / q.u : pit0x(q); Object.assign(G, { u, w: q.w, brokeN: 0, n: 0, finish: false, done: !ruin, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
+    r = buildSite(plan, id, SV.gen); plan.commit(C); if (q.mega) b.chest = findSpot(C); G.dens = clamp(3300 / C.standing, .3, id ? u < .7 ? .62 : .85 : .5) * FEW; if (saved) try { ok = readLot(saved); if (ok.old || ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
     if (ok) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !ok.up(i)) C.drop(i); if (ok.dn) C.shift(ok.dn); asIs = true; for (const p of ok.P) { const i = spawn(p[0], p[1], p[5], p[2], p[3], p[4], 0, 0, 0); if (i >= 0) { D.seed[i] = p[6]; D.fresh[i] = 0; } } asIs = false; }
   }); await rest();
   if (ruin) { for (let k = 0; k < b.cm.chunks.length; k++) { b.cm.rebuild(k); await rest(); } b.cm.dirty.clear(); b.C.gone.length = 0; within(b, () => { setStairs(); dress(q.d, r); }); await rest(); envB.cells = b.C; for (let i = 0; i < (ok ? 24 : 110); i++) { b.D.step(envB); await rest(); } b.D.updateHeight(); within(b, () => { C.gone.length = 0; G.kg0 = ok ? ok.kg0 : remain(); G.prog = clamp(1 - remain() / G.kg0, 0, 1); }); }
@@ -479,13 +480,27 @@ export const touchIn = {
     p.x = e.clientX; p.y = e.clientY; p.far += Math.hypot(dx, dy); if (p.far < 10) return;   // タップの小さなぶれでは回さない
     view.yaw = wrap(view.yaw - dx * .0062); view.tilt = clamp(view.tilt + dy * .004, -1.38, .95); G.looked = (G.looked || 0) + Math.abs(dx); saveZoom();
   },
-  up(e) { const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (p && ex.kind === 'tank' && e.type !== 'pointercancel' && p.far < 10 && !G.off && !G.done) { const q = pick(e.clientX, e.clientY); ex.fire([q.x, q.y, q.z]); return; } if (!p || e.type === 'pointercancel' || p.far >= 10 || performance.now() - p.t > 400 || ex.kind !== 'man' || ex.push || G.off || G.done) return; if (ex.tool === 'hammer') hitTap(e.clientX, e.clientY); else { faceTap(e.clientX, e.clientY); ex.jab = .25; } },
+  up(e) { const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (G.hold) return; if (p && ex.kind === 'tank' && e.type !== 'pointercancel' && p.far < 10 && !G.off && !G.done) { const q = pick(e.clientX, e.clientY); ex.fire([q.x, q.y, q.z]); return; } if (!p || e.type === 'pointercancel' || p.far >= 10 || performance.now() - p.t > 400 || ex.kind !== 'man' || G.off || G.done) return; if (chestNear()) { openChest(); return; } if (ex.push) return; if (ex.tool === 'hammer') hitTap(e.clientX, e.clientY); else { faceTap(e.clientX, e.clientY); ex.jab = .25; } },
   clear() { ptr.clear(); padUp(); }, get n() { return ptr.size + (pid === null ? 0 : 1); },
 };
 // 大槌: タップした所の高さに合わせて、振り方を選ぶ
 function hitTap(x, y) { const p = faceTap(x, y), h = p.kind === 'cell' ? (p.y - (ex.gy || 0)) / ex.K : 1; ex.swing(h > 1.6 ? 'up' : h < .7 ? 'down' : tapN++ & 1 ? 'left' : 'right'); }
 function faceTap(x, y) { const p = pick(x, y), d = Math.hypot(p.x - ex.x, p.z - ex.z); if (p.kind === 'cell' && d < 3 * ex.K && d > .2) ex.yaw = ex.track = Math.atan2(-(p.z - ex.z), p.x - ex.x); return p; }
+// ---------- 主塔の屋上の宝箱。近づいてタップか「開ける」で開く。開けている間は動けない（作者の指定） ----------
+let box = null, boxAt = null, boxT = -1; const boxK = () => scaleOf('hammer', G.u);
+export const chestNear = () => boxAt && !SV.chest && !G.hold && ex.kind === 'man' && !G.off && Math.hypot(ex.x - boxAt.x, ex.z - boxAt.z) < 2.3 * ex.K && Math.abs((ex.gy || 0) - boxAt.y) < .6 * ex.K;
+function openChest() { G.hold = true; boxT = 0; ex.yaw = ex.track = Math.atan2(-(boxAt.z - ex.z), boxAt.x - ex.x); SV.chest = 1; SV.own.tank = SV.own.tank ?? 0; touch(); snd.metal(.6); snd.clank(); buzz(30); }
+export const release = () => { G.hold = false; };
+export const tankPlan = () => { const t = made.tank || new Tank(M, {}), y = [t.yaw, t.track, t.el]; t.yaw = t.track = t.el = 0; t.updateModel(0); const r = blueprint(t.root); [t.yaw, t.track, t.el] = y; return r; };
+export function toRoof() { const q = (C.stairs || []).filter(q => q.bi === 0).sort((a, b) => b.s1 - a.s1)[0]; if (!q) return; setTool('hammer', true); const a = q.L + .6, w = q.lw / 2; ex.x = OX + (q.x + SX[q.r] * a - SZ[q.r] * w) * S; ex.z = OZ + (q.z + SZ[q.r] * a + SX[q.r] * w) * S; ex.gy = q.y1 * S; ex.vy = 0; ex.vx = ex.vz = 0; view.gy = undefined; if (A.chest) view.yaw = Math.atan2(ex.x - A.chest.x, ex.z - A.chest.z); ex.syncPose(); copyPose(ex.prev, ex.pose); camF.set(1e9, 0, 0); }   // 確認用
+function chestStep(dt) {   // 下の床が壊れるか、高さが変わったら消える
+  const q = A.chest && !G.done && stands(C, A.chest) ? A.chest : null; if (!q) { if (boxAt && box && box.root.visible && A.chest) for (let k = 0; k < 6; k++) dust.add(boxAt.x + rand(-.1, .1), boxAt.y + .05, boxAt.z + rand(-.1, .1), .25, .5, 1.2, rand(-.2, .2), .2, rand(-.2, .2)); boxAt = null; if (box) box.root.visible = false; }
+  else { const K = boxK(); if (!box) { box = chestModel(M); scene.add(box.root); } if (boxAt !== q) { boxAt = q; box.root.position.set(q.x, q.y, q.z); box.root.rotation.y = q.yaw; box.root.scale.setScalar(K); box.lid.rotation.x = SV.chest && boxT < 0 ? -1.9 : 0; } box.root.visible = true; const g = box.glow.material.uniforms.k; g.value += ((SV.chest ? (boxT >= 0 && G.hold ? 1.1 : 0) : .34 + Math.sin(G.t * 2) * .08) - g.value) * .06; box.glow.visible = g.value > .01;
+    if (ex.kind === 'man' && Math.abs((ex.gy || 0) - q.y) < .5 * K) { const dx = ex.x - q.x, dz = ex.z - q.z, d = Math.hypot(dx, dz) || 1, R = 1.0 * K; if (d < R) { ex.x = q.x + dx / d * R; ex.z = q.z + dz / d * R; } } }
+  if (boxT >= 0 && G.hold) { const t0 = boxT; boxT += dt; const t = clamp((boxT - .15) / .85, 0, 1); if (box) box.lid.rotation.x = -1.9 * (1 - (1 - t) ** 3); if (t0 < .5 && boxT >= .5) snd.fanfare(); if (t0 < 1.35 && boxT >= 1.35) emit('chest'); }
+}
 export function action() {
+  if (G.hold) return; if (chestNear()) { openChest(); return; }
   if (ex.hands && (ex.held || ex.mode !== 'open')) { ex.dump(); return; }   // 抱えている間は、まず下ろす
   if (ex.kind === 'tank') { if (!G.done) ex.fire(); return; }
   if (ex.kind === 'man') { ex.mode = 'open'; ex.wait = null; ex.setPush(!ex.push); refit(); snd.clank(); emit('push', ex.push); }
@@ -531,7 +546,7 @@ const st0 = { v: null }; export const stickIn = st0;
 export function step() {
   const dt = 1 / 60; frame++; G.t += dt; const fleet = fleetOf();
   let [x, y] = st0.v || [0, 0]; if (input.test) [x, y] = input.test; input.stick.x = x; input.stick.y = y; { const c = Math.cos(view.yaw), s = Math.sin(view.yaw); input.move.x = c * x + s * y; input.move.z = -s * x + c * y; }   // 画面で倒した向き = 地面を動く向き
-  if (ex.hands ? ex.mode === 'dump' && ex.modeT < .8 : ex.kind === 'car' ? ex.mode !== 'open' : ex.mode === 'dump' && ex.modeT < 1.2) input.move.x = input.move.z = ex.vx = ex.vz = 0;   // 投入している間は足を止める（動くとこぼれる）
+  chestStep(dt); if (G.hold || (ex.hands ? ex.mode === 'dump' && ex.modeT < .8 : ex.kind === 'car' ? ex.mode !== 'open' : ex.mode === 'dump' && ex.modeT < 1.2)) input.move.x = input.move.z = ex.vx = ex.vz = 0;   // 投入している間は足を止める（動くとこぼれる）
   if (ex.kind === 'tank') { ex.aimYaw = Math.atan2(Math.cos(view.yaw), -Math.sin(view.yaw)); ex.aimEl = clamp(.12 - view.tilt * .75, -.1, 1.3); }
   for (const m of fleet) {
     if (m !== ex) { think(m, dt); m.drag = .2; } else { m.drag = clamp(D.stat.bucketTouch / (m.B.cap * 1.8 + 20), 0, 1) * (m.mode === 'open' ? .8 : .5) * (m.kind === 'doz' ? .5 : 1); m.loadN = G.load.n; }
@@ -630,7 +645,7 @@ export function camera_(dt) {
 // 建物の中など暗い所へ入ると、ヘルメットの灯りがつく。明るい所では消える
 let lampA = 0; function headlamp(dt) {
   const K = ex.K, c = Math.cos(ex.yaw), s = -Math.sin(ex.yaw), man = ex.kind === 'man', h = (man || ex.man ? 1.95 : 2.9) * K, X = ex.x + c * .25 * K, Z = ex.z + s * .25 * K, at = (x, y, z) => sky.at(Math.floor((x + 24) / S), Math.floor(y / S), Math.floor((z + 24) / S));
-  const l = G.off || G.done ? 1 : (at(X, h + (ex.gy || 0), Z) + at(ex.x + c * 1.6 * K, 1.2 * K + (ex.gy || 0), ex.z + s * 1.6 * K)) / 2, want = clamp((.62 - l) / .3, 0, 1); lampA += (want - lampA) * Math.min(1, (dt || .016) * 5); U.uHead.value.set(X, h + (ex.gy || 0), Z, lampA * 2.72); const up = clamp(-.27 - view.tilt * (view.tilt < 0 ? 1 : .5), -.8, 1.25), n = 1 / Math.cos(up); U.uHeadD.value.set(c / n, Math.sin(up), s / n, .02 / (K * K) * (1 - .93 * clamp((up - .1) / .5, 0, 1)));   // 見上げた先は遠いので、遠くまで届かせる
+  const l = G.off || G.done ? 1 : (at(X, h + (ex.gy || 0), Z) + at(ex.x + c * 1.6 * K, 1.2 * K + (ex.gy || 0), ex.z + s * 1.6 * K)) / 2, want = clamp(((hf() < 1 ? .93 : .62) - l) / .3, 0, 1); lampA += (want - lampA) * Math.min(1, (dt || .016) * 5); U.uHead.value.set(X, h + (ex.gy || 0), Z, lampA * 2.72); const up = clamp(-.27 - view.tilt * (view.tilt < 0 ? 1 : .5), -.8, 1.25), n = 1 / Math.cos(up); U.uHeadD.value.set(c / n, Math.sin(up), s / n, (hf() < 1 ? .0007 : .02) / (K * K) * (1 - .93 * clamp((up - .1) / .5, 0, 1)));   // 見上げた先は遠いので、遠くまで届かせる
 }
 // ショベルの狙い: バケットの真下（引いた時に最初に噛む所）に輪を出し、バケットから線で結ぶ
 const plumb = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), new THREE.LineBasicMaterial({ color: 0xffd35c, transparent: true, opacity: .8, depthTest: false, fog: false })); plumb.frustumCulled = false; plumb.renderOrder = 9; plumb.visible = false; scene.add(plumb);
@@ -650,7 +665,7 @@ export function draw(dt, time, mode = 'site') {
   if (G.finish && !G.done) { let n = 0; for (let i = 0; i < D.hi && n < 240; i++) if (D.alive[i] && !D.held[i]) { obj.position.set(D.x[i], D.y[i] + .85 + Math.sin(time * 4 + i) * .08, D.z[i]); obj.rotation.set(0, time * 2, 0); obj.scale.setScalar(1); obj.updateMatrix(); marks.setMatrixAt(n++, obj.matrix); } marks.count = n; marks.instanceMatrix.needsUpdate = true; } else marks.count = 0;
   if (mode !== 'site') ring.visible = false; if (mode === 'fac') return; const mn = ex.kind === 'man'; snd.frame({ scrape: scrapeA, rumble: impA, crush: Math.min(1, pit.active + (env.hear ? env.hear.hum * .3 : 0)), hum: env.hear ? env.hear.hum : 0, track: mn ? 0 : clamp(Math.abs(ex.vel) / 3 + Math.abs(ex.turn) / 3, 0, 1), load: clamp(armA * .6 + ex.drag * .5 + ex.blocked * .4 + Math.abs(ex.vel) / 8, 0, 1), arm: mn ? 0 : armA, engine: mn ? 0 : 1, pitch: clamp(1.25 / Math.sqrt(ex.o.size || 1), .62, 1.6), belt: Math.max(pit.active, env.hear ? env.hear.belt : 0) });
 }
-export const busy = () => D.na || C.islands.length || ex.moving || ex.speed > .02 || G.popT > 0 || pit.active > .01 || stage.flow > .02 || stage.truckMoving || (autos.length && !G.done) || (ex.kind === 'man' && (ex.sw || ex.jab > 0)) || (ex.fly && ex.fly.length) || (env.line && env.line.busy()) || ex.kind === 'crn' || ex.kind === 'tank' || job;
+export const busy = () => D.na || G.hold || (boxAt && !SV.chest) || C.islands.length || ex.moving || ex.speed > .02 || G.popT > 0 || pit.active > .01 || stage.flow > .02 || stage.truckMoving || (autos.length && !G.done) || (ex.kind === 'man' && (ex.sw || ex.jab > 0)) || (ex.fly && ex.fly.length) || (env.line && env.line.busy()) || ex.kind === 'crn' || ex.kind === 'tank' || job;
 export const shadowBusy = () => D.na > 0 || ex.speed > .02 || ex.moving || C.islands.length || input.target || (ex.kind === 'man' && ex.sw) || ex.kind === 'crn' || ex.kind === 'tank' || autos.length || stage.truckMoving;
 // 荷を抱えていて回収口が画面の外なら、縁に方向を出す
 export function guideTo() {

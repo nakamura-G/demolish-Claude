@@ -84,7 +84,7 @@ export function labels(on2) {
 // 画面の中で重なる札は、大事な順（いまここ・壊せる・これから・更地）に残す
 const rank = id => { const q = SITES[id]; if (!q) return 0; const st = lotOf(id).st; return st !== 'ruin' ? (st === 'fac' ? 2 : 4) : q.need <= Play.cleared() ? 1 : 3 + q.need * .01; };
 export function moveLabels() {
-  const L = []; for (const [id, b] of tags) { const q = SITES[id]; if (q) v3.set(World.lx(q.x), World.ly(q.y + q.half * (lotOf(id).st === 'ruin' ? .6 : .2)), World.lz(q.z)); else v3.set(Play.ex.x, (Play.ex.gy || 0) + 1, Play.ex.z); v3.project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.1 || Math.abs(v3.y) > 1.05) { b.style.visibility = 'hidden'; continue; } L.push({ b, r: rank(id), x: (v3.x + 1) / 2 * view.w, y: (1 - v3.y) / 2 * view.h, w: b._w || (b._w = b.offsetWidth), h: b._h || (b._h = b.offsetHeight) }); }
+  const L = []; for (const [id, b] of tags) { const q = SITES[id]; if (q) v3.set(World.lx(q.cx), World.ly(q.y + q.half * (lotOf(id).st === 'ruin' ? .6 : .2)), World.lz(q.z)); else v3.set(Play.ex.x, (Play.ex.gy || 0) + 1, Play.ex.z); v3.project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.1 || Math.abs(v3.y) > 1.05) { b.style.visibility = 'hidden'; continue; } L.push({ b, r: rank(id), x: (v3.x + 1) / 2 * view.w, y: (1 - v3.y) / 2 * view.h, w: b._w || (b._w = b.offsetWidth), h: b._h || (b._h = b.offsetHeight) }); }
   L.sort((a, b) => a.r - b.r); const on = []; for (const o of L) { const hit = on.some(k => Math.abs(k.x - o.x) < (k.w + o.w) / 2 - 4 && o.y > k.y - k.h + 3 && o.y - o.h < k.y - 3); o.b.style.visibility = hit ? 'hidden' : ''; if (hit) continue; on.push(o); o.b.style.transform = `translate(-50%,-100%) translate(${o.x.toFixed(1)}px,${o.y.toFixed(1)}px)`; }
 }
 function siteCard(id) {

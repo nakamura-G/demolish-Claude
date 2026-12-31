@@ -2,6 +2,9 @@
 import { fresh, load, save, wipe, store } from './save.js';
 import { MATS, MAT_KEYS, TOOL, GEAR, tunePrice, TUNE_MAX } from './data.js';
 export const SV = load() || fresh();
+// 2.18 までは巨大廃墟を5つの敷地(27〜31)に分けていた。1つにまとめたので、その途中の記録は最初からに戻す（全部終えていた人は終えたまま）
+for (const g of new Set(Object.keys(SV.lots).map(k => k.split(':')[0]))) { const old = [28, 29, 30, 31].filter(i => SV.lots[g + ':' + i]); if (!old.length) continue; const a = SV.lots[g + ':27'], done = a && a.st !== 'ruin' && old.length === 4 && old.every(i => SV.lots[g + ':' + i].st !== 'ruin'); for (const i of old) { delete SV.lots[g + ':' + i]; delete SV.fac[g + ':' + i]; } if (!done) { SV.lots[g + ':27'] = { st: 'ruin', p: 0 }; delete SV.fac[g + ':27']; } }
+if (SV.lot > 27) { SV.lot = 27; SV.pos = null; }
 export const first = !store.get('kaitai3.save');
 const L = {}; export const on = (e, f) => { (L[e] = L[e] || []).push(f); }, emit = (e, ...a) => { for (const f of L[e] || []) f(...a); };
 let dirty = false; export const touch = () => { dirty = true; };

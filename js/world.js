@@ -20,7 +20,7 @@ export function setFrame(id) { const q = SITES[id]; F.id = id; F.u = q.u; F.x = 
 export const wx = x => x * F.u + F.x, wz = z => z * F.u + F.z, lx = X => (X - F.x) / F.u, lz = Z => (Z - F.z) / F.u, ly = Y => (Y - F.y) / F.u;
 
 // ---------- 道 ----------
-const MU = MEGAP.u, ZF = MEGAP.z + 21 * MU + 26, TWX = MEGAP.x + 42 * MU, mx5 = k => MEGAP.x + (k - 2) * 42 * MU;   // 巨大廃墟の手前の道の位置、主塔の区間の中心
+const MU = MEGAP.u, ZF = MEGAP.z + 21 * MU + 26, TWX = MEGAP.x + 42 * MU;   // 巨大廃墟の手前の道の位置、主塔の正面
 const MAIN = [[8, 74], [8.5, 45], [7.8, 18], [7, -10], [5, -44], [2.4, -78], [.6, -118], [1, -146], [1, -184], [0, -212], [-.4, -250], [0, -300], [-.5, -350], [1, -400], [3, -440], [4, -500], [3, -560], [4, -620], [9, -664], [12, -740], [8, -830], [-10, -960], [20, -1120], [70, -1290], [120, -1440], [190, -1610], [245, -1790], [TWX, ZF]];
 export const ROADS = [
   { id: 'main', p: MAIN, w: z => z > -186 ? 3.4 : 4.4, need: z => z > -12 ? 0 : z > -44 ? 1 : z > -80 ? 3 : z > -122 ? 4 : z > -130 ? 5 : z > -243 ? 7 : z > -276 ? 9 : z > -322 ? 11 : z > -380 ? 13 : z > -484 ? 15 : z > -590 ? 17 : z > -640 ? 18 : 22 },
@@ -28,7 +28,7 @@ export const ROADS = [
   { id: 'ind', p: [[-.3, -231], [40, -231], [74, -230], [80, -224]], w: () => 3.6, need: () => 9 }, { id: 'port', p: [[-.3, -253.6], [-50, -253.6], [-92, -254]], w: () => 3.6, need: () => 10 },
 ];
 // 塀ぎわの敷地どうしをつなぐ通り抜け（道は描かない）
-const LINKS = [[TWX, ZF + 10, TWX, ZF - 60, 40, 22], [-4, -545, -26, -545, 16, 18], [98, -232, 103, -250, 10, 10], [105, -288, 107, -306, 10, 11], [-119, -286, -119, -300, 12, 12], [-121, -346, -121, -360, 12, 13], [-66, -80, -66, -88, 9, 6], [-66, -128, -66, -136, 9, 7], ...[0, 1, 2, 3].map(k => [mx5(k) + 11 * MU, MEGAP.z + 11 * MU, mx5(k + 1) - 11 * MU, MEGAP.z + 11 * MU, 8 * MU, 22])];
+const LINKS = [[TWX, ZF + 10, TWX, ZF - 60, 40, 22], [-4, -545, -26, -545, 16, 18], [98, -232, 103, -250, 10, 10], [105, -288, 107, -306, 10, 11], [-119, -286, -119, -300, 12, 12], [-121, -346, -121, -360, 12, 13], [-66, -80, -66, -88, 9, 6], [-66, -128, -66, -136, 9, 7]];
 for (const R of ROADS) { const c = new THREE.CatmullRomCurve3(R.p.map(q => new THREE.Vector3(q[0], 0, q[1])), false, 'catmullrom', .4), n = Math.ceil(c.getLength() / 3); c.arcLengthDivisions = n * 6; R.pts = c.getSpacedPoints(n).map(v => [v.x, v.z, 0]); R.len = c.getLength(); }
 const RAIL = { p: [[84, 90], [86, 20], [87, -60], [91, -110], [103, -160], [128, -200], [142, -260], [150, -330], [156, -420], [176, -540], [220, -700], [300, -900], [420, -1200], [640, -1500]], w: () => 2.4 }, RIVER = [[460, -96], [300, -138], [200, -150], [120, -152], [40, -159], [-10, -165], [-46, -188], [-96, -211], [-150, -213], [-260, -205]];
 const RP = (() => { const c = new THREE.CatmullRomCurve3(RIVER.map(q => new THREE.Vector3(q[0], 0, q[1]))); return c.getSpacedPoints(110).map(v => [v.x, v.z]); })();
@@ -52,7 +52,8 @@ function natural(x, z) {
   if (z > -330 && z < 0 && x > -300) { const d = seg(x, z, RP)[0]; if (d < 24) h = h + (-10 - h) * sm(19, 10.5, d); }
   return h;
 }
-for (const R of ROADS) { const raw = R.pts.map(p => { let h = natural(p[0], p[1]); for (const q of SITES) { const d = Math.max(Math.abs(p[0] - q.x), Math.abs(p[1] - q.z)) - q.half; if (d < 10) h = h + (q.y - h) * sm(10, 0, d); } return h; }); if (R.id === 'main') for (let i = 0; i < raw.length; i++) { const z = R.pts[i][1]; if (z < -142 && z > -188) raw[i] = 3.4; } let a = raw; for (let k = 0; k < 6; k++) a = a.map((v, i) => (v * 2 + a[Math.max(0, i - 1)] + a[Math.min(a.length - 1, i + 1)]) / 4); R.pts.forEach((p, i) => { p[2] = a[i]; }); }
+export function rectDist(q, x, z) { return Math.max(Math.abs(x - q.cx) - q.hx, Math.abs(z - q.z) - q.half); }   // 敷地の縁までの距離。中なら負
+for (const R of ROADS) { const raw = R.pts.map(p => { let h = natural(p[0], p[1]); for (const q of SITES) { const d = rectDist(q, p[0], p[1]); if (d < 10) h = h + (q.y - h) * sm(10, 0, d); } return h; }); if (R.id === 'main') for (let i = 0; i < raw.length; i++) { const z = R.pts[i][1]; if (z < -142 && z > -188) raw[i] = 3.4; } let a = raw; for (let k = 0; k < 6; k++) a = a.map((v, i) => (v * 2 + a[Math.max(0, i - 1)] + a[Math.min(a.length - 1, i + 1)]) / 4); R.pts.forEach((p, i) => { p[2] = a[i]; }); }
 { let a = RAIL.pts.map(p => Math.max(3.5, natural(p[0], p[1]))); for (let k = 0; k < 40; k++) a = a.map((v, i) => (v * 2 + a[Math.max(0, i - 1)] + a[Math.min(a.length - 1, i + 1)]) / 4); RAIL.pts.forEach((p, i) => { p[2] = a[i] + .3; }); }
 const lerpP = (P, t) => { const i = Math.min(P.length - 2, t | 0), f = t - i; return P[i][2] + (P[i + 1][2] - P[i][2]) * f; };
 // 平らにした後の高さ。河はそのまま残す（橋は ground で足す）
@@ -60,7 +61,7 @@ export function H(x, z) {
   let h = natural(x, z); const wet = h < WATER + 5.5;
   if (!wet || z > -100) for (const R of ROADS) { if (x < -110 || x > (z < -900 ? 330 : 100) || z > 80 || z < ZF - 30) break; const [d, t] = seg(x, z, R.pts), w = R.w(z) + .8; if (d < w + 9) h = h + (lerpP(R.pts, t) - h) * sm(w + 9, w, d); }
   if (x > 60 && x < 700 && z > -1520) { const [d, t] = seg(x, z, RAIL.pts); if (d < 15 && !wet) h = h + (lerpP(RAIL.pts, t) - .35 - h) * sm(15, 3.6, d); }
-  for (const q of SITES) { const m = 4 + 5 * q.u, d = Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) - q.half; if (d < m) h = h + (q.y - h) * sm(m, .2, d); } return h;
+  for (const q of SITES) { const m = 4 + 5 * q.u, d = rectDist(q, x, z); if (d < m) h = h + (q.y - h) * sm(m, .2, d); } return h;
 }
 const BR = { z0: -146, z1: -184, w: 5.2 };   // 川を渡る橋
 export function ground(x, z) { const h = H(x, z); if (z < BR.z0 + 4 && z > BR.z1 - 4) { const [d, t] = seg(x, z, ROADS[0].pts); if (d < BR.w) return Math.max(h, lerpP(ROADS[0].pts, t) + .06); } return h; }
@@ -72,22 +73,22 @@ const caps = []; for (const R of ROADS) for (let i = 0; i + 1 < R.pts.length; i+
 function viaCaps() { for (const k in VIA) { const q = SITES[k], w = clamp(q.u * 5, 5, 26); let l = null; for (const p of [...VIA[k], [0, 0]]) { const e = typeof p === 'string' ? ROADS.find(r => r.id === p).pts.at(-1) : p; const g = p[0] === 0 && p[1] === 0 ? [clamp(l[0], q.x - q.u * 16, q.x + q.u * 16), clamp(l[1], q.z - q.u * 16, q.z + q.u * 16)] : e; if (l) caps.push([l[0], l[1], g[0], g[1], w, q.need, false]); l = g; } } }
 // 円(x,z)を、入れる範囲の中へ戻す。範囲内なら null。wait: まだ組み立て終わっていない敷地
 export function fit(x, z, n, wait) {
-  let b = null, bd = 1e9; for (const q of SITES) { if (n < q.need || q.id === wait) continue; const h = q.half - .6 * q.u, X = clamp(x, q.x - h, q.x + h), Z = clamp(z, q.z - h, q.z + h), d = (X - x) ** 2 + (Z - z) ** 2; if (d === 0) return null; if (d < bd) { bd = d; b = [X, Z]; } }
-  for (const c of caps) { if (n < c[5] || c[6]) continue; const bx = c[2] - c[0], bz = c[3] - c[1], t = clamp(((x - c[0]) * bx + (z - c[1]) * bz) / (bx * bx + bz * bz || 1), 0, 1), px = c[0] + bx * t, pz = c[1] + bz * t, dx = x - px, dz = z - pz, l = Math.hypot(dx, dz), d = l - c[4]; if (d <= 0) { if (wait >= 0) { const q = SITES[wait], h = q.half - .3, ix = h - Math.abs(x - q.x), iz = h - Math.abs(z - q.z); if (ix > 0 && iz > 0) return ix < iz ? [q.x + Math.sign(x - q.x) * h, z] : [x, q.z + Math.sign(z - q.z) * h]; } return null; } if (d * d < bd) { bd = d * d; b = [px + dx / l * c[4], pz + dz / l * c[4]]; } }
+  let b = null, bd = 1e9; for (const q of SITES) { if (n < q.need || q.id === wait) continue; const h = q.half - .6 * q.u, X = clamp(x, q.x - h, q.x + h + q.xr * q.u), Z = clamp(z, q.z - h, q.z + h), d = (X - x) ** 2 + (Z - z) ** 2; if (d === 0) return null; if (d < bd) { bd = d; b = [X, Z]; } }
+  for (const c of caps) { if (n < c[5] || c[6]) continue; const bx = c[2] - c[0], bz = c[3] - c[1], t = clamp(((x - c[0]) * bx + (z - c[1]) * bz) / (bx * bx + bz * bz || 1), 0, 1), px = c[0] + bx * t, pz = c[1] + bz * t, dx = x - px, dz = z - pz, l = Math.hypot(dx, dz), d = l - c[4]; if (d <= 0) { if (wait >= 0) { const q = SITES[wait], h = q.half - .3, hx = q.hx - .3, ix = hx - Math.abs(x - q.cx), iz = h - Math.abs(z - q.z); if (ix > 0 && iz > 0) return ix < iz ? [q.cx + Math.sign(x - q.cx) * hx, z] : [x, q.z + Math.sign(z - q.z) * h]; } return null; } if (d * d < bd) { bd = d * d; b = [px + dx / l * c[4], pz + dz / l * c[4]]; } }
   return b;
 }
-export const span = n => { let a = -60, b = 60, c = -60, d = 40; for (const q of SITES) if (n >= q.need) { a = Math.min(a, q.x - 40); b = Math.max(b, q.x + 40); c = Math.min(c, q.z - 60); } return [a, b, c, d]; };
-export const siteAt = (x, z, pad = 0) => { for (const q of SITES) if (Math.abs(x - q.x) < q.half + pad && Math.abs(z - q.z) < q.half + pad) return q.id; return -1; };
-export const rectDist = (q, x, z) => Math.max(Math.abs(x - q.x), Math.abs(z - q.z)) - q.half;
+export const span = n => { let a = -60, b = 60, c = -60, d = 40; for (const q of SITES) if (n >= q.need) { a = Math.min(a, q.cx - q.hx); b = Math.max(b, q.cx + q.hx); c = Math.min(c, q.z - 60); } return [a, b, c, d]; };
+export const siteAt = (x, z, pad = 0) => { for (const q of SITES) if (Math.abs(x - q.cx) < q.hx + pad && Math.abs(z - q.z) < q.half + pad) return q.id; return -1; };
+
 
 // ---------- トラックの通り道 ----------
 // 幹線に接していない敷地は、手前の敷地の端を通って入る
-const VIA = { 6: ['eki'], 8: ['hw'], 9: ['hw', [-44.5, -62], [-44.5, -100]], 10: ['hw', [-44.5, -62], [-44.5, -146]], 14: ['ind'], 15: ['ind', [78, -228], [79, -262]], 18: ['ind', [78, -228], [80, -290], [84, -318]], 16: ['port'], 19: ['port', [-93, -258], [-94, -314]], 22: ['port', [-93, -258], [-94, -346], [-94, -376]], 27: [[TWX - 24, ZF], [mx5(0), ZF]], 28: [[TWX - 24, ZF], [mx5(1), ZF]], 29: [[TWX - 24, ZF], [mx5(2), ZF]], 31: [[TWX + 24, ZF], [mx5(4), ZF]] };
+const VIA = { 6: ['eki'], 8: ['hw'], 9: ['hw', [-44.5, -62], [-44.5, -100]], 10: ['hw', [-44.5, -62], [-44.5, -146]], 14: ['ind'], 15: ['ind', [78, -228], [79, -262]], 18: ['ind', [78, -228], [80, -290], [84, -318]], 16: ['port'], 19: ['port', [-93, -258], [-94, -314]], 22: ['port', [-93, -258], [-94, -346], [-94, -376]], 27: [[TWX - 24, ZF], [MEGAP.x - 84 * MU, ZF]] };
 viaCaps();
 const mainAt = z => { const P = ROADS[0].pts; let b = 0; for (let i = 0; i < P.length; i++) if (Math.abs(P[i][1] - z) < Math.abs(P[b][1] - z)) b = i; return b; };
 function branch(id) {   // [幹線の番号, 幹線から敷地の門までの点の列]
   const q = SITES[id], v = VIA[id], M0 = ROADS[0].pts; if (v) { const o = []; let i = M0.length - 1; for (const p of v) if (typeof p === 'string') { const R = ROADS.find(r => r.id === p).pts; i = mainAt(R[0][1]); o.push(...R.slice(1)); } else o.push(p); const l = o[o.length - 1], h = q.u * 18.5; o.push([clamp(l[0], q.x - h, q.x + h), clamp(l[1], q.z - h, q.z + h)]); return [i, o]; }
-  const z = clamp(q.z + q.half * .5, -662, 20), i = mainAt(z), s = Math.sign(M0[i][0] - q.x) || 1; if (id === 30) return [M0.length - 1, [[TWX, q.z + q.u * 18.5]]]; return [i, [[q.x + s * q.u * 18.5, z]]];
+  const z = clamp(q.z + q.half * .5, -662, 20), i = mainAt(z), s = Math.sign(M0[i][0] - q.x) || 1; return [i, [[q.x + s * q.u * 18.5, z]]];
 }
 // from=-1 は街の外（手前）。side: 左側通行のずらし
 export function route(from, to, side = .5) {
@@ -124,7 +125,7 @@ export function buildLand() {
   { const o = { P: [], R: [], I: [] }; ROADS.forEach((R, i) => ribbon(o, R.pts, R.w, (x, z, p) => (p[1] < BR.z0 && p[1] > BR.z1 && !i ? p[2] : H(x, z)) + (i ? .045 : .06), 0)); ribbon(o, RAIL.pts, RAIL.w, (x, z, p) => p[2] + .02, 1); add(new THREE.Mesh(toGeo(o), roadMaterial())).renderOrder = 3.7; }
   { const m = water.m = waterMaterial(SUN), g = new THREE.PlaneGeometry(15000, 12000, 1, 1).rotateX(-Math.PI / 2), o = new THREE.Mesh(g, m); o.position.set(-900, WATER, -1500); o.renderOrder = 3.6; add(o, false, false); }
   // 敷地の地面
-  { const P = [], N = [], A = [], I = []; for (const q of SITES) { const k = P.length / 3, h = q.half; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { P.push(q.x + (a * 2 - 1) * h, q.y + .03, q.z + (b * 2 - 1) * h); N.push(0, 1, 0); A.push(a * .875 + .0625, b * .875 + .0625, q.id); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aP', new THREE.Float32BufferAttribute(A, 3)); g.setIndex(I); pads = add(new THREE.Mesh(g, padsMaterial(padTex))); pads.frustumCulled = false; }
+  { const P = [], N = [], A = [], I = []; for (const q of SITES) { const k = P.length / 3, h = q.half; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { P.push(q.cx + (a * 2 - 1) * q.hx, q.y + .03, q.z + (b * 2 - 1) * h); N.push(0, 1, 0); A.push(a * .875 + .0625, b * .875 + .0625, q.id); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aP', new THREE.Float32BufferAttribute(A, 3)); g.setIndex(I); pads = add(new THREE.Mesh(g, padsMaterial(padTex))); pads.frustumCulled = false; }
   farMat = buildingMaterial(false, THREE.DoubleSide);
   farSee = buildingMaterial(true, THREE.DoubleSide); structures(); town(); plantsAll(); barriers();
 }
@@ -132,11 +133,11 @@ export function buildLand() {
 export function hidePad(id) { for (const q of SITES) lod(q.id); const p = pads.geometry.attributes.position; for (const q of SITES) for (let k = 0; k < 4; k++) p.setY(q.id * 4 + k, q.id === id ? -400 : q.y + .03); p.needsUpdate = true; }
 
 // ---------- 敷地の建物の遠景（同じ設計図から作るので、近づいても同じ形）----------
-const TC = new Cells(40000), TP = new Plan();
+const TC = new Cells(100000), TP = new Plan();
 export function makeFar(id, gen, C, rubble, saved) {   // C を渡せば、壊れ具合のとおりに作り直す
   const q = SITES[id], f = far[id]; let fell = null; if (!C) { TC.reset(); TC.on = {}; const r = buildSite(TP, id, gen); fell = TP.commit(TC, r); C = TC; if (saved && saved.cn === C.n) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !saved.up(i)) C.drop(i); if (saved.dn) C.shift(saved.dn); rubble = saved.P.map(p => [p[2], p[3], p[4], p[1], shapeType[p[0]]]); } } drop(f, 'mesh'); drop(f, 'rub'); drop(f, 'low');
   if (C.standing) { const g = farGeometry(C); g.computeBoundingSphere(); { let t = 0; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] > t) t = C.gy[i]; f.top = (t + 1) * S; } const o = f.mesh = new THREE.Mesh(g, farMat); place(o, q); o.castShadow = o.receiveShadow = true; { const g2 = q.mega ? farGeometry(C, true) : coarseGeometry(C); g2.computeBoundingSphere(); const o2 = f.low = new THREE.Mesh(g2, farMat); place(o2, q); o2.visible = false; } }
-  const list = rubble || (fell ? guess(C, fell, q) : []); if (list.length) { const o = f.rub = new THREE.Mesh(rubbleGeo(list, q.mega ? 200 : 420), farMat); place(o, q); o.castShadow = o.receiveShadow = true; } bakePad(id, C, list); show(id, id !== F.id || !live); return f;
+  const list = rubble || (fell ? guess(C, fell, q) : []); if (list.length) { const o = f.rub = new THREE.Mesh(rubbleGeo(list, q.mega ? 700 : 420), farMat); place(o, q); o.castShadow = o.receiveShadow = true; } bakePad(id, C, list); show(id, id !== F.id || !live); return f;
 }
 // 重機と視点の間に入った、よその建物を透かす
 const seen = new Set(); export function seeFar(x, y, z, extra, cb) {
@@ -145,20 +146,20 @@ let live = false; export const setLive = v => { live = v; };
 const place = (o, q) => { o.position.set(q.x, q.y, q.z); o.scale.setScalar(q.u); o.updateMatrix(); o.matrixAutoUpdate = false; W.add(o); o.updateMatrixWorld(true); }, drop = (f, k) => { if (f[k]) { W.remove(f[k]); f[k].geometry.dispose(); f[k] = null; } };
 export function show(id, v) { far[id].on = v; lod(id); }
 // 遠さに応じて、細かい形と粗い形を切り替える
-function lod(id) { const f = far[id], q = SITES[id], d = Math.hypot(wx(camera.position.x) - q.x, wz(camera.position.z) - q.z, camera.position.y * F.u) - q.half, lo = q.mega ? !SITES[F.id].mega && d > (f.lo ? 1150 : 1200) : d > (f.lo ? 600 : 625);   // 巨大廃墟に居る間は、端から端まで全部を細かい形で出しておく
-  f.lo = lo; const m = f.on && id !== bare, ro = 1 + clamp(d, 0, 1900) / 1000; for (const o of [f.mesh, f.low, f.rub]) if (o) { o.renderOrder = ro; o.receiveShadow = d < 40; } if (f.mesh) f.mesh.visible = m && !lo; if (f.low) f.low.visible = m && lo; if (f.rub) f.rub.visible = f.on && (q.mega ? SITES[F.id].mega || d < 1200 : d < 170); }
+function lod(id) { const f = far[id], q = SITES[id], d = q.mega ? Math.hypot(Math.max(0, rectDist(q, wx(camera.position.x), wz(camera.position.z))), camera.position.y * F.u) : Math.hypot(wx(camera.position.x) - q.x, wz(camera.position.z) - q.z, camera.position.y * F.u) - q.half, lo = q.mega ? !SITES[F.id].mega && d > (f.lo ? 800 : 850) : d > (f.lo ? 600 : 625);   // 巨大廃墟に居る間は、端から端まで全部を細かい形で出しておく
+  f.lo = lo; const m = f.on && id !== bare, ro = 1 + clamp(d, 0, 1900) / 1000; for (const o of [f.mesh, f.low, f.rub]) if (o) { o.renderOrder = ro; o.receiveShadow = d < 40; } if (f.mesh) f.mesh.visible = m && !lo; if (f.low) f.low.visible = m && lo; if (f.rub) f.rub.visible = f.on && (q.mega ? SITES[F.id].mega || d < 850 : d < 170); }
 export function clearFar(id) { drop(far[id], 'mesh'); drop(far[id], 'rub'); drop(far[id], 'low'); bakePad(id, null, []); }
 // 足元の瓦礫（まだ入っていない敷地）
-function guess(C, fell, q) { const r = RND(q.id * 77 + 5), o = [], n = Math.min(fell.length * .4, q.mega ? 420 : 300); for (let k = 0; k < n; k++) { const i = fell[r() * fell.length | 0], t = C.type[i], x = clamp(C.x[i] + (r() - .5) * 3, -17, 17), z = clamp(C.z[i] + r() * 3.4 - .6, -17, 17); if (Math.abs(x - 12.6) < 4 && Math.abs(z - 7.6) < 4) continue; o.push([x, .12 + r() * .5, z, .22 + r() * .26, t]); } return o; }
+function guess(C, fell, q) { const r = RND(q.id * 77 + 5), o = [], n = Math.min(fell.length * .4, q.mega ? 1100 : 300); for (let k = 0; k < n; k++) { const i = fell[r() * fell.length | 0], t = C.type[i], x = clamp(C.x[i] + (r() - .5) * 3, -17, 17 + q.xr), z = clamp(C.z[i] + r() * 3.4 - .6, -17, 17); if (Math.abs(x - 12.6 - q.xr) < 4 && Math.abs(z - 7.6) < 4) continue; o.push([x, .12 + r() * .5, z, .22 + r() * .26, t]); } return o; }
 const RSURF = [null, 'FRAC', 'FRAC', 'FRAC', 'BRICK', 'GLASS', 'KAWARA', 'TIMBER', 'RUST', 'SHEET'];
 function rubbleGeo(L, max) { const st = Math.max(1, L.length / max), r = RND(9), big = st > 1 ? 1.12 : 1; return buildFree(() => { for (let k = 0; k < L.length; k += st) { const [x, y, z, s, t] = L[k | 0]; pen(SURF[RSURF[t] || 'FRAC'], [200, 200, 200]); const a = s * big, long = t === 7 || t === 8; bar(x, y, z, a * (long ? 2.6 : 1.1 + r() * .8), a * (long ? .4 : .6 + r() * .5), a * (long ? .5 : 1 + r() * .7), r() * 3, (r() - .5) * .9); } }); }
 export const shapeType = [1, 1, 1, 4, 8, 8, 4, 1, 1, 1, 1, 7, 7, 6, 9, 8];   // 瓦礫の形 → 上の表の種類
 // 建物の影と汚れを、敷地の地面に焼く
-const hmap = new Float32Array(80 * 80);
+const hmap = new Float32Array(368 * 80);
 export function bakePad(id, C, list, clean) {
-  const o = padTex.image.data, b0 = PAD * PAD * 4 * id, sx = SUN.x / SUN.y, sz = SUN.z / SUN.y; hmap.fill(0); const dirt = new Float32Array(80 * 80); if (C) for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const k = C.gx[i] + 80 * C.gz[i]; hmap[k] = Math.max(hmap[k], C.gy[i] + 1); if (C.gy[i] < 3) dirt[k] = 1; } for (const p of list) { const a = (p[0] + 24) / S | 0, c = (p[2] + 24) / S | 0; if (a > 0 && c > 0 && a < 80 && c < 80) dirt[a + 80 * c] += .7; }
-  const near = (a, c) => { let v = 0; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const X = a + i, Z = c + j; if (X >= 0 && Z >= 0 && X < 80 && Z < 80) v += Math.min(1, dirt[X + 80 * Z]) / (1.5 + i * i + j * j); } return v; };
-  for (let y = 0; y < PAD; y++) for (let x = 0; x < PAD; x++) { const X = x / (PAD - 1) * 80, Z = y / (PAD - 1) * 80, k = b0 + (x + y * PAD) * 4; let l = 0; for (const [jx, jz] of [[0, 0], [.7, .5], [-.6, .6], [.4, -.7]]) { let hit = 0; for (let h = .6; h < 40; h += .9) { const a = X + jx + sx * h | 0, c = Z + jz + sz * h | 0; if (a < 0 || c < 0 || a > 79 || c > 79) break; const q = hmap[a + 80 * c]; if (q > h && q < h + 14) { hit = 1; break; } } l += hit; } o[k] = clean ? 26 + 40 * vn(x * .2, y * .2) : clamp(86 + 60 * (vn(x * .16 + id, y * .16) - .5) + near(X | 0, Z | 0) * 26, 0, 255); o[k + 1] = 0; o[k + 2] = 255 * (1 - l / 4 * .62); o[k + 3] = 255; }
+  const o = padTex.image.data, b0 = PAD * PAD * 4 * id, sx = SUN.x / SUN.y, sz = SUN.z / SUN.y, W = SITES[id].W || 80; hmap.fill(0); const dirt = new Float32Array(W * 80); if (C) for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const k = C.gx[i] + W * C.gz[i]; hmap[k] = Math.max(hmap[k], C.gy[i] + 1); if (C.gy[i] < 3) dirt[k] = 1; } for (const p of list) { const a = (p[0] + 24) / S | 0, c = (p[2] + 24) / S | 0; if (a > 0 && c > 0 && a < W && c < 80) dirt[a + W * c] += .7; }
+  const near = (a, c) => { let v = 0; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const X = a + i, Z = c + j; if (X >= 0 && Z >= 0 && X < W && Z < 80) v += Math.min(1, dirt[X + W * Z]) / (1.5 + i * i + j * j); } return v; };
+  for (let y = 0; y < PAD; y++) for (let x = 0; x < PAD; x++) { const X = x / (PAD - 1) * W, Z = y / (PAD - 1) * 80, k = b0 + (x + y * PAD) * 4; let l = 0; for (const [jx, jz] of [[0, 0], [.7, .5], [-.6, .6], [.4, -.7]]) { let hit = 0; for (let h = .6; h < 40; h += .9) { const a = X + jx + sx * h | 0, c = Z + jz + sz * h | 0; if (a < 0 || c < 0 || a >= W || c > 79) break; const q = hmap[a + W * c]; if (q > h && q < h + 14) { hit = 1; break; } } l += hit; } o[k] = clean ? 26 + 40 * vn(x * .2, y * .2) : clamp(86 + 60 * (vn(x * .16 + id, y * .16) - .5) + near(X | 0, Z | 0) * 26, 0, 255); o[k + 1] = 0; o[k + 2] = 255 * (1 - l / 4 * .62); o[k + 3] = 255; }
   padTex.needsUpdate = true;
 }
 

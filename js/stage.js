@@ -26,25 +26,29 @@ export class Pit {
   }
 }
 
-const MN = 256;
+const MN = 256; let MW = MN;   // MW: 汚れの地図の横幅
 export class Stage {
   constructor(scene, M, AS) {
     this.scene = scene; this.M = M; this.pit = new Pit(); this.mask = new Uint8Array(MN * MN * 2); this.maskTex = new THREE.DataTexture(this.mask, MN, MN, THREE.RGFormat); this.maskTex.magFilter = this.maskTex.minFilter = THREE.LinearFilter; this.maskTex.unpackAlignment = 1; this.dirty = true;
     this.u = 1; this.hAt = () => 0; this.groundMat = patchMaterial(this.maskTex); this.ground = new THREE.Mesh(new THREE.BufferGeometry(), this.groundMat); this.ground.receiveShadow = true; scene.add(this.ground); this.cutGround(true);
     this.pitModel(); this.weeds(); void AS;
   }
+  // 敷地の横の広さに合わせる。回収口はいつも右端
+  widen(xr) {
+    if (this.xr === xr) return; const d = xr - (this.xr || 0); this.xr = xr; this.pit.x += d; this.pm.position.x += d; this.bin.position.x += d; MW = Math.round(MN * (48 + xr) / 48); this.mask = new Uint8Array(MW * MN * 2); this.maskTex.dispose(); const t = this.maskTex = new THREE.DataTexture(this.mask, MW, MN, THREE.RGFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.unpackAlignment = 1; this.groundMat.userData.uniforms.tMask.value = t; this.dirty = true;
+  }
   // 地面。回収口の所だけ穴をあける
   cutGround(hole) {
-    const { x, z, hx, hz } = this.pit, R = 21, P = [], N = [], I = [], q = (x0, z0, x1, z1) => { const k = P.length / 3; P.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1); for (let i = 0; i < 4; i++) N.push(0, 1, 0); I.push(k, k + 2, k + 1, k, k + 3, k + 2); };
-    if (hole) { q(-R, -R, R, z - hz); q(-R, z + hz, R, R); q(-R, z - hz, x - hx, z + hz); q(x + hx, z - hz, R, z + hz); } else q(-R, -R, R, R);
+    const { x, z, hx, hz } = this.pit, R = 21, RX = 21 + (this.xr || 0), P = [], N = [], I = [], q = (x0, z0, x1, z1) => { const k = P.length / 3; P.push(x0, 0, z0, x1, 0, z0, x1, 0, z1, x0, 0, z1); for (let i = 0; i < 4; i++) N.push(0, 1, 0); I.push(k, k + 2, k + 1, k, k + 3, k + 2); };
+    if (hole) { q(-R, -R, RX, z - hz); q(-R, z + hz, RX, R); q(-R, z - hz, x - hx, z + hz); q(x + hx, z - hz, RX, z + hz); } else q(-R, -R, RX, R);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); this.ground.geometry.dispose(); this.ground.geometry = g; this.pit.open = hole; if (this.pm) { this.pm.visible = hole; this.bin.visible = hole && this.hasBin; this.truck.root.visible = false; }
   }
   stamp(x, z, r, amt, ch = 0) {   // amt>0 で汚れる / <0 で綺麗になる
     const k = MN / 48, cx = (x + 24) * k, cz = (z + 24) * k, R = r * k, m = this.mask;
-    for (let b = Math.max(0, cz - R | 0); b <= Math.min(MN - 1, cz + R + 1 | 0); b++) for (let a = Math.max(0, cx - R | 0); a <= Math.min(MN - 1, cx + R + 1 | 0); a++) { const d = Math.hypot(a - cx, b - cz) / R; if (d > 1) continue; const i = (a + b * MN) * 2 + ch, f = amt < 0 ? Math.min(1, (1 - d) * 3) : (1 - d); m[i] = clamp(m[i] + amt * 255 * f, 0, 255); }
+    for (let b = Math.max(0, cz - R | 0); b <= Math.min(MN - 1, cz + R + 1 | 0); b++) for (let a = Math.max(0, cx - R | 0); a <= Math.min(MW - 1, cx + R + 1 | 0); a++) { const d = Math.hypot(a - cx, b - cz) / R; if (d > 1) continue; const i = (a + b * MW) * 2 + ch, f = amt < 0 ? Math.min(1, (1 - d) * 3) : (1 - d); m[i] = clamp(m[i] + amt * 255 * f, 0, 255); }
     this.dirty = true;
   }
-  fillMask(clean) { const m = this.mask; for (let b = 0; b < MN; b++) for (let a = 0; a < MN; a++) { const i = (a + b * MN) * 2; m[i] = clean ? clamp(26 + Math.sin(a * .13) * Math.cos(b * .11) * 18 + rand(-8, 8), 0, 255) : clamp(130 + Math.sin(a * .13) * Math.cos(b * .11) * 42 + Math.sin(a * .05 + b * .07) * 30 + rand(-10, 10), 0, 255); m[i + 1] = 0; } this.dirty = true; }
+  fillMask(clean) { const m = this.mask; for (let b = 0; b < MN; b++) for (let a = 0; a < MW; a++) { const i = (a + b * MW) * 2; m[i] = clean ? clamp(26 + Math.sin(a * .13) * Math.cos(b * .11) * 18 + rand(-8, 8), 0, 255) : clamp(130 + Math.sin(a * .13) * Math.cos(b * .11) * 42 + Math.sin(a * .05 + b * .07) * 30 + rand(-10, 10), 0, 255); m[i + 1] = 0; } this.dirty = true; }
   flush() { if (this.dirty) { this.maskTex.needsUpdate = true; this.dirty = false; } }
 
   // 雑草。はり付けた絵ではなく、細い葉の形
@@ -52,10 +56,10 @@ export class Stage {
     const P = [], N = [], T = [], r = RND(77); for (let i = 0; i < 11; i++) { const a = r() * 6.283, h = .25 + r() * .5, w = .016 + r() * .014, b = .08 + r() * .22, x0 = Math.cos(a) * r() * .1, z0 = Math.sin(a) * r() * .1, px = -Math.sin(a) * w, pz = Math.cos(a) * w, Q = [0, .5, 1].map(t => [x0 + Math.cos(a) * b * t * t, h * t * (1 - t * .15), z0 + Math.sin(a) * b * t * t, 1 - t * .9]); for (let k = 0; k < 2; k++) { const u = Q[k], v = Q[k + 1], A = [u[0] - px * u[3], u[1], u[2] - pz * u[3]], B = [u[0] + px * u[3], u[1], u[2] + pz * u[3]], C = [v[0] + px * v[3], v[1], v[2] + pz * v[3]], D = [v[0] - px * v[3], v[1], v[2] - pz * v[3]]; for (const p of [A, B, C, A, C, D]) { P.push(...p); N.push(Math.cos(a) * .3, .95, Math.sin(a) * .3); T.push(p[1] / .7); } } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aH', new THREE.Float32BufferAttribute(T, 1));
     const m = photo({ side: THREE.DoubleSide }, { key: 'weed', vcommon: 'attribute float aH; varying float vH; varying float vS;', vert: 'vec3 transformed=position; vH=aH; vS=fract(instanceMatrix[3].x*3.7+instanceMatrix[3].z*1.9);', fcommon: 'varying float vH; varying float vS;', frag: 'pCol=mix(vec3(.05,.052,.02),mix(vec3(.17,.2,.06),vec3(.34,.29,.13),vS*vS),vH)*(.8+.5*vn(vWp.xz*3.)); pRough=.85;' });
-    this.weed = new THREE.InstancedMesh(g, m, 420); this.weed.receiveShadow = true; this.weed.frustumCulled = false; this.weed.count = 0; this.scene.add(this.weed); this.wp = [];
+    this.weed = new THREE.InstancedMesh(g, m, 1000); this.weed.receiveShadow = true; this.weed.frustumCulled = false; this.weed.count = 0; this.scene.add(this.weed); this.wp = [];
   }
   growWeeds(C, seed, clean) {
-    const r = RND(seed * 31 + 7), o = new THREE.Object3D(); this.wp = []; const n = clean ? 60 : 330; for (let i = 0; i < n; i++) { let x = -19 + r() * 38, z = -19 + r() * 38; const near = C && C.near(x, .3, z, 1.2, []).length; if (clean || (!near && r() < .55)) { x = (r() < .5 ? -1 : 1) * (17 + r() * 3.7); if (r() < .5) [x, z] = [z, x]; } if (C && C.near(x, .3, z, .3, []).length) z += 1.4; if (this.pit.dist(x, z) < 1 || (x > this.pit.x && Math.abs(z - this.pit.z) < 5)) x = -19; const k = (.6 + r() * 1.1) / this.u * Math.pow(this.u, .4); o.position.set(x, 0, z); o.rotation.y = r() * 6.28; o.scale.set(k, k * (.7 + r() * .7), k); o.updateMatrix(); this.weed.setMatrixAt(i, o.matrix); this.wp.push([x, z]); }
+    const r = RND(seed * 31 + 7), o = new THREE.Object3D(); this.wp = []; const xr = this.xr || 0, n = (clean ? 60 : 330) * (xr ? 3 : 1); for (let i = 0; i < n; i++) { let x = -19 + r() * (38 + xr), z = -19 + r() * 38; const near = C && C.near(x, .3, z, 1.2, []).length; if (clean || (!near && r() < .55)) { x = (r() < .5 ? -1 : 1) * (17 + r() * 3.7); if (r() < .5) [x, z] = [z, x]; if (xr) { x = -19 + r() * (38 + xr); z = 14 + r() * 6; } } if (C && C.near(x, .3, z, .3, []).length) z += 1.4; if (this.pit.dist(x, z) < 1 || (x > this.pit.x && Math.abs(z - this.pit.z) < 5)) x = -19; const k = (.6 + r() * 1.1) / this.u * Math.pow(this.u, .4); o.position.set(x, 0, z); o.rotation.y = r() * 6.28; o.scale.set(k, k * (.7 + r() * .7), k); o.updateMatrix(); this.weed.setMatrixAt(i, o.matrix); this.wp.push([x, z]); }
     this.weed.count = n; this.weed.instanceMatrix.needsUpdate = true;
   }
   mow(x, z, R) { let any = false; for (let i = 0; i < this.wp.length; i++) { const p = this.wp[i]; if (p && Math.abs(p[0] - x) < R && Math.abs(p[1] - z) < R) { this.wp[i] = null; this.weed.setMatrixAt(i, ZERO); any = true; } } if (any) this.weed.instanceMatrix.needsUpdate = true; }

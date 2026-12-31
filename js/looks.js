@@ -7,7 +7,7 @@ import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 // 素材の番号（assets/cNN.webp = 色, nNN.jpg = 凹凸(RG)+ざらつき(B)）
 export const L = { WALL: 0, PEEL: 1, SLAB: 2, FRAC: 3, BRICK: 4, BRICKP: 5, SOIL: 6, DUSTY: 7, RUBBLE: 8, RUST: 9, PAINT: 10, STEEL: 11, FENCE: 12, GREEN: 13, INNER: 14, IRON: 15, CLAY: 16, WOOD: 17, TIMBER: 18, KAWARA: 19, SHEET: 20, ASPHALT: 21, GRASS: 22 };
 const N = 23;
-export const U = { uHead: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeadD: { value: new THREE.Vector4(1, 0, 0, .02) }, tDome: { value: null }, uO: { value: new THREE.Vector3() }, uT: { value: 0 }, tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) }, uU: { value: 1 } };
+export const U = { uHead: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeadD: { value: new THREE.Vector4(1, 0, 0, .02) }, uGX: { value: 0 }, tDome: { value: null }, uO: { value: new THREE.Vector3() }, uT: { value: 0 }, tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) }, uU: { value: 1 } };
 // 1単位が何mか（敷地ごとの縮尺）。写真の貼り方を実寸にそろえる
 export const setUnit = u => { U.uU.value = u; };
 // 重機と視点の間をふさぐ建物を、網目状に透かす。
@@ -54,12 +54,17 @@ export async function loadAssets(renderer, progress) {
 // ---- 奥まった所が暗くなる環境光。0.6mの格子に「上からどれだけ光が届くか」を持つ ----
 export class Sky {
   constructor() {
+    this.widen(80);
+  }
+  widen(w) {   // 横に長い敷地では、格子ごと作り直す
+    if (this.w === w) return; this.w = w; const NX = w; if (this.tex) this.tex.dispose(); U.uGX.value = (w - 80) * S;
     this.occ = new Float32Array(NX * NY * NZ); this.lit = new Float32Array(NX * NY * NZ).fill(1); this.data = new Uint8Array(NX * NY * NZ).fill(255);
     this.tex = new THREE.Data3DTexture(this.data, NX, NZ, NY); this.tex.format = THREE.RedFormat; this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; this.tex.unpackAlignment = 1; this.tex.needsUpdate = true; U.tSky.value = this.tex; this.y = -1;
   }
   blank() { this.lit.fill(1); this.data.fill(255); this.tex.needsUpdate = true; this.y = -1; }
+  at(a, b, c) { return a < 0 || b < 0 || c < 0 || a >= this.w || b >= NY || c >= NZ ? 1 : this.lit[a + this.w * (c + NZ * b)]; }
   fill(C, D) {
-    const o = this.occ, W = NX * NZ; o.fill(0);
+    const NX = this.w, o = this.occ, W = NX * NZ; o.fill(0);
     for (let i = 0; i < C.n; i++) if (C.state[i] === 1) o[C.gx[i] + NX * C.gz[i] + W * C.gy[i]] = C.type[i] === 5 ? .2 : .92;
     for (const I of C.islands) for (const i of I.cells) { const a = C.gx[i], c = C.gz[i], b = Math.max(0, C.gy[i] + Math.round((I.p[1] - I.c[1]) / S)); if (b < NY) o[a + NX * c + W * b] = .8; }
     for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; const a = (D.x[i] - OX) / S | 0, b = D.y[i] / S | 0, c = (D.z[i] - OZ) / S | 0; if (a < 0 || c < 0 || a >= NX || c >= NZ || b >= NY) continue; const k = a + NX * c + W * b, r = D.r[i]; o[k] = Math.min(.92, o[k] + r * r * r * 21); }
@@ -68,12 +73,12 @@ export class Sky {
   step(C, D, all) {
     do {
       if (this.y < 0) { this.fill(C, D); this.y = NY - 1; }
-      for (let n = 0; n < 5 && this.y >= 0; n++, this.y--) this.layer(this.y);
+      for (let n = 0, m = this.w > 80 ? 2 : 5; n < m && this.y >= 0; n++, this.y--) this.layer(this.y);
       if (this.y < 0) { this.tex.needsUpdate = true; if (all) return; }
     } while (all);
   }
   layer(y) {
-    const W = NX * NZ, o = this.occ, l = this.lit, d = this.data, k0 = W * y;
+    const NX = this.w, W = NX * NZ, o = this.occ, l = this.lit, d = this.data, k0 = W * y;
     if (y === NY - 1) { for (let i = 0; i < W; i++) l[k0 + i] = 1; return; }
     const u = k0 + W;
     for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
@@ -90,10 +95,10 @@ uniform highp sampler2DArray tC; uniform highp sampler2DArray tN; uniform highp 
 varying vec3 vWp;
 vec3 pc(vec2 u,float l){ vec3 c=texture(tC,vec3(u,l)).rgb; return c*c*(c*.3053+.6822)+c*.01252; }
 vec4 pn(vec2 u,float l){ vec3 n=texture(tN,vec3(u,l)).rgb; vec2 q=n.xy*2.-1.; return vec4(q,sqrt(max(.05,1.-dot(q,q))),n.z); }
-uniform sampler2D tNo; uniform float uU; uniform vec3 uO; uniform float uT; uniform vec4 uHead; uniform vec4 uHeadD;
+uniform sampler2D tNo; uniform float uU; uniform vec3 uO; uniform float uT; uniform vec4 uHead; uniform vec4 uHeadD; uniform float uGX;
 float vn(vec2 p){ return texture(tNo,p*.0625).r; }
 float fb(vec2 p){ return texture(tNo,p*.0625).g; }
-float skyAt(vec3 p){ vec3 q=(p-vec3(${OX}.,0.,${OZ}.))/vec3(${(NX * S).toFixed(1)},${(NY * S).toFixed(1)},${(NZ * S).toFixed(1)}); if(q.x<0.||q.z<0.||q.x>1.||q.z>1.||q.y>1.) return 1.; float s=texture(tSky,vec3(q.x,q.z,max(q.y,.018))).r; return s*s; }
+float skyAt(vec3 p){ vec3 q=(p-vec3(${OX}.,0.,${OZ}.))/vec3(48.+uGX,${(NY * S).toFixed(1)},${(NZ * S).toFixed(1)}); if(q.x<0.||q.z<0.||q.x>1.||q.z>1.||q.y>1.) return 1.; float s=texture(tSky,vec3(q.x,q.z,max(q.y,.018))).r; return s*s; }
 vec3 pCol; vec3 pNor; float pRough; float pMetal=0.; float pAO=1.;`;
 const VERTW = `{ vec4 wq=vec4(transformed,1.);
 #ifdef USE_INSTANCING
@@ -112,7 +117,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD }, m.userData.uniforms || {});
+    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }, m.userData.uniforms || {});
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;\n' + vcommon).replace('#include <begin_vertex>', vert || '#include <begin_vertex>').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN + (see ? 'uniform vec3 uSee;\n' : '') + fcommon)
       .replace('#include <map_fragment>', `${see ? SEE : ''} pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n diffuseColor.rgb*=pCol;`)
@@ -125,7 +130,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
 }
 export function skyLit(m) {
   m.customProgramCacheKey = () => 'skylit'; m.envMapIntensity = 1;
-  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
   return m;
 }
 export const machineShadow = (x, z, c, s, k = 0) => U.uMach.value[k].set(x, z, c, s);

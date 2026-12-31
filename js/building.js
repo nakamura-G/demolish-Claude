@@ -16,7 +16,7 @@ export class Cells {
   constructor(max) {
     this.max = max; this.grid = new Int32Array(NX * NY * NZ).fill(-1);
     const F = () => new Float32Array(max), U = () => new Uint8Array(max);
-    this.gx = U(); this.gy = U(); this.gz = U();
+    this.gx = new Uint16Array(max); this.gy = U(); this.gz = U();
     this.x = F(); this.y = F(); this.z = F();
     this.hx = F(); this.hy = F(); this.hz = F();
     this.type = U(); this.hp = F(); this.state = U(); this.bld = U();

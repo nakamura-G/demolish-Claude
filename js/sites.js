@@ -153,12 +153,11 @@ function quay(P, r) {
 }
 // ---------- 山の上の巨大廃墟。柱と床だけになった、とてつもなく大きな建物の一部ずつ ----------
 const frame = (P, r, x, z, w, d, n, fh, bay, o = {}) => rc(P, r, { x, z, w, d, n, fh, bay, skin: CONC, tint: tint('grey', (o.k || .94) * .86), inTint: tint('grey', .6), limit: 14, parapet: o.parapet ?? 1, ivy: ivy(x + z, .8, 9), win: (s, k, len, f, q) => s !== 'mz' && k % bay > 1 && k % bay < bay - (bay > 6 ? 1 : 0) && q < fh - 1 - (o.sill || 0) && !(o.solid && o.solid(s, k, f)), open: open, ...o.rc });
-// 横350マス・高さ57マスの、1つの建物。計算は70マスずつの区間（敷地5つ）で行うが、設計図は1枚で、継ぎ目なくつながる
+// 横350マス・高さ57マスの、1つの建物。計算も1つの敷地で行う（2.19 から。区間に分けない）
 // g は建物全体での横の位置。段々に積み上がる列柱の台座と、裂けた主塔、脇の塔でできている
-export const FORT = { w: 70, n: 5 };
-function fort(P, r, k) {
-  const ox = P.ox = k * FORT.w - 5; P.x0 = 5; P.x1 = 5 + FORT.w; const X = g => g - ox, vis = (g, w) => g + w > ox + 5 && g < ox + 75;
-  // 建物を1つ置く。どの区間から組んでも同じ形になるよう、乱数は部品ごとに決める
+function fort(P) {
+  const ox = P.ox = -5; P.x0 = 5; P.x1 = 355; const X = g => g - ox, vis = () => true;
+  // 建物を1つ置く。乱数は部品ごとに決める
   const F = (sd, g, z, w, d, y, n, fh, bay, o, cuts) => { if (!vis(g, w)) return; frame(P, rng(sd * 977 + 31), X(g), z, w, d, n, fh, bay, { ...o, rc: { y, ivy: null, skin: SKIN.FORT, ...(o.rc || {}) } }).deep = true; if (cuts) cuts(); };
   const pil = m => ({ solid: (s, q, f) => q % m > m - 4 || f % 4 === 3 }), B = (g, ...a) => P.bite(X(g), ...a), PL = (g, ...a) => P.plane(X(g), ...a), SL = (g, ...a) => { if (vis(g - 12, 24)) P.slab(X(g), ...a); };
   // 主塔。上半分が裂けて、中の床がむき出し
@@ -185,9 +184,9 @@ function fort(P, r, k) {
   SL(26, 7, 30, 4, 9, 7, 10, T.SLAB, SKIN.FORT); SL(76, 14, 24, 2, 12, 12, 9, T.SLAB, SKIN.FORT); SL(141, 7, 31, 3, 9, 7, 10, T.SLAB, SKIN.FORT); SL(196, 14, 24, 4, 13, 13, 9, T.SLAB, SKIN.FORT); SL(279, 14, 25, 3, 12, 13, 10, T.SLAB, SKIN.FORT); SL(243, 30, 24, 5, 6, 10, 7, T.SLAB, SKIN.FORT);
   for (const b of P.blds) b.deep = true;   // 黒ずんだ色にする印
 }
-const MEGA = [0, 1, 2, 3, 4].map(k => (P, r) => fort(P, r, k));
 
 // ---------- 世界。敷地の置き場所（m。x=東, z=南が正, y=地面の高さ）と、入れるようになる順 ----------
+// x,z は計算の原点。横に長い敷地（W マス）は、そこから右へ xr 単位だけ広い。cx,hx = 本当の中心と横の半分の長さ(m)
 // u: 計算の1単位が何mか。w: 重さと値段の計算に使う縮尺（ふつうは u と同じ。巨大廃墟だけ、大きくしても稼ぎが増えすぎないよう据え置き）。need: いくつ更地にすると入れるか
 const lot = (k, o) => ({ build: LOTS[k].build, d: LOTS[k].d, name: LOTS[k].name, ...o }), D0 = (id, name) => ({ id, name });
 // 奥の巨大廃墟の置き場所。幅3.1km、塔の高さ510m。始まりの丘から2km以上離れていて、それでも画面の上を占める
@@ -203,9 +202,9 @@ export const SITES = [
   lot(12, { area: 'オフィス街', x: -44, z: -292, y: 3, u: 1.5, need: 11 }), lot(11, { area: '工場地帯', x: 108, z: -326, y: 3, u: 1.2, need: 11 }), lot(16, { area: '港', x: -120, z: -324, y: 2.4, u: 1.3, need: 12 }),
   lot(13, { area: 'オフィス街', x: 43, z: -318, y: 3, u: 1.5, need: 12 }), lot(14, { area: 'オフィス街', x: -46, z: -364, y: 3.4, u: 1.6, need: 13 }), { name: '岸壁のクレーンと廃船', area: '港', d: D0('kowan2'), build: quay, x: -122, z: -384, y: 2.4, u: 1.4, need: 13 },
   lot(17, { area: '高層ビル街', x: -58, z: -464, y: 4, u: 2.2, need: 15 }), lot(18, { area: '高層ビル街', x: 66, z: -421, y: 4, u: 2.3, need: 16 }), lot(19, { area: '巨大産業施設', x: 70, z: -534, y: 4.5, u: 2.6, need: 17 }), lot(20, { area: '巨大産業施設', x: -66, z: -572, y: 5, u: 2.6, need: 18 }),
-  ...[0, 1, 2, 3, 4].map(k => ({ name: '丘の巨大廃墟', area: '最後の廃墟', d: D0('mega'), build: MEGA[k], x: MEGAP.x + (k - 2) * 42 * MEGAP.u, z: MEGAP.z, y: MEGAP.y, u: MEGAP.u, w: 5.5, need: 22, mega: true, part: k })),
+  { name: '丘の巨大廃墟', area: '最後の廃墟', d: D0('mega'), build: fort, x: MEGAP.x - 84 * MEGAP.u, z: MEGAP.z, y: MEGAP.y, u: MEGAP.u, w: 5.5, need: 22, mega: true, W: 360 },
 ];
-SITES.forEach((q, i) => { q.id = i; q.half = 21 * q.u; q.w = q.w || q.u; });
+SITES.forEach((q, i) => { q.id = i; q.half = 21 * q.u; q.w = q.w || q.u; q.xr = ((q.W || 80) - 80) * .6; q.hx = q.half + q.xr * q.u / 2; q.cx = q.x + q.xr * q.u / 2; });
 export const HW = { x: -66 + (34 + HWY.w / 2 - 40) * .6 * 1.1, y: 4 + HWY.h * .6 * 1.1, w: HWY.w * .6 * 1.1 };   // 高架の中心と路面の高さ（世界の高架とそろえる）
 export const seedOf = (id, gen) => id * 131 + gen * 977 + 7;
 export function buildSite(P, id, gen = 0) { P.reset(); const r = rng(seedOf(id, gen)); SITES[id].build(P, r); return r; }

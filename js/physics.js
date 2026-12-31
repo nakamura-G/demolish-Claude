@@ -2,12 +2,12 @@
 // 止まった瓦礫は眠らせ、動いているものだけを計算する。
 
 export const S = 0.6;                       // 建物セルの一辺(m)
-export const NX = 80, NY = 60, NZ = 80;     // セル格子
+export const NX = 368, NY = 60, NZ = 80;    // セル格子。ふつうの敷地は横80マスだけを使い、巨大廃墟だけが横360マスまで使う（残りは空のまま）
 export const OX = -24, OZ = -24;            // 格子の原点
 export const LIMIT = 18.9, CORNER = 32.6;   // 隅は斜めに切る（押し込んだ瓦礫がたまって取れなくなるのを防ぐ）
 //                // 瓦礫が転がる範囲。柵から離し、隅までバケットが届くようにする
 
-const G = 0.72, GX = 68, GZ = 68, GY = 22;  // 近傍探索用の格子
+const G = 0.72, GXM = 310, GZ = 68, GY = 22;  // 近傍探索用の格子
 const GO = -24.5;
 const MAXPAIR = 90000;
 
@@ -76,7 +76,7 @@ export class Debris {
     this.drive = f();   // この瞬間に重機が押している速さ
     this.hi = 0; this.count = 0; this.free = [];
     this.pa = new Int32Array(MAXPAIR); this.pb = new Int32Array(MAXPAIR); this.np = 0;
-    this.cellStart = new Int32Array(GX * GY * GZ + 1);
+    this.cellStart = new Int32Array(GXM * GY * GZ + 1);
     this.cellItems = new Int32Array(max);
     this.cellOf = new Int32Array(max);
     this.act = new Int32Array(max); this.na = 0;
@@ -84,8 +84,11 @@ export class Debris {
     // 1/60秒ごとの統計（音や重さに使う）
     this.stat = { bucketTouch: 0, bucketMove: 0, impact: 0, impactX: 0, impactZ: 0, impactY: 0, impactMass: 0, moving: 0 };
     // 瓦礫の高さ（崩落する塊がどこで砕けるかに使う）
-    this.H = 60; this.HS = 0.8; this.height = new Float32Array(this.H * this.H);
+    this.H = 60; this.HS = 0.8; this.widen(0);
   }
+
+  // 右へ何単位広いか（ふつうの敷地は 0）
+  widen(xr) { this.xr = xr; this.gxn = Math.min(GXM, 68 + Math.ceil(xr / G)); this.W = 60 + Math.ceil(xr / this.HS); this.height = new Float32Array(this.W * this.H); this.top = GY - 2; }
 
   clear() {
     this.alive.fill(0); this.awake.fill(0); this.held.fill(0); this.inB.fill(0); this.pass.fill(0); this.nHeld = 0; this.hi = 0; this.count = 0; this.free.length = 0;
@@ -127,24 +130,24 @@ export class Debris {
   }
 
   updateHeight() {
-    const h = this.height, H = this.H, s = this.HS;
+    const h = this.height, H = this.H, W = this.W, s = this.HS;
     h.fill(0);
     for (let i = 0; i < this.hi; i++) {
       if (!this.alive[i] || this.held[i] || this.fresh[i] > 0 || Math.abs(this.vy[i]) > 1.5) continue;
       const a = ((this.x[i] + 24) / s) | 0, b = ((this.z[i] + 24) / s) | 0;
-      if (a < 0 || b < 0 || a >= H || b >= H) continue;
+      if (a < 0 || b < 0 || a >= W || b >= H) continue;
       const t = this.y[i] + this.r[i] * .4;
-      if (t > h[a + b * H]) h[a + b * H] = t;
+      if (t > h[a + b * W]) h[a + b * W] = t;
     }
   }
   heightAt(x, z) {
     const a = ((x + 24) / this.HS) | 0, b = ((z + 24) / this.HS) | 0;
-    if (a < 0 || b < 0 || a >= this.H || b >= this.H) return 0;
-    return this.height[a + b * this.H];
+    if (a < 0 || b < 0 || a >= this.W || b >= this.H) return 0;
+    return this.height[a + b * this.W];
   }
 
   buildGrid() {
-    const { x, y, z, alive, held, cellStart, cellItems, cellOf, hi } = this;
+    const { x, y, z, alive, held, cellStart, cellItems, cellOf, hi } = this, GX = this.gxn;
     cellStart.fill(0, 0, GX * GZ * (this.top + 2) + 1); let top = 0;   // 前回使った高さまで消す
     for (let i = 0; i < hi; i++) {
       if (!alive[i] || held[i]) continue;
@@ -161,7 +164,7 @@ export class Debris {
 
   // 眠っている瓦礫を少しずつ見回り、下の支えがなくなった物を起こす（宙に浮いて残らないように）
   loosen(cells) {
-    const { x, y, z, r, awake, alive, held, cellStart, cellItems, cellOf } = this, N = 24; this.ph = ((this.ph || 0) + 1) % N;
+    const { x, y, z, r, awake, alive, held, cellStart, cellItems, cellOf } = this, GX = this.gxn, N = 24; this.ph = ((this.ph || 0) + 1) % N;
     for (let i = this.ph; i < this.hi; i += N) {
       if (!alive[i] || awake[i] || held[i] || y[i] < r[i] + .05) continue;
       const k = cellOf[i], a = k % GX, bc = k / GX | 0, c = bc % GZ, b = bc / GZ | 0, xi = x[i], yi = y[i], zi = z[i], ri = r[i]; let ok = false;
@@ -174,6 +177,7 @@ export class Debris {
   }
 
   findPairs() {
+    const GX = this.gxn;
     const { x, y, z, r, awake, alive, vx, vy, vz, cellStart, cellItems, cellOf, act, pa, pb } = this;
     let np = 0, na = 0;
     for (let i = 0; i < this.hi; i++) if (alive[i] && awake[i]) act[na++] = i;
@@ -399,7 +403,7 @@ export class Debris {
     const { x, y, z, ox, oy, oz, vx, vy, vz, r, act, awake, touch, still, fresh } = this;
     const st = this.stat;
     st.bucketTouch = 0; st.bucketMove = 0; st.impact = 0; st.impactMass = 0; st.moving = 0;
-    const SUB = 2, h = 1 / 60 / SUB, BK = env.buckets;
+    const SUB = 2, h = 1 / 60 / SUB, BK = env.buckets, XM = LIMIT + this.xr;
 
     // 動くバケットと車体のすぐそばだけを起こす（離れた山は眠ったまま）
     for (const b of BK) {
@@ -463,9 +467,9 @@ export class Debris {
             if (Math.random() * st.impact < 1) { st.impactX = x[i]; st.impactZ = z[i]; st.impactY = 0; }
           }
         }
-        if (x[i] > LIMIT) x[i] = LIMIT; else if (x[i] < -LIMIT) x[i] = -LIMIT;
+        if (x[i] > XM) x[i] = XM; else if (x[i] < -LIMIT) x[i] = -LIMIT;
         if (z[i] > LIMIT) z[i] = LIMIT; else if (z[i] < -LIMIT) z[i] = -LIMIT;
-        { const over = Math.abs(x[i]) + Math.abs(z[i]) - CORNER; if (over > 0) { x[i] -= Math.sign(x[i]) * over * .5; z[i] -= Math.sign(z[i]) * over * .5; } }
+        { const cx = x[i] > 0 ? Math.max(0, x[i] - this.xr) : x[i], over = Math.abs(cx) + Math.abs(z[i]) - CORNER; if (over > 0) { x[i] -= Math.sign(cx) * over * .5; z[i] -= Math.sign(z[i]) * over * .5; } }
 
         let ddx = x[i] - ox[i], ddy = y[i] - oy[i], ddz = z[i] - oz[i];
         let l2 = ddx * ddx + ddy * ddy + ddz * ddz;

@@ -27,7 +27,7 @@ export const GFUN = `vec2 Gp,Gx,Gy; float Ge,Gm,Gd; vec3 Gw;
     pCol=col*(1.-.42*tr); n.xy*=1.-.5*tr; pNor=n.xyz; pRough=max(.72,n.w); }`;
 const TAN = `pT=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz); pB=normalize((viewMatrix*vec4(0.,0.,1.,0.)).xyz);`;
 // 作業中の敷地の地面。mask: R=粉塵と細かい破片, G=履帯の跡
-export function patchMaterial(mask) { const m = photo({}, { key: 'gpatch', off: '.2', fcommon: 'uniform sampler2D tMask;' + GFUN, vert: '#include <begin_vertex>', frag: `gset(); vec2 mk=texture2D(tMask,vWp.xz/48.+.5).rg; float ed=max(abs(vWp.x),abs(vWp.z)); soil(mk.r*.95,mk.g,.18+.5*smoothstep(19.,21.,ed)*(1.-mk.r),.95); pAO=mach(); ${TAN}` }); m.userData.uniforms = { tMask: { value: mask } }; return m; }
+export function patchMaterial(mask) { const m = photo({}, { key: 'gpatch', off: '.2', fcommon: 'uniform sampler2D tMask;' + GFUN, vert: '#include <begin_vertex>', frag: `gset(); vec2 mk=texture2D(tMask,vec2((vWp.x+24.)/(48.+uGX),vWp.z/48.+.5)).rg; float ed=max(max(-vWp.x,vWp.x-uGX),abs(vWp.z)); soil(mk.r*.95,mk.g,.18+.5*smoothstep(19.,21.,ed)*(1.-mk.r),.95); pAO=mach(); ${TAN}` }); m.userData.uniforms = { tMask: { value: mask } }; return m; }
 // ほかの敷地。R=汚れ, G=跡, B=建物の影
 export function padsMaterial(tex) { const m = photo({}, { key: 'gpads', off: '.2', vcommon: 'attribute vec3 aP; varying vec3 vP;', vert: 'vec3 transformed=position; vP=aP;', fcommon: 'uniform highp sampler2DArray tPads; varying vec3 vP;' + GFUN, frag: `gset(); vec4 mk=texture(tPads,vP); vec2 ee=abs(vP.xy-.5)*42.; soil(mk.r*.95,mk.g,.18+.5*smoothstep(19.,21.,max(ee.x,ee.y))*(1.-mk.r),.95); pCol*=mk.b; pAO=mach()*mix(.55,1.,mk.b); ${TAN}` }); m.userData.uniforms = { tPads: { value: tex } }; return m; }
 // 広い大地。aG: 草, 土間, 粉塵, 岩

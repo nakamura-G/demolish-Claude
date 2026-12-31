@@ -155,7 +155,7 @@ function emit(list, lod) {
       if (br) pen(sk.cut, GREY); else if (ext >> d & 1) { pen(d === 2 ? sk.top : sk.ext, d === 2 ? B.roofTint || GREY : tint); } else pen(d === 2 ? sk.floor : d === 3 ? sk.under : sk.in, d > 3 || d < 2 ? B.inTint || GREY : GREY);
       if (B.deep) col = soot(col, br ? .5 : lod ? .25 : .36);
       if (lod && (br || !(ext >> d & 1))) col = B.deep ? br ? [44, 43, 42] : [15, 15, 16] : br ? [120, 118, 112] : [62, 62, 60];   // 遠景は影を計算しないので、中を暗く塗っておく
-      if (lod && B.deep && (d === 1 || d === 2 || d === 4)) { const k = shade(a, b, c, d); if (k < 1) col = [col[0] * k, col[1] * k, col[2] * k]; }
+      if (B.deep && (d === 1 || d === 2 || d === 4)) { const k = shade(a, b, c, d); if (k < 1) col = [col[0] * k, col[1] * k, col[2] * k]; }
       face(a, b, c, d, br, lod);
       if (lod) continue;
       if (br && sk.rebar) rebar(a, b, c, d, i); if (br && sk.lath) lath(a, b, c, d, i);
@@ -177,15 +177,15 @@ function begin(cells, a0, b0, c0) { C = cells; local(a0, b0, c0); bx = a0 * 2 - 
 export class CellMesh {
   constructor(cells, mat, scene) {
     this.C = cells; this.mat = mat; this.scene = scene; this.grid = (a, b, c) => cells.at(a, b, c); this.chunks = []; this.dirty = new Set(); this.cost = 0; this.loose = new Int32Array(NX * NY * NZ).fill(-1);
-    for (let k = 0; k < MX * MY * MZ; k++) { const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = true; m.visible = false; m.matrixAutoUpdate = false; scene.add(m); this.chunks.push(m); }
+    for (let k = 0; k < MX * MY * MZ; k++) { const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = true; m.visible = false; m.matrixAutoUpdate = false; scene.add(m); this.chunks.push(m); } this.wide = false; this.px = 0; this.scan = 0;
   }
-  setMaterial(m) { this.mat = m; for (const q of this.chunks) q.material = m; for (const I2 of this.C.islands) if (I2.mesh) I2.mesh.material = m; }
+  setMaterial(m) { this.mat = m; for (const q of this.chunks) if (!q.userData.lod) q.material = m; for (const I2 of this.C.islands) if (I2.mesh) I2.mesh.material = m; }
   touch(a, b, c) { for (let x = Math.max(0, a - 1) / CX | 0; x <= (Math.min(NX - 1, a + 1) / CX | 0); x++) for (let y = Math.max(0, b - 1) / CY | 0; y <= (Math.min(NY - 1, b + 1) / CY | 0); y++) for (let z = Math.max(0, c - 1) / CZ | 0; z <= (Math.min(NZ - 1, c + 1) / CZ | 0); z++) this.dirty.add(x + MX * (y + MY * z)); }
   rebuild(k) {
     const x = k % MX, y = (k / MX | 0) % MY, z = k / MX / MY | 0, a0 = x * CX, b0 = y * CY, c0 = z * CZ, G = this.C.grid, L = this.list || (this.list = []); L.length = 0;
     for (let b = b0; b < b0 + CY; b++) for (let c = c0; c < c0 + CZ; c++) { let q = idx(a0, b, c); for (let a = 0; a < CX; a++, q++) if (G[q] >= 0) L.push(G[q]); }
     const m = this.chunks[k]; if (!L.length) { m.visible = false; return; }
-    at = this.grid; begin(this.C, a0, b0, c0); emit(L, false); if (!nv) { m.visible = false; return; }
+    const lod = this.wide && Math.abs(OX + (a0 + CX / 2) * S - this.px) > 46; m.userData.lod = lod; m.material = lod && this.farMat ? this.farMat : this.mat; at = this.grid; plain = false; begin(this.C, a0, b0, c0); emit(L, lod); if (!nv) { m.visible = false; return; }
     m.geometry = bake(m.geometry.userData.cv ? m.geometry : null); m.visible = true; m.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(OX + (a0 + CX / 2) * S, (b0 + CY / 2) * S, OZ + (c0 + CZ / 2) * S), Math.hypot(CX, CY, CZ) / 2 * S + 1);
   }
   all() { for (let k = 0; k < this.chunks.length; k++) this.rebuild(k); this.dirty.clear(); this.C.gone.length = 0; }
@@ -207,6 +207,7 @@ export class CellMesh {
   // 壊れた所のまわりだけ作り直す。1コマに作り直すのは budget 個まで
   update(budget = 3) {
     const Ce = this.C; for (const i of Ce.gone) this.touch(Ce.gx[i], Ce.gy[i], Ce.gz[i]); Ce.gone.length = 0;
+    if (this.wide && !this.dirty.size) for (let q = 0; q < 12; q++) { const k = this.scan = (this.scan + 1) % this.chunks.length, m = this.chunks[k]; if (!m.visible) continue; const d = Math.abs(OX + (k % MX * CX + CX / 2) * S - this.px); if (m.userData.lod ? d < 40 : d > 52) { this.dirty.add(k); break; } }   // 横に長い敷地: 近づいた所は細かく、離れた所は粗く作り直す
     let n = 0; const t0 = performance.now(); for (const k of this.dirty) { this.dirty.delete(k); this.rebuild(k); if (++n >= budget && performance.now() - t0 > 5) break; }
     for (const I2 of this.live) if (!Ce.islands.includes(I2)) { if (I2.done && this.dirty.size && (I2.wait = (I2.wait || 0) + 1) < 40) { I2.mesh.matrix.makeTranslation(0, I2.p[1] - I2.c[1], 0); I2.mesh.matrixWorldNeedsUpdate = true; continue; }   // 着地した塊は、組み直しが済むまで見せておく
       this.scene.remove(I2.mesh); I2.mesh.geometry.dispose(); this.live.delete(I2); }

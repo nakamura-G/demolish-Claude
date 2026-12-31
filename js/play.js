@@ -264,7 +264,7 @@ async function build(j) {
   const b = B, id = j.id, q = SITES[id], st = lotOf(id), ruin = st.st === 'ruin'; let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 < (j.rush ? 45 : 5)) return; await nextFrame(); t0 = performance.now(); };
   if (b.id >= 0) { World.hideMesh(-1); World.show(b.id, true); } b.root.visible = false; b.id = id; b.ready = false; b.mark = ''; const saved = ruin ? await getLot(key(id)) : null; await rest(); let ok = null, r = null, fell = [];
   within(b, () => {
-    clearBuf(); const u = q.u; Object.assign(G, { u, brokeN: 0, n: 0, finish: false, done: !ruin, time: st.time || 0, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
+    clearBuf(); const u = q.u; Object.assign(G, { u, brokeN: 0, n: 0, finish: false, done: !ruin, yen: st.yen || 0 }); G.debt = [0, 0, 0, 0, 0]; if (!ruin) { G.kg0 = 1; G.prog = 1; return; }
     r = buildSite(plan, id, SV.gen); fell = plan.commit(C, r); G.dens = clamp(3300 / (C.standing * 1.42), .3, id ? u < .7 ? .62 : .85 : .5) * FEW; if (saved) try { ok = readLot(saved); if (ok.cn !== C.n) ok = null; } catch (e) { ok = null; }
     if (ok) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !ok.up(i)) C.drop(i); if (ok.dn) C.shift(ok.dn); for (const p of ok.P) { const i = spawn(p[0], p[1], p[5], p[2], p[3], p[4], 0, 0, 0); if (i >= 0) { D.seed[i] = p[6]; D.fresh[i] = 0; } } }
     else { const n = Math.min(clamp(fell.length * .5, 90, 330) * FEW, 900 * G.dens); for (let k = 0; k < n && fell.length; k++) { const i = fell[r() * fell.length | 0]; let x = C.x[i] + (r() - .5) * 2.4; const z = C.z[i] + r() * 3.4 - .6, y = .4 + Math.min(C.y[i], 5) * .5 * r(); if (pit0(x, z) < .6) x -= 7; for (const p of pieces(C.type[i], C.skin[i]).slice(0, 1)) spawn(p[0], p[1], p[2] * u ** 3 / FEW, clamp(x, -17, 17), y, clamp(z, -17, 17), 0, 0, 0); } }   // 崩れ落ちた分の瓦礫を、足元に積もらせる
@@ -289,7 +289,7 @@ export function activate(id, at) {
   ground_(); ex.syncPose(); copyPose(ex.prev, ex.pose); syncAutos(); autos.forEach((m, i) => { if (ruin) { scene.add(m.root); placeAuto(m, i); } else scene.remove(m.root); }); refit(); for (const b of bodies) b.sync(); sky.blank(); hold = -1; emit('site', id); return true;
 }
 export async function enter(id, at) { if (A.id === id && G.on && !at) return; if (G.on && A.id !== id) freeze(); await prep(id, true); activate(id, at || [-1.5, 11.5]); }
-export function keep() { if (!G.on) return; SV.pos = [+wx(ex.x).toFixed(1), +wz(ex.z).toFixed(1), +ex.yaw.toFixed(2)]; if (G.done) return; const st = lotOf(G.id); st.p = G.prog; st.time = Math.round(G.time); st.yen = Math.round(G.yen); touch(); return putLot(key(G.id), packLot(C, D, G.kg0)); }
+export function keep() { if (!G.on) return; SV.pos = [+wx(ex.x).toFixed(1), +wz(ex.z).toFixed(1), +ex.yaw.toFixed(2)]; if (G.done) return; const st = lotOf(G.id); st.p = G.prog; st.yen = Math.round(G.yen); touch(); return putLot(key(G.id), packLot(C, D, G.kg0)); }
 export async function restartAt(id) { A.mark = ''; for (const q of SITES) World.show(q.id, true); A.id = B.id = -1; A.ready = B.ready = false; A.root.visible = B.root.visible = false; await prep(id, true); G.on = false; activate(id, [-1.5, 11.5]); B.id = -1; B.ready = false; B.root.visible = false; }
 export async function redo() { const id = G.id; await delLot(key(id)); delete SV.lots[SV.gen + ':' + id]; G.done = true; A.mark = ''; if (B.id === id) B.ready = false; else { if (B.id >= 0) World.show(B.id, true); B.id = -1; B.ready = false; } await prep(id, true); activate(id, [-1.5, 11.5]); }
 // 起動時: 全部の敷地を、今の壊れ具合で遠くに並べる
@@ -459,7 +459,7 @@ function heapUp(m) {
 }
 const st0 = { v: null }; export const stickIn = st0;
 export function step() {
-  const dt = 1 / 60; frame++; if (!G.done) { G.t += dt; G.time += dt; } else G.t += dt; const fleet = fleetOf();
+  const dt = 1 / 60; frame++; G.t += dt; const fleet = fleetOf();
   let [x, y] = st0.v || [0, 0]; if (input.test) [x, y] = input.test; input.stick.x = x; input.stick.y = y; { const c = Math.cos(view.yaw), s = Math.sin(view.yaw); input.move.x = c * x + s * y; input.move.z = -s * x + c * y; }   // 画面で倒した向き = 地面を動く向き
   for (const m of fleet) {
     if (m !== ex) { think(m, dt); m.drag = .2; } else { m.drag = clamp(D.stat.bucketTouch / (m.B.cap * 1.8 + 20), 0, 1) * (m.mode === 'open' ? .8 : .5) * (m.kind === 'doz' ? .5 : 1); m.loadN = G.load.n; }
@@ -511,7 +511,7 @@ function settleDebt(clear) {
 function check() {
   if (ex.kind === 'car' || ex.hands) G.load = D.load(ex.pose, ex.B, ex.id); else if (G.off && !ex.held) { G.load = { n: 0, mass: 0, value: 0 }; } else if (!ex.held || frame % 60 === 0) G.load = ex.B.hw ? D.load(ex.pose, ex.B, ex.id) : { n: 0, mass: 0, value: 0 }; if (G.done) return; G.prog = clamp(1 - remain() / G.kg0, 0, 1); const clear = !C.standing && !C.islands.length && G.brokeN + G.n > 5; if (frame % 30 === 0) settleDebt(clear);
   if (clear && !G.finish && D.count < 240) { G.finish = true; snd.register(); emit('say', '<b>仕上げ</b>：残りの破片に印が付きます', 7); }
-  if (clear && D.count <= 18) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); SV.pool[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.time = Math.round(G.time); st.yen = Math.round(G.yen); touch(); delLot(key(G.id)); World.clearFar(G.id); World.show(G.id, false); snd.fanfare(); G.shut = 2.2; emit('clear', G.id); }   // 最後の数個は自動で片付ける
+  if (clear && D.count <= 18) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); SV.pool[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.yen = Math.round(G.yen); touch(); delLot(key(G.id)); World.clearFar(G.id); World.show(G.id, false); snd.fanfare(); G.shut = 2.2; emit('clear', G.id); }   // 最後の数個は自動で片付ける
 }
 pit.guide = new Uint8Array(MAXD);
 export function clearNow() { for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { C.drop(i); C.gone.push(i); } for (let i = 0; i < D.hi; i++) if (D.alive[i]) drop(i); G.brokeN += 9; }   // 動作確認用: この敷地を片付ける

@@ -116,7 +116,7 @@ const toGeo = o => { const g = new THREE.BufferGeometry(); g.setAttribute('posit
 // ---------- 組み立て ----------
 export const far = SITES.map(() => ({ mesh: null, rub: null })), PAD = 64;
 export const padTex = new THREE.DataArrayTexture(new Uint8Array(PAD * PAD * 4 * SITES.length), PAD, PAD, SITES.length); padTex.magFilter = padTex.minFilter = THREE.LinearFilter; let pads = null;
-export let farMat = null, farSee = null, flora = null, gates = []; const water = { m: null };
+let bossMat = null; export let farMat = null, farSee = null, flora = null, gates = []; const water = { m: null };
 const add = (o, cast = false, recv = true) => { o.matrixAutoUpdate = false; o.updateMatrix(); o.castShadow = cast; o.receiveShadow = recv; W.add(o); return o; };
 export function buildLand() {
   scene.add(dome()); add(new THREE.Mesh(landGeometry(), landMaterial())).renderOrder = 3.5;   // 手前の物から先に描き、隠れる所の計算を省く
@@ -124,7 +124,8 @@ export function buildLand() {
   { const m = water.m = waterMaterial(SUN), g = new THREE.PlaneGeometry(6400, 5200, 1, 1).rotateX(-Math.PI / 2), o = new THREE.Mesh(g, m); o.position.set(-900, WATER, -1500); o.renderOrder = 3.6; add(o, false, false); }
   // 敷地の地面
   { const P = [], N = [], A = [], I = []; for (const q of SITES) { const k = P.length / 3, h = q.half; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) { P.push(q.x + (a * 2 - 1) * h, q.y + .03, q.z + (b * 2 - 1) * h); N.push(0, 1, 0); A.push(a * .875 + .0625, b * .875 + .0625, q.id); } I.push(k, k + 2, k + 1, k, k + 3, k + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aP', new THREE.Float32BufferAttribute(A, 3)); g.setIndex(I); pads = add(new THREE.Mesh(g, padsMaterial(padTex))); pads.frustumCulled = false; }
-  farMat = buildingMaterial(false, THREE.DoubleSide); farSee = buildingMaterial(true, THREE.DoubleSide); structures(); town(); plantsAll(); barriers();
+  farMat = buildingMaterial(false, THREE.DoubleSide); bossMat = buildingMaterial(false, THREE.DoubleSide); { const f = bossMat.onBeforeCompile, k = bossMat.customProgramCacheKey(); bossMat.onBeforeCompile = (s, r) => { f.call(bossMat, s, r); s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', '{ float ff=(1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth))*.62; gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*.86,ff); }'); }; bossMat.customProgramCacheKey = () => k + 'boss'; }   // 奥の巨大廃墟だけは、かすみを薄くして黒い影として見せる
+  farSee = buildingMaterial(true, THREE.DoubleSide); structures(); town(); plantsAll(); barriers();
 }
 // 作業中の敷地だけ、細かい地面に差しかえる
 export function hidePad(id) { const p = pads.geometry.attributes.position; for (const q of SITES) for (let k = 0; k < 4; k++) p.setY(q.id * 4 + k, q.id === id ? -400 : q.y + .03); p.needsUpdate = true; }
@@ -133,7 +134,7 @@ export function hidePad(id) { const p = pads.geometry.attributes.position; for (
 const TC = new Cells(40000), TP = new Plan();
 export function makeFar(id, gen, C, rubble, saved) {   // C を渡せば、壊れ具合のとおりに作り直す
   const q = SITES[id], f = far[id]; let fell = null; if (!C) { TC.reset(); TC.on = {}; const r = buildSite(TP, id, gen); fell = TP.commit(TC, r); C = TC; if (saved && saved.cn === C.n) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !saved.up(i)) C.drop(i); if (saved.dn) C.shift(saved.dn); rubble = saved.P.map(p => [p[2], p[3], p[4], p[1], shapeType[p[0]]]); } } drop(f, 'mesh'); drop(f, 'rub'); drop(f, 'low');
-  if (C.standing) { const g = farGeometry(C); g.computeBoundingSphere(); { let t = 0; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] > t) t = C.gy[i]; f.top = (t + 1) * S; } const o = f.mesh = new THREE.Mesh(g, farMat); place(o, q); o.castShadow = o.receiveShadow = true; { const g2 = q.mega ? farGeometry(C, true) : coarseGeometry(C); g2.computeBoundingSphere(); const o2 = f.low = new THREE.Mesh(g2, farMat); place(o2, q); o2.visible = false; } }
+  if (C.standing) { const g = farGeometry(C); g.computeBoundingSphere(); { let t = 0; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] > t) t = C.gy[i]; f.top = (t + 1) * S; } const o = f.mesh = new THREE.Mesh(g, q.mega ? bossMat : farMat); place(o, q); o.castShadow = o.receiveShadow = true; { const g2 = q.mega ? farGeometry(C, true) : coarseGeometry(C); g2.computeBoundingSphere(); const o2 = f.low = new THREE.Mesh(g2, q.mega ? bossMat : farMat); place(o2, q); o2.visible = false; } }
   const list = rubble || (fell ? guess(C, fell, q) : []); if (list.length) { const o = f.rub = new THREE.Mesh(rubbleGeo(list, q.mega ? 200 : 420), farMat); place(o, q); o.castShadow = o.receiveShadow = true; } bakePad(id, C, list); show(id, id !== F.id || !live); return f;
 }
 // 重機と視点の間に入った、よその建物を透かす

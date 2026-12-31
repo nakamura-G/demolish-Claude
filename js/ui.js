@@ -66,6 +66,8 @@ sheet.addEventListener('click', e => {
   if (d.tune) { if (tuneTool(d.tune)) { snd.buy(); if (Play.G.on && SV.tool === d.tune) Play.setTool(d.tune, true); shop(); } else poor(tunePrice(TOOL[d.tune], tune(d.tune))); return; } if (d.gear) { if (buyGear(d.gear)) { snd.buy(); shop(); } else poor(GEAR.find(g => g.id === d.gear).price[gear(d.gear)]); return; }
   if (d.use) { sheet.hidden = true; if (Play.G.on) Play.setTool(d.use); return; }
 });
+// メニューの外側をタップしたら閉じる。押し始めも離した所も外側の時だけ（つまみを外まで引っぱった時や、開いた直後の連打では閉じない）
+for (const el of [sheet, panel]) { let at = 0, down = null; new MutationObserver(() => { if (!el.hidden) at = performance.now(); }).observe(el, { attributes: true, attributeFilter: ['hidden'] }); el.addEventListener('pointerdown', e => { down = performance.now() - at > 450 ? e.target : null; }); el.addEventListener('click', e => { if (e.target !== el || down !== el) return; snd.tick(); el.hidden = true; if (el === sheet) goal(); }); }
 function poor(p) { snd.impact(.3); say(`あと <b>${yenS(p - SV.yen)}</b> 足りません`, 2.5); $('hint').style.zIndex = 9; }
 
 // ---------- 見渡す画面の札と、敷地の案内 ----------
@@ -107,8 +109,8 @@ export function settings() {
 
 // ---------- 更地になった時 ----------
 export function cleared(id, after, bonus, neu, all) {
-  const l = SITES[id], s = lotOf(id), t = s.time || 0; panel.hidden = false;
-  panel.innerHTML = `<div><h2>${l.name}<br>更地になりました</h2><div class="ba" style="grid-template-columns:1fr"><figure><img style="aspect-ratio:1.5" src="${after}" alt=""></figure></div><dl><dt>作業時間</dt><dd>${t / 60 | 0}分${String(t % 60).padStart(2, '0')}秒</dd><dt>この敷地の売上</dt><dd>${yenS(s.yen || 0)}</dd><dt>完了報酬</dt><dd style="color:var(--gold)">${yenS(bonus)}</dd></dl>${all ? '<p style="color:var(--gold)">見えていた物は、ぜんぶ無くなりました。</p><button class="btn go" data-x>更地の街へ</button><button class="btn" data-gen>街を元の廃墟に戻して、もう一度</button><p>お金と重機は持ったまま。工場はなくなります</p>' : neu.length ? `<p>道が開きます。新しく壊せる場所が <b style="color:var(--ink)">${neu.length}か所</b></p><button class="btn go" data-tour>見に行く</button>` : '<button class="btn go" data-x>つづける</button>'}</div>`;
+  const l = SITES[id], s = lotOf(id); panel.hidden = false;
+  panel.innerHTML = `<div><h2>${l.name}<br>更地になりました</h2><div class="ba" style="grid-template-columns:1fr"><figure><img style="aspect-ratio:1.5" src="${after}" alt=""></figure></div><dl><dt>この敷地の売上</dt><dd>${yenS(s.yen || 0)}</dd><dt>完了報酬</dt><dd style="color:var(--gold)">${yenS(bonus)}</dd></dl>${all ? '<p style="color:var(--gold)">見えていた物は、ぜんぶ無くなりました。</p><button class="btn go" data-x>更地の街へ</button><button class="btn" data-gen>街を元の廃墟に戻して、もう一度</button><p>お金と重機は持ったまま。工場はなくなります</p>' : neu.length ? `<p>道が開きます。新しく壊せる場所が <b style="color:var(--ink)">${neu.length}か所</b></p><button class="btn go" data-tour>見に行く</button>` : '<button class="btn go" data-x>つづける</button>'}</div>`;
 }
 export function card(small, big, text) { $('cardS').textContent = small; $('cardB').textContent = big; $('cardP').textContent = text; $('card').classList.add('on'); } export const cardOff = () => $('card').classList.remove('on');
 void touch;

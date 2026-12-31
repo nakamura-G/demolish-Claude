@@ -155,7 +155,8 @@ function roomFor(m) {
   const W = (m.clear || m.body[0][1]) + .2, ok = (x, z) => { if (x < W - 20.4 || x > 20.4 - W + D.xr || Math.abs(z) > 20.4 - W) return false; if (!G.done && pit.dist(x, z) < W + .3) return false; for (const q of env.solids) if (Math.hypot(Math.max(0, Math.abs(x - q[0]) - q[2]), Math.max(0, Math.abs(z - q[1]) - q[3])) < W) return false; if (!C.standing) return true; near2.length = 0; C.near(x, 1, z, W + .4, near2); return !near2.some(k => C.gy[k] * S < 2.6 && C.type[k] !== T.WIN && !C.isStub(k)); };
   if (ok(m.x, m.z)) return; for (let R = .8; R < 34; R += .8) for (let a = 0; a < 16; a++) { const x = m.x + Math.cos(a * .3927) * R, z = m.z + Math.sin(a * .3927) * R; if (ok(x, z)) { m.x = x; m.z = z; return; } } m.x = pit.x - 12.6; m.z = 13;
 }
-export function syncAutos() { const n = gear('auto'); while (autos.length < n) { const m = new Loader(M, { bid: 2 + autos.length, speed: 5.2, paint: paintOf('long') }); m.on = true; m.ai = { s: 0, t: 0, x: 0, z: 0 }; m.inp = { move: { x: 0, z: 0 }, lift: 0, target: null }; autos.push(m); if (G.on) { scene.add(m.root); placeAuto(m, autos.length - 1); } } if (G.on && ex) refit(); }
+export const auto0 = () => autos[0];
+export function syncAutos() { const n = gear('auto'); while (autos.length < n) { const m = new Loader(M, { bid: 2 + autos.length, speed: 5.2, paint: paintOf('long') }); m.on = true; m.fly = []; m.ai = { s: 0, t: 0, x: 0, z: 0 }; m.inp = { move: { x: 0, z: 0 }, lift: 0, target: null }; autos.push(m); if (G.on) { scene.add(m.root); placeAuto(m, autos.length - 1); } } if (G.on && ex) refit(); }
 function placeAuto(m, k) { const K = clamp(.58 / G.u, .45, .95); m.setScale(K); if (hf() < 1) { const c = m.B.cap, t = m.top; m.setScale(.2); m.B.cap = c; m.top = t * .6; } m.reset(pit.x - 25.6 + k * 5, 16.5); }
 
 // ---------- 当たり ----------
@@ -508,16 +509,22 @@ function gather(m, fin) {
   const B = m.B, K = m.K, P = m.pose, hw = B.hw; if (!hw || m.vel < .4 || m.rev || (m.kind === 'ldr' && (m.mode !== 'open' || m.y > .7))) return; const W = fin ? hw + 5.4 : hw + .8 * K, A = fin ? 6.5 : 2.4 * K;
   for (let i = 0; i < D.hi; i++) { if (!D.alive[i] || D.held[i] || D.y[i] > .7 || D.inB[i]) continue; const dx = D.x[i] - P.x, dz = D.z[i] - P.z, w = dx * P.sx + dz * P.sz, aw = Math.abs(w); if (aw > W || (!fin && aw < hw * .92)) continue; const a = dx * P.dx + dz * P.dz; if (a < -.4 || a > A) continue; const v = aw > hw * .8 ? -Math.sign(w) * (fin ? 5 : 2.2) : 0, f = aw > hw * .95 ? Math.min(fin ? 5.5 : 2.8, m.vel) : 0; D.wake(i); D.still[i] = 0; D.vx[i] = P.sx * v + P.dx * f; D.vz[i] = P.sz * v + P.dz * f; }
 }
-// 自動回収車: 瓦礫の濃い所へ向かい、ためて、回収口へ運ぶ
+// 自動回収車: 瓦礫の濃い所へ向かい、ためて、回収口か、回収口へ続くコンベアの近い方へ運ぶ
+const around1 = m => { for (let i = 0; i < D.hi; i++) if (D.alive[i] && (D.inB[i] === m.id || (!D.held[i] && D.y[i] < 1.5 && Math.hypot(D.x[i] - m.pose.x, D.z[i] - m.pose.z) < m.B.hw + 1.1 * m.K + 1 && !(env.line && env.line.on(D.x[i], D.z[i]))))) return true; return false; };
+function beltFor(m) { const g = env.line && env.line.goal && env.line.goal(m.pose.x, m.pose.z); return g && g.d < Math.max(0, pit.dist(m.x, m.z)) ? g : null; }
 const heat = new Float32Array(12 * 72);
 function think(m, dt) {
   const A = m.ai, I = m.inp.move; A.t += dt; const go = (x, z, s = 1) => { const dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz) || 1, f = Math.min(1, d / 1.2) * s; I.x = dx / d * f; I.z = dz / d * f; return d; }; if (m.vel < .25 && A.s !== 3) A.st = (A.st || 0) + dt; else A.st = 0;
+  m.inp.lift = m.mode === 'open' && env.line && env.line.on(m.pose.x, m.pose.z) ? 1 : 0;   // コンベアをまたぐ時は、載っている瓦礫をすくわないようにバケットを上げる
   if (A.s === 0) {   // 行き先を選ぶ
-    const HW = 12 + Math.ceil(D.xr / 3.15); heat.fill(0); for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.y[i] < 1.4 && !D.inB[i] && !D.held[i]) { const a = (D.x[i] + 18.9) / 3.15 | 0, b = (D.z[i] + 18.9) / 3.15 | 0; if (a >= 0 && b >= 0 && a < HW && b < 12) heat[a + b * HW]++; } let best = -1, bv = 0; for (let b = 0; b < 12; b++) for (let a = 0; a < HW; a++) { const x = -18.9 + (a + .5) * 3.15, z = -18.9 + (b + .5) * 3.15; let h = heat[a + b * HW]; if (!h) continue; near2.length = 0; if (C.standing && C.near(x, 1, z, 1.5, near2).length > 6) h *= .06; const v = h / (6 + Math.hypot(x - m.x, z - m.z)) * rand(.6, 1.1) * (A.bad === a + b * HW ? .1 : 1); if (v > bv) { bv = v; best = a + b * HW; } }
+    const HW = 12 + Math.ceil(D.xr / 3.15); heat.fill(0); for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.y[i] < 1.4 && !D.inB[i] && !D.held[i] && !(env.line && env.line.on(D.x[i], D.z[i]))) { const a = (D.x[i] + 18.9) / 3.15 | 0, b = (D.z[i] + 18.9) / 3.15 | 0; if (a >= 0 && b >= 0 && a < HW && b < 12) heat[a + b * HW]++; } let best = -1, bv = 0; for (let b = 0; b < 12; b++) for (let a = 0; a < HW; a++) { const x = -18.9 + (a + .5) * 3.15, z = -18.9 + (b + .5) * 3.15; let h = heat[a + b * HW]; if (!h) continue; near2.length = 0; if (C.standing && C.near(x, 1, z, 1.5, near2).length > 6) h *= .06; const v = h / (6 + Math.hypot(x - m.x, z - m.z)) * rand(.6, 1.1) * (A.bad === a + b * HW ? .1 : 1); if (v > bv) { bv = v; best = a + b * HW; } }
     if (best < 0) { I.x = I.z = 0; if (A.t > 1) A.t = 0; return; } A.k = best; A.x = -18.9 + (best % HW + .5) * 3.15; A.z = -18.9 + ((best / HW | 0) + .5) * 3.15; A.s = 1; A.t = 0;
-  } else if (A.s === 1) { const d = go(A.x, A.z), n = D.load(m.pose, m.B, m.id).n; if (n > m.B.cap * .55 || A.t > 11 || (d < 1 && n > 4)) { A.s = n > 3 ? 2 : 0; A.t = 0; if (A.s === 2) m.scoop(); } else if (A.st > .9 || d < 1) { A.bad = A.k; A.s = n > 3 ? 2 : 4; if (A.s === 2) m.scoop(); A.t = 0; A.st = 0; } }
+  } else if (A.s === 1) {   // 着いたら、バケットのまわりの瓦礫をまとめてすくう（heapUp）。まわりに何も無ければ次へ
+    const d = Math.min(go(A.x, A.z), Math.hypot(A.x - m.pose.x, A.z - m.pose.z)), full = D.load(m.pose, m.B, m.id).n > m.B.cap * .55; if (full || A.t > 11 || A.st > .9 || d < 1) { A.bad = A.k; if (around1(m)) { A.s = 2; m.scoop(); } else A.s = A.st > .9 ? 4 : 0; A.t = 0; A.st = 0; } }
+  else if (A.s === 2 && !A.pit && (A.to || (A.to = beltFor(m)))) {   // 近くに回収口まで続くコンベアがあれば、そこへあける。通れなければ回収口へ
+    const T = A.to, P = m.pose, d = Math.hypot(T.x - P.x, T.z - P.z); go(T.x, T.z, clamp(d / (1.6 * m.K), .25, 1)); const face = ((T.x - m.x) * P.dx + (T.z - m.z) * P.dz) / (Math.hypot(T.x - m.x, T.z - m.z) || 1); if (d < .75 + .3 * m.K && face > .8) { m.dump(); A.s = 3; A.t = 0; } else if (A.t > 9 || A.st > 1.3 || (d < 1.2 * m.K && face < 0)) { A.pit = true; A.to = null; A.t = 0; } }
   else if (A.s === 2) { const sx = pit.x - pit.hx - 4.6 * m.K, far = m.x > pit.x - pit.hx - 2.5 * m.K && pit.dist(m.x, m.z) > 1.5; if (far && Math.abs(m.z - pit.z) < pit.hz + 3 * m.K) go(m.x, pit.z + (m.z > pit.z ? 1 : -1) * (pit.hz + 4.5 * m.K)); else if (Math.abs(m.z - pit.z) > 1.2 || m.x < sx - 1.5) { if (go(sx, pit.z) < 1.3) A.near = 1; } if (Math.abs(m.z - pit.z) < 1.5 && m.x < pit.x && m.x > sx - 2.5) { go(pit.x, pit.z, .8); if (pit.dist(m.pose.x + m.pose.dx * .6 * m.K, m.pose.z + m.pose.dz * .6 * m.K) < -.5 || (m.vel < .1 && A.t > 1 && pit.dist(m.pose.x, m.pose.z) < 0)) { m.dump(); A.s = 3; A.t = 0; } } if (A.t > (D.xr ? 14 + Math.abs(pit.x - m.x) : 14)) { m.dump(); A.s = 3; A.t = 0; } }
-  else if (A.s === 3) { I.x = I.z = 0; if (A.t > 1.9) { A.s = 4; A.t = 0; } } else { const a = m.yaw; I.x = -Math.cos(a) * .8; I.z = Math.sin(a) * .8; if (A.t > .9) { A.s = 0; A.t = 1; } }
+  else if (A.s === 3) { I.x = I.z = 0; if (A.t > 1.9) { A.s = 4; A.t = 0; A.to = null; A.pit = false; } } else { const a = m.yaw; I.x = -Math.cos(a) * .8; I.z = Math.sin(a) * .8; if (A.t > .9) { A.s = 0; A.t = 1; } }
 }
 // ---------- 荷台へ積む。瓦礫が弧を描いて飛び、置き場所に収まる ----------
 function toss(m, i, to, hide) { if (!D.grab(i, m.pose, m.id)) return; m.fly.push({ i, t: 0, s: [D.hx[i], D.hy[i], D.hz[i]], e: to, hide }); m.held = true; }
@@ -532,8 +539,8 @@ function clutch(m) { const P = m.pose, K = m.K, cx = P.x + .4 * K * P.dx, cz = P
 // 「すくう」: バケットに入りきらない周りの瓦礫も、山盛りに載せる。小さい重機でも人より運べるように（個数は大きさで決まる）
 export const fillOf = m => m.kind === 'exc' && !m.o.grab ? Math.round(64 * (m.K / hf()) ** 1.5) : m.kind === 'ldr' ? Math.round(80 * (m.K / hf()) ** 1.5) : m.B.cap;
 function heapUp(m) {
-  if (m.kind !== 'exc' && m.kind !== 'ldr') return; const P = m.pose, K = m.K, B = m.B, cx = B.cx, cy = B.cy, gx = P.x + cx * P.cc * P.dx, gz = P.z + cx * P.cc * P.dz, R = B.hw + 1.1 * K + 1.3, c = []; let n = 0; for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; if (D.held[i] === m.id) { n++; continue; } if (D.held[i] || pit.guide[i] || D.y[i] < -.05 || D.y[i] > P.y + .6 * K) continue; const d = Math.hypot(D.x[i] - gx, D.z[i] - gz); if (d < R) c.push([d, i]); }
-  c.sort((a, b) => a[0] - b[0]); const lim = fillOf(m) - n; m.o.fillN = 1; for (let k = 0; k < c.length && k < lim; k++) { const a = (n + k) * 2.4, q = Math.sqrt(((n + k) * .618) % 1); toss(m, c[k][1], [cx + Math.cos(a) * q * .55 * K, cy + (.2 + (1 - q) * .5) * K, Math.sin(a) * q * B.hw * .85], n + k > 26 * Math.max(1, (K / hf()) ** 2)); }
+  if (m.kind !== 'exc' && m.kind !== 'ldr') return; const P = m.pose, K = m.K, B = m.B, cx = B.cx, cy = B.cy, gx = P.x + cx * P.cc * P.dx, gz = P.z + cx * P.cc * P.dz, R = B.hw + 1.1 * K + 1.3, c = []; let n = 0; for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; if (D.held[i] === m.id) { n++; continue; } if (D.held[i] || pit.guide[i] || D.y[i] < -.05 || D.y[i] > P.y + .6 * K + (m.ai ? .8 : 0) || (m.ai && env.line && env.line.on(D.x[i], D.z[i]))) continue; const d = Math.hypot(D.x[i] - gx, D.z[i] - gz); if (d < R) c.push([d, i]); }
+  c.sort((a, b) => a[0] - b[0]); const lim = fillOf(m) * (m.ai ? .5 : 1) - n; m.o.fillN = 1; for (let k = 0; k < c.length && k < lim; k++) { const a = (n + k) * 2.4, q = Math.sqrt(((n + k) * .618) % 1); toss(m, c[k][1], [cx + Math.cos(a) * q * .55 * K, cy + (.2 + (1 - q) * .5) * K, Math.sin(a) * q * B.hw * .85], n + k > 26 * Math.max(1, (K / hf()) ** 2)); }
 }
 const st0 = { v: null }; export const stickIn = st0;
 export function step() {
@@ -544,9 +551,9 @@ export function step() {
   for (const m of fleet) {
     if (m !== ex) { think(m, dt); m.drag = .2; } else { m.drag = clamp(D.stat.bucketTouch / (m.B.cap * 1.8 + 20), 0, 1) * (m.mode === 'open' ? .8 : .5) * (m.kind === 'doz' ? .5 : 1); m.loadN = G.load.n; }
     if (G.done && m !== ex) continue; m.update(dt, m === ex ? input : m.inp, env);
-    if (m === ex) carrying(m, dt);
-    if (!m.held && m.settle > .2) { m.held = true; if (m.o.grab) clutch(m); D.hold(m.prev, m.B, m.id, Math.min(1.2, m.B.up)); if (m === ex) { if (!m.o.grab) heapUp(m); G.load = D.load(m.pose, m.B, m.id); if (G.load.n > 8) snd.gulp(clamp(G.load.n / m.B.cap, .2, .8)); } }
-    else if (m.held && m.mode === 'dump') { m.held = false; m.wait = [m.x, m.z]; m.left = new Set(); for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) m.left.add(i); if (pit.dist(m.pose.x, m.pose.z) < 1) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; if (m.kind === 'car' || m.hands) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) D.hid[i] = 0; m.fly.length = 0; const v = 2.4 * m.K, q = m.pose; if (!m.hands && (hf() === 1 || pit.dist(q.x, q.z) > 1.15)) D.release(m.id, q.dx * v, .4, q.dz * v); else if (pit.dist(q.x, q.z) < 1.15) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; const s = spot(), T = .5; D.release(m.id, (s.x - q.x) / T, hf() < 1 ? 2.3 : .9, (s.z - q.z) / T); } else D.release(m.id, q.dx * .8, 0, q.dz * .8); } else { if (m.o.fillN) D.hid.fill(0); D.release(m.id, 0, 0, 0); } }   // 回収口の上であけた分は、残らず穴へ
+    carrying(m, dt);
+    if (!m.held && m.settle > .2) { m.held = true; if (m.o.grab) clutch(m); D.hold(m.prev, m.B, m.id, Math.min(1.2, m.B.up)); if (m === ex) { if (!m.o.grab) heapUp(m); G.load = D.load(m.pose, m.B, m.id); if (G.load.n > 8) snd.gulp(clamp(G.load.n / m.B.cap, .2, .8)); } else if (m.ai) heapUp(m); }
+    else if (m.held && m.mode === 'dump') { m.held = false; m.wait = [m.x, m.z]; m.left = new Set(); for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) m.left.add(i); if (m.ai && m.ai.to) { let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && (D.held[i] === m.id || D.inB[i] === m.id)) env.line.feed(i, m.ai.to, n++); } if (pit.dist(m.pose.x, m.pose.z) < 1) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; if (m.kind === 'car' || m.hands) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) D.hid[i] = 0; m.fly.length = 0; const v = 2.4 * m.K, q = m.pose; if (!m.hands && (hf() === 1 || pit.dist(q.x, q.z) > 1.15)) D.release(m.id, q.dx * v, .4, q.dz * v); else if (pit.dist(q.x, q.z) < 1.15) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; const s = spot(), T = .5; D.release(m.id, (s.x - q.x) / T, hf() < 1 ? 2.3 : .9, (s.z - q.z) / T); } else D.release(m.id, q.dx * .8, 0, q.dz * .8); } else { if (m.o.fillN) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) D.hid[i] = 0; D.release(m.id, 0, 0, 0); } }   // 回収口の上であけた分は、残らず穴へ
     if (m.mode === 'dump' && m.modeT > .95) { if (pit.dist(m.pose.x, m.pose.z) < 1) for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.inB[i] === m.id) pit.guide[i] = 1; D.purge(m.id); }   // つかえて残った分も、必ず落とす
     gather(m, G.finish);
   }
@@ -600,11 +607,15 @@ export function clearNow() { for (let i = 0; i < C.n; i++) if (C.state[i] === 1)
 // ---------- 大槌のひび。割れるまでの間、たたいた面に広がっていく ----------
 function crackAt(w, P, K) {   // 面の向きは、いちばん正面に近い軸
   const ax = Math.abs(P.dx) > Math.abs(P.dz), s = -Math.sign(ax ? P.dx : P.dz) || 1; let f = null; for (let d = 1.6 * K; d > -.8 * K; d -= .04) { const X = w.x + (ax ? s * d : 0), Z = w.z + (ax ? 0 : s * d), i = C.at(Math.floor((X - OX) / S), Math.floor(w.y / S), Math.floor((Z - OZ) / S)); if (i >= 0 && C.state[i] === 1) { f = ax ? C.x[i] + s * C.hx[i] : C.z[i] + s * C.hz[i]; break; } } if (f === null) { w.m = null; return; }
-  w.m = [ax ? f + s * .025 : w.x, w.y, ax ? w.z : f + s * .025, ax ? s * Math.PI / 2 : s > 0 ? 0 : Math.PI, (.5 + w.n * .42) * K];
+  w.m = [ax ? f + s * .025 : w.x, w.y, ax ? w.z : f + s * .025, ax ? s * Math.PI / 2 : s > 0 ? 0 : Math.PI, (.5 + w.n * .3) * K];
 }
-const crackTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647; g.lineCap = 'round'; const go = (x, y, a, l, w) => { for (let k = 0; k < l && w > .4; k++) { const n = 9 + r() * 9; a += (r() - .5) * .9; const X = x + Math.cos(a) * n, Y = y + Math.sin(a) * n; g.lineWidth = w; g.strokeStyle = `rgba(14,12,11,${Math.min(.95, .45 + w * .12)})`; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); x = X; y = Y; w *= .88; if (r() < .32) go(x, y, a + (r() < .5 ? -1 : 1) * (.5 + r() * .7), l - k - 2, w * .7); } }; for (let k = 0; k < 9; k++) go(128, 128, k / 9 * 6.283 + r() * .4, 9, 5.5); g.fillStyle = 'rgba(30,27,24,.75)'; g.beginPath(); for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283, q = 9 + r() * 9; g.lineTo(128 + Math.cos(a) * q, 128 + Math.sin(a) * q); } g.fill(); const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t; })();
+const crackTex = (() => {   // 蜘蛛の巣に見えないよう、放射状にも輪にもせず、くの字に走る1本と短い枝だけにする
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); let s = 11; const r = () => (s = s * 16807 % 2147483647) / 2147483647; g.lineCap = 'butt';
+  const go = (x, y, a, l, w, br) => { const a0 = a; for (let k = 0; k < l; k++) { const n = 7 + r() * 12, q = w * (1 - k / l) ** .7 + 1; a = a0 + (r() - .5) * 1.5; const X = x + Math.cos(a) * n, Y = y + Math.sin(a) * n; g.lineWidth = q * (.6 + r() * .8); g.strokeStyle = `rgba(22,19,17,${.42 + .3 * (1 - k / l)})`; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); x = X; y = Y; if (br && (k === 3 || k === 6)) go(x, y, a0 + (k === 3 ? .9 : -.8), 4, q * .55, false); } };
+  go(128, 128, -1.15, 9, 5, true); go(128, 128, 1.75, 8, 4.5, true); go(128, 128, .25, 4, 2.6, false); g.fillStyle = 'rgba(34,30,27,.45)'; g.beginPath(); for (let k = 0; k < 9; k++) { const a = k / 9 * 6.283, q = 5 + r() * 8; g.lineTo(128 + Math.cos(a) * q, 128 + Math.sin(a) * q * .7); } g.fill(); const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
 const crackM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: crackTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), CRACKS); crackM.count = 0; crackM.frustumCulled = false; crackM.renderOrder = 6; scene.add(crackM);
-function drawCracks() { let n = 0; for (const w of cracks) { if (!w.m) continue; const i = C.at(Math.floor((w.m[0] - Math.sin(w.m[3]) * .2 - OX) / S), Math.floor(w.y / S), Math.floor((w.m[2] - Math.cos(w.m[3]) * .2 - OZ) / S)); if (i < 0 || C.state[i] !== 1) continue; obj.position.set(w.m[0], w.m[1], w.m[2]); obj.rotation.set(0, w.m[3], 0); obj.scale.setScalar(w.m[4]); obj.updateMatrix(); crackM.setMatrixAt(n++, obj.matrix); } if (n || crackM.count) { crackM.count = n; crackM.instanceMatrix.needsUpdate = true; } }
+function drawCracks() { let n = 0; for (const w of cracks) { if (!w.m) continue; const i = C.at(Math.floor((w.m[0] - Math.sin(w.m[3]) * .2 - OX) / S), Math.floor(w.y / S), Math.floor((w.m[2] - Math.cos(w.m[3]) * .2 - OZ) / S)); if (i < 0 || C.state[i] !== 1) continue; obj.position.set(w.m[0], w.m[1], w.m[2]); obj.rotation.set(0, w.m[3], Math.sin(w.x * 7.3 + w.y * 3.1 + w.z * 5.7) * 3, 'YXZ'); obj.scale.setScalar(w.m[4]); obj.updateMatrix(); obj.rotation.order = 'XYZ'; crackM.setMatrixAt(n++, obj.matrix); } if (n || crackM.count) { crackM.count = n; crackM.instanceMatrix.needsUpdate = true; } }
 
 // ---------- 描画への反映 ----------
 const mI = new THREE.Matrix4(), mC = new THREE.Matrix4(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
@@ -620,21 +631,45 @@ const marks = new THREE.InstancedMesh(new THREE.ConeGeometry(.16, .4, 4).rotateX
 let skyT = 20, seeing = false, seeN = 0;
 function setSee(on) { seeing = on; A.cm.setMaterial(on ? seeMat : solidMat); for (const q of A.C.stairs || []) q.m.material = on ? seeMat : solidMat; if (!on) for (const [, d] of C.decor) if (!d.stair) d.o.visible = true; } export { setSee };
 // 人が建物の中に居るか。頭の上のまわりに天井があれば中とみなし、いちばん低い天井の高さを返す
-let inA = 0, inside = false, ceil = 0, inMiss = 0;
+let farHit = false, inA = 0, inside = false, ceil = 0, inMiss = 0;
 function room() {
   const man = ex.kind === 'man' || ex.man; if (!man || G.off || G.done || !C.standing) return false; const K = ex.K, gy = ex.gy || 0, a0 = Math.floor((ex.x - OX) / S), c0 = Math.floor((ex.z - OZ) / S), b0 = Math.floor((gy + 1.25 * K) / S); let n = 0, top = 99, bi = -1;
   for (const [a, c] of ROOM) for (let b = b0; b < b0 + 14 && b < NY; b++) { const i = C.at(a0 + a, b, c0 + c); if (i < 0 || C.state[i] !== 1 || (C.type[i] !== T.SLAB && C.type[i] !== T.ROOF)) continue; n++; if (b < top) { top = b; bi = C.bld[i]; } break; }
-  if (n < 5) return false; const B = C.blds[bi].box, m = C.blds[bi].deep ? 8 : 1.5; if (!B) return false; ceil = top * S; U.uBox.value.set(OX + B[0] * S - m, OZ + B[2] * S - m, OX + B[3] * S + m, OZ + B[5] * S + m); return true;
+  if (n < 5 || !(gy > 1 || walled(a0, Math.floor((gy + K) / S), c0))) return false; const B = C.blds[bi].box, m = C.blds[bi].deep ? 8 : 1.5; if (!B) return false; ceil = top * S; U.uBox.value.set(OX + B[0] * S - m, OZ + B[2] * S - m, OX + B[3] * S + m, OZ + B[5] * S + m); return true;
 }
+// 壁に囲まれているか（高架の下やひさしの下は、建物の中とみなさない）
+const walled = (a, b, c) => { let n = 0; for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let k = 1; k < (C.blds.some(q => q.deep) ? 60 : 26); k++) { const i = C.at(a + x * k, b, c + z * k); if (i >= 0 && C.state[i] === 1) { n++; break; } } return n > 2; };
+// 外に居て建物に隠れた時の窓。体の5か所のうち4か所以上が隠れたら開き、2か所以下になったら閉じる
+const sight = { on: false, all: false, r: 0, a: 0 };
+function blocked() {
+  const c = camera.position, K = ex.K, man = ex.kind === 'man', cy = Math.cos(view.yaw), sy = Math.sin(view.yaw); let n = 0; if (!C.standing) return false;
+  for (const [w, h] of man ? [[0, .4], [0, 1.1], [0, 1.8], [-.3, 1.2], [.3, 1.2]] : [[0, .8], [0, 1.8], [0, 2.8], [-1.4, 1.6], [1.4, 1.6]]) { const x = ex.x + w * K * cy, y = ex.gy + h * K, z = ex.z - w * K * sy, l = Math.hypot(c.x - x, c.y - y, c.z - z); v3.set((c.x - x) / l, (c.y - y) / l, (c.z - z) / l); if (C.raycast({ x, y, z }, v3, l) > 0) n++; }   // カメラまでの間だけを見る（カメラの後ろの建物では開かない）
+  return n > (sight.on ? 2 : 3);
+}
+// カメラが建物の中に入っているか。入っていれば、その建物の範囲を覚える
+function camIn() {
+  const c = camera.position, a0 = Math.floor((c.x - OX) / S), c0 = Math.floor((c.z - OZ) / S), b0 = Math.max(0, Math.floor(c.y / S)); let n = 0, bi = -1; for (const [a, k] of ROOM) for (let b = b0; b < NY; b++) { const i = C.at(a0 + a, b, c0 + k); if (i >= 0 && C.state[i] === 1) { n++; bi = C.bld[i]; break; } } if (n < 4) return false;
+  const B = C.blds[bi].box; if (!B) return false; const m = 1.5, R = C.blds[bi].deep ? view.dist + 9 * ex.K : 1e3; U.uHBox.value.set(Math.max(OX + B[0] * S - m, ex.x - R), Math.max(OZ + B[2] * S - m, ex.z - R), Math.min(OX + B[3] * S + m, ex.x + R), Math.min(OZ + B[5] * S + m, ex.z + R)); return true;
+}
+// 塊(16×20×16セル)が、取り払う所に少しでもかかるか。かからない塊は、軽いふつうの素材のまま描く
+function inWindow(m) {
+  const s = m.geometry.boundingSphere, p = s && s.center, R = 8.6, c = camera.position, u = U.uSee.value; if (!s) return seeMat; const dx = c.x - u.x, dz = c.z - u.z, l = Math.hypot(dx, dz) || 1; if (((p.x - u.x) * dx + (p.z - u.z) * dz) / l < -R - U.uCut.value) return solidMat;
+  if (inside) { const B = U.uBox.value; return p.x > B.x - R && p.z > B.y - R && p.x < B.z + R && p.z < B.w + R ? seeMat : solidMat; } if (sight.a > 0) return seeMat;
+  const ax = u.x - c.x, ay = u.y - c.y, az = u.z - c.z, hl = Math.hypot(ax, ay, az), t = Math.min(hl, Math.max(0, ((p.x - c.x) * ax + (p.y - c.y) * ay + (p.z - c.z) * az) / hl)), r = Math.hypot(p.x - c.x - ax / hl * t, p.y - c.y - ay / hl * t, p.z - c.z - az / hl * t); return r < R + 2 + (ex.kind === 'man' ? 2.6 : 5) * ex.K ? seeMat : solidMat;
+}
+// 窓の中か（looks.js の SEE と同じ決まり）
+function holeAt(x, y, z) { const H = U.uHole.value, B = U.uHBox.value, c = camera.position, u = U.uSee.value, dx = c.x - u.x, dz = c.z - u.z, l = Math.hypot(dx, dz) || 1; if (y <= H.w || ((x - u.x) * dx + (z - u.z) * dz) / l <= H.y) return false; const ax = u.x - c.x, ay = u.y - c.y, az = u.z - c.z, hl = Math.hypot(ax, ay, az), t = Math.max(1e-4, ((x - c.x) * ax + (y - c.y) * ay + (z - c.z) * az) / hl), r = Math.hypot(x - c.x - ax / hl * t, y - c.y - ay / hl * t, z - c.z - az / hl * t) / t * hl; return r < (x > B.x && z > B.y && x < B.z && z < B.w ? Math.max(H.x, H.z) : H.x); }
 const ROOM = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
 // 室内を見せるために取り払っている所か（looks.js の SEE と同じ決まり）
-function cutAt(x, y, z) { const I = U.uIn.value, B = U.uBox.value, c = camera.position; if (!inside || x < B.x || z < B.y || x > B.z || z > B.w) return false; const dx = c.x - ex.x, dz = c.z - ex.z, l = Math.hypot(dx, dz) || 1; return y > I.y + .4 * I.w && ((x - ex.x) * dx + (z - ex.z) * dz) / l > .4 * I.w - (y > I.x - .03 ? U.uCut.value : 0); }
+function cutAt(x, y, z) { const I = U.uIn.value, B = U.uBox.value, c = camera.position; if (!inside || x < B.x || z < B.y || x > B.z || z > B.w) return false; const dx = c.x - ex.x, dz = c.z - ex.z, l = Math.hypot(dx, dz) || 1; return y > I.y + .4 * I.w && ((x - ex.x) * dx + (z - ex.z) * dz) / l > .18 * I.w - (y > I.x - .03 ? U.uCut.value : 0); }
 function hideDecor(mode) {   // 重機と視点の間をさえぎる物を透かす
-  if (mode !== 'site') { if (seeing) setSee(false); seeN = 0; inside = false; inA = 0; U.uIn.value.z = 0; return; }
+  if (mode !== 'site') { if (seeing) setSee(false); seeN = 0; inside = false; sight.on = sight.all = false; sight.r = sight.a = 0; U.uHole.value.x = U.uHole.value.z = 0; inA = 0; U.uIn.value.z = 0; return; }
   if (seeN % 4 === 0) { const c0 = ceil, was = inside; if (room()) { inside = true; inMiss = 0; if (!was) U.uIn.value.x = ceil; } else { ceil = c0; if (++inMiss > 2) inside = false; } } inA += ((inside ? 1 : 0) - inA) * .12; { const I = U.uIn.value; I.x += (ceil - I.x) * .3; I.y = ex.gy || 0; I.z = inside ? Math.max(.01, inA) * (hf() < 1 ? 1.9 : 1.15) : 0; I.w = ex.K; U.uCut.value = Math.pow(clamp((view.pitch - .62) / .3, 0, 1), 2) * 60; }
-  if (seeN % 8 === 4) World.seeFar(ex.x, ex.gy + 1.2 * ex.K, ex.z, B.id, v => B.cm.setMaterial(v ? seeMat : solidMat)); 
-  const c = camera.position, K = ex.K; if (seeN++ % 8 === 0) { let hit = inside; const h0 = (ex.kind === 'man' ? 1.2 : 1.8) * K + ex.gy; v3.set(c.x - ex.x, c.y - h0, c.z - ex.z).normalize(); if (C.standing && !hit) for (const o of [-1.4, 0, 1.4]) if (C.raycast(ex.kind === 'man' ? { x: ex.x + o * K * .3 * Math.cos(view.yaw), y: h0, z: ex.z - o * K * .3 * Math.sin(view.yaw) } : { x: ex.x + o * K, y: h0, z: ex.z }, v3, 40) > 0) { hit = true; break; } if (hit !== seeing) setSee(hit); }
-  seeThrough(ex.x, 1.2 * K + ex.gy, ex.z); if (!seeing) return; v3.set(c.x - ex.x, c.y - 1.2, c.z - ex.z).normalize(); for (const [i, d] of C.decor) { if (d.stair) continue; const x = C.x[i] - ex.x, y = C.y[i] - 1.2, z = C.z[i] - ex.z, t = x * v3.x + y * v3.y + z * v3.z; d.o.visible = !cutAt(C.x[i], C.y[i], C.z[i]) && !(t > 1.5 && Math.hypot(x - v3.x * t, y - v3.y * t, z - v3.z * t) < 5.4); }
+  if (seeN % 8 === 4) World.seeFar(ex.x, ex.gy + 1.2 * ex.K, ex.z, B.id, v => B.cm.setMaterial(v ? seeMat : solidMat)), farHit = World.seenAny(); 
+  const K = ex.K; if (seeN % 6 === 0) { sight.on = !inside && (blocked() || farHit); sight.all = sight.on && camIn(); } seeN++;
+  { const h = U.uHole.value, w = (ex.kind === 'man' ? 2.3 : 4.6) * K, f = (v, t) => v + (t - v) * .16; sight.r = f(sight.r, sight.on ? 1 : 0); sight.a = f(sight.a, sight.all ? 1 : 0); if (!sight.on && sight.r < .04) sight.r = 0; if (!sight.all && sight.a < .04) sight.a = 0; h.set(sight.r * w, .18 * K, sight.a * view.dist * 3, ex.gy > .5 * K ? ex.gy + .1 * K : -9); }
+  const need = inside || sight.r > 0; if (need !== seeing) setSee(need); if (need && seeN % 4 === 1) A.cm.choose(inWindow);
+  seeThrough(ex.x, (ex.kind === 'man' ? 1.1 : 1.6) * K + ex.gy, ex.z); if (!seeing) return; for (const [i, d] of C.decor) { if (d.stair) continue; const x = C.x[i], y = C.y[i], z = C.z[i]; d.o.visible = !(inside ? cutAt(x, y, z) : holeAt(x, y, z)); }
 }
 const floor_ = (x, z) => ly(World.ground(wx(x), wz(z)));
 export function camera_(dt) {
@@ -656,7 +691,7 @@ function under() {
 export function draw(dt, time, mode = 'site') {
   drawRubble(); drawCracks(); hideDecor(mode); if (A.noteM && !G.done && drawN++ % 6 === 0) syncNotices(C, A.notes, A.noteM, inside ? cutAt : null, ex.x); tankAim(mode); cm.update(3);
   for (const I of C.islands) if (C.decor.size) { let has = false; for (const i of I.cells) { const d = C.decor.get(i); if (d) { if (!has) { has = true; mI.compose(vv.set(I.p[0], I.p[1], I.p[2]), qq.set(I.q[0], I.q[1], I.q[2], I.q[3]), one).multiply(mC.makeTranslation(-I.c[0], -I.c[1], -I.c[2])); } d.o.matrix.multiplyMatrices(mI, d.base); } } }
-  stage.flush(); if (D.na || C.islands.length || ex.speed > .1) skyT = 14; if (skyT-- > 0) sky.step(C, D);   // 動きが収まったら光の計算も休む
+  stage.flush(); if (D.na || C.islands.length) skyT = 40; sky.px = ex.x; if (skyT-- > 0 || sky.y >= 0) sky.step(C, D);   // 動きが収まったら光の計算も休む
   { const q = 1 / ex.K / (ex.kind === 'man' ? (ex.push ? .22 : .1) : 1); machineShadow(ex.x, ex.z, Math.cos(ex.track) * q, Math.sin(ex.track) * q); } if (autos[0]) machineShadow(autos[0].x, autos[0].z, Math.cos(autos[0].track) / autos[0].K, Math.sin(autos[0].track) / autos[0].K, 1); else machineShadow(999, 999, 1, 0, 1);
   headlamp(dt);
   if (ex.kind === 'exc') ex.far = view.dist / ex.K > 34; for (const m of fleetOf()) m.updateModel(time); if (!G.done) stage.update(dt, time);

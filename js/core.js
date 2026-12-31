@@ -29,7 +29,7 @@ const baseFov = () => view.w < view.h ? 52 : 50;
 // 工場の編集（望遠）から戻る時に、画角をなめらかに戻す
 export function backFov(dt) { const f = baseFov(); if (camera.fov === f) return; camera.fov = Math.abs(camera.fov - f) < .1 ? f : camera.fov + (f - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
 export const saveZoom = () => store.set('kaitai2.zoom', view.zoom.toFixed(2));
-export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = baseFov();   // 横画面でも、奥の巨大廃墟が画面の上に入る広さ
+export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr * Q.k)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = baseFov();   // 横画面でも、奥の巨大廃墟が画面の上に入る広さ
   camera.updateProjectionMatrix(); }
 // (x,z) を画面の手前側に置き、その先に街と地平線が入るように映す。need: 横に何単位映すか, lead: 先へどれだけ寄せるか。flat=true は見下ろすだけ（工場・見渡し）
 export function look(dt, x, y, z, need, lead = 1, side = 0, flat = false) {
@@ -51,10 +51,17 @@ export function frameOf(dist, own) { lens(own); const n = view.cut || clamp(dist
 
 // ---------- 画質の自動調整 ----------
 // 重い端末では細かさを下げる。効き目がなければ（30コマ制限の省電力モードなど）元に戻して、それ以上は下げない。決まった細かさは次の起動でも使う
+// それとは別に、壊している最中など一時的に重い時は、すぐに粗くして(k)コマ数を守り、落ち着いたら戻す
 const PR0 = Math.min(1.7, devicePixelRatio || 1), QK = 'kaitai2.pr';
-export const Q = { cpu: 0, gap: 0, pr: Math.min(PR0, (+store.get(QK) || 9) * 1.12), sh: 2, acc: 0, n: 0, was: 0, miss: 0, lock: false, ok: false };
+export const Q = { cpu: 0, gap: 0, pr: Math.min(PR0, (+store.get(QK) || 9) * 1.12), k: 1, sh: 2, acc: 0, n: 0, was: 0, miss: 0, lock: false, ok: false, a2: 0, n2: 0, good: 0, wait: 300, pre: 0, off: 0 };
+const KS = [1, .82, .68];
+function burst(ms) {   // 10コマごとに見る
+  Q.a2 += ms; if (++Q.n2 < 10) return; const a = Q.a2 / 10; Q.a2 = Q.n2 = 0; const i = KS.indexOf(Q.k); if (Q.off > 0) { Q.off -= 10; return; }
+  if (Q.pre) { if (a > Q.pre * .93) { Q.k = 1; Q.off = 1800; Q.pre = 0; resize(); return; } Q.pre = 0; }   // 粗くしても速くならない（省電力モードの30コマ制限など）なら、しばらく触らない
+  if (a > 22 && i < 2 && Q.cpu < 16) { if (Q.good < 60 && i) Q.wait = Math.min(1800, Q.wait * 2); Q.k = KS[i + 1]; Q.pre = a; Q.good = 0; resize(); } else if (a < 18.2 && i) { if ((Q.good += 10) > Q.wait) { Q.k = KS[i - 1]; Q.good = 0; resize(); } } else Q.good = Math.max(0, Q.good - 10);
+}
 export function quality(ms) {
-  if (ms > 90 || Q.lock || !Q.ok || document.hidden) return;
+  if (ms > 90 || !Q.ok || document.hidden) return; burst(ms); if (Q.lock || Q.k < 1) { Q.acc = Q.n = 0; return; }
   Q.acc += ms; if (++Q.n < 40) return; const a = Q.acc / Q.n; Q.acc = Q.n = 0;
   if (Q.was) { if (a > Q.was * .94) Q.miss++; else Q.miss = 0; Q.was = 0; if (Q.miss >= 2) { Q.lock = true; Q.pr = Math.min(PR0, 1.5); store.set(QK, String(Q.pr)); resize(); return; } }
   if (a < 17.6) return; if (Q.cpu > 10 && Q.sh < 3) { Q.sh = 3; return; }   // 計算のほうが重い時は、まず影の更新を減らす

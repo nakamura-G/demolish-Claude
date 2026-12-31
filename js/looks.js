@@ -8,16 +8,17 @@ import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 // 素材の番号（assets/cNN.webp = 色, nNN.jpg = 凹凸(RG)+ざらつき(B)）
 export const L = { WALL: 0, PEEL: 1, SLAB: 2, FRAC: 3, BRICK: 4, BRICKP: 5, SOIL: 6, DUSTY: 7, RUBBLE: 8, RUST: 9, PAINT: 10, STEEL: 11, FENCE: 12, GREEN: 13, INNER: 14, IRON: 15, CLAY: 16, WOOD: 17, TIMBER: 18, KAWARA: 19, SHEET: 20, ASPHALT: 21, GRASS: 22 };
 const N = 23;
-export const U = { uHead: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeadD: { value: new THREE.Vector4(1, 0, 0, .02) }, uGX: { value: 0 }, tDome: { value: null }, uO: { value: new THREE.Vector3() }, uT: { value: 0 }, tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) }, uIn: { value: new THREE.Vector4(0, 0, 0, 1) }, uBox: { value: new THREE.Vector4(0, 0, 0, 0) }, uCut: { value: 0 }, uU: { value: 1 } };
+export const U = { uHole: { value: new THREE.Vector4(0, .4, 0, 0) }, uHBox: { value: new THREE.Vector4(1, 1, -1, -1) }, uHead: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeadD: { value: new THREE.Vector4(1, 0, 0, .02) }, uGX: { value: 0 }, tDome: { value: null }, uO: { value: new THREE.Vector3() }, uT: { value: 0 }, tC: { value: null }, tN: { value: null }, tSky: { value: null }, uMach: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, tNo: { value: noiseTex() }, uSee: { value: new THREE.Vector3(0, 0, 0) }, uIn: { value: new THREE.Vector4(0, 0, 0, 1) }, uBox: { value: new THREE.Vector4(0, 0, 0, 0) }, uCut: { value: 0 }, uU: { value: 1 } };
 // 1単位が何mか（敷地ごとの縮尺）。写真の貼り方を実寸にそろえる
 export const setUnit = u => { U.uU.value = u; };
 // 重機と視点の間をふさぐ建物を、網目状に透かす。
 // 透かす素材(see=true)はiPhoneのGPUでとても重い（隠れた所を描かずに済ませる仕組みが効かなくなる）ので、本当に隠れている間だけ使う
 export const seeThrough = (x, y, z) => U.uSee.value.set(x, y, z);
 // 透かし。uIn = 天井の下面の高さ・足元の高さ・室内の明かり(0なら外)・人の大きさ、uBox = 今いる建物の範囲(x0,z0,x1,z1)
-// 人が建物の中に居る時は、その建物を縦の断面で見せる: 人より手前を、下から屋上まで取り払う。奥の部屋・階段・上の階は残る。大きく見下ろした時だけ、天井から上も奥へ uCut ぶん開いて間取りを見せる。外に居て物陰に隠れた時は、間に丸い穴をあける
+// 人が建物の中に居る時は、その建物を縦の断面で見せる: 人より手前を、下から屋上まで取り払う。奥の部屋・階段・上の階は残る。大きく見下ろした時だけ、天井から上も奥へ uCut ぶん開いて間取りを見せる。外に居て物陰に隠れた時は、間に丸い窓をあける（uHole）。
+// 窓は「画面の上での丸」で決め、その中では手前の建物を裏の壁まで丸ごと取り払う。筒の形で削ると、壁の断面や部屋の中が見えてしまう。カメラが建物に入った時は、その建物(uHBox)の手前を全部取り払う
 const INBOX = '(uIn.z>.001&&vWp.x>uBox.x&&vWp.z>uBox.y&&vWp.x<uBox.z&&vWp.z<uBox.w)';
-const SEE = `if(${INBOX}){ vec2 id=normalize(cameraPosition.xz-uSee.xz); if(vWp.y>uIn.y+.4*uIn.w&&dot(vWp.xz-uSee.xz,id)>.4*uIn.w-(vWp.y>uIn.x-.03?uCut:0.)) discard; } else { float sk=min(1.,2.6/uU); vec3 sd=(cameraPosition-uSee)/sk; float sl=length(sd); sd/=sl; vec3 sp=(vWp-uSee)/sk; float st=dot(sp,sd); if(st>2.2){ float sr=length(sp-sd*st), sa=max(smoothstep(3.6,5.6,sr),0.); if(sl-st<10.) sa=min(sa,smoothstep(5.,10.,sl-st)); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
+const SEE = `if(${INBOX}){ vec2 id=normalize(cameraPosition.xz-uSee.xz); if(vWp.y>uIn.y+.4*uIn.w&&dot(vWp.xz-uSee.xz,id)>.18*uIn.w-(vWp.y>uIn.x-.03?uCut:0.)) discard; } else if(max(uHole.x,uHole.z)>.001){ vec2 hd=normalize(cameraPosition.xz-uSee.xz); if(vWp.y>uHole.w&&dot(vWp.xz-uSee.xz,hd)>uHole.y){ vec3 ha=uSee-cameraPosition, hv=vWp-cameraPosition; float hl=length(ha), ht=max(1e-4,dot(hv,ha)/hl), hr=length(hv-ha/hl*ht)/ht*hl, hR=vWp.x>uHBox.x&&vWp.z>uHBox.y&&vWp.x<uHBox.z&&vWp.z<uHBox.w?max(uHole.x,uHole.z):uHole.x, sa=smoothstep(hR*.88,hR,hr); if(sa<1.&&sa<=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; } }`;
 // むら模様（R=なめらかな1段, G=3段重ね）。毎画素で計算すると重いので先に作っておく
 function noiseTex() {
   const n = 256, d = new Uint8Array(n * n * 2), lat = (k, s) => { const a = new Float32Array(k * k); let v = s; for (let i = 0; i < k * k; i++) { v = v * 16807 % 2147483647; a[i] = v / 2147483647; } return (x, y) => { x *= k; y *= k; const X = Math.floor(x), Y = Math.floor(y); let f = x - X, g = y - Y; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g); const q = (i, j) => a[(i % k) + (j % k) * k]; return (q(X, Y) * (1 - f) + q(X + 1, Y) * f) * (1 - g) + (q(X, Y + 1) * (1 - f) + q(X + 1, Y + 1) * f) * g; }; };
@@ -58,37 +59,40 @@ export async function loadAssets(renderer, progress) {
 // ---- 奥まった所が暗くなる環境光。0.6mの格子に「上からどれだけ光が届くか」を持つ ----
 export class Sky {
   constructor() {
-    this.widen(80);
+    this.px = this.x0 = 0; this.x1 = 79; this.widen(80);
   }
   widen(w) {   // 横に長い敷地では、格子ごと作り直す
     if (this.w === w) return; this.w = w; const NX = w; if (this.tex) this.tex.dispose(); U.uGX.value = (w - 80) * S;
     this.occ = new Float32Array(NX * NY * NZ); this.lit = new Float32Array(NX * NY * NZ).fill(1); this.data = new Uint8Array(NX * NY * NZ).fill(255);
     this.tex = new THREE.Data3DTexture(this.data, NX, NZ, NY); this.tex.format = THREE.RedFormat; this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter; this.tex.unpackAlignment = 1; this.tex.needsUpdate = true; U.tSky.value = this.tex; this.y = -1;
   }
-  blank() { this.lit.fill(1); this.data.fill(255); this.tex.needsUpdate = true; this.y = -1; }
+  blank() { this.did = false; this.was = -1; this.lit.fill(1); this.data.fill(255); this.tex.needsUpdate = true; this.y = -1; }
   at(a, b, c) { return a < 0 || b < 0 || c < 0 || a >= this.w || b >= NY || c >= NZ ? 1 : this.lit[a + this.w * (c + NZ * b)]; }
-  fill(C, D) {
-    const NX = this.w, o = this.occ, W = NX * NZ; o.fill(0);
-    for (let i = 0; i < C.n; i++) if (C.state[i] === 1) o[C.gx[i] + NX * C.gz[i] + W * C.gy[i]] = C.type[i] === 5 ? .2 : .92;
-    for (const I of C.islands) for (const i of I.cells) { const a = C.gx[i], c = C.gz[i], b = Math.max(0, C.gy[i] + Math.round((I.p[1] - I.c[1]) / S)); if (b < NY) o[a + NX * c + W * b] = .8; }
-    for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; const a = (D.x[i] - OX) / S | 0, b = D.y[i] / S | 0, c = (D.z[i] - OZ) / S | 0; if (a < 0 || c < 0 || a >= NX || c >= NZ || b >= NY) continue; const k = a + NX * c + W * b, r = D.r[i]; o[k] = Math.min(.92, o[k] + r * r * r * 21); }
+  // 横に長い敷地では、今いる所の前後だけを計算し直す（x0〜x1）。全部やり直すのは組み立てた時だけ
+  fill(C, D, all) {
+    const NX = this.w, o = this.occ, W = NX * NZ, wide = NX > 80 && !all, g = Math.round((this.px - OX) / S), x0 = this.x0 = wide ? Math.max(0, g - 48) : 0, x1 = this.x1 = wide ? Math.min(NX - 1, g + 48) : NX - 1;
+    if (wide) for (let k = 0; k < W * NY; k += NX) o.fill(0, k + x0, k + x1 + 1); else o.fill(0);
+    for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const a = C.gx[i]; if (a >= x0 && a <= x1) o[a + NX * C.gz[i] + W * C.gy[i]] = C.type[i] === 5 ? .2 : .92; }
+    for (const I of C.islands) for (const i of I.cells) { const a = C.gx[i], c = C.gz[i], b = Math.max(0, C.gy[i] + Math.round((I.p[1] - I.c[1]) / S)); if (b < NY && a >= x0 && a <= x1) o[a + NX * c + W * b] = .8; }
+    for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; const a = (D.x[i] - OX) / S | 0, b = D.y[i] / S | 0, c = (D.z[i] - OZ) / S | 0; if (a < x0 || c < 0 || a > x1 || c >= NZ || b >= NY || b < 0) continue; const k = a + NX * c + W * b, r = D.r[i]; o[k] = Math.min(.92, o[k] + r * r * r * 21); }
   }
-  // 数フレームに分けて更新する
+  // 数フレームに分けて更新する。建物が壊れていない間（瓦礫だけが動いている時）は、間をあけてやり直す
   step(C, D, all) {
     do {
-      if (this.y < 0) { this.fill(C, D); this.y = NY - 1; }
-      for (let n = 0, m = this.w > 80 ? 2 : 5; n < m && this.y >= 0; n++, this.y--) this.layer(this.y);
+      if (this.y < 0) { if (!all && this.was === C.standing && !C.islands.length && (this.rest = (this.rest || 0) + 1) < 26) return; this.rest = 0; this.was = C.standing; this.fill(C, D, all || !this.did); this.did = true; this.y = NY - 1; }
+      for (let n = 0; n < 5 && this.y >= 0; n++, this.y--) this.layer(this.y);
       if (this.y < 0) { this.tex.needsUpdate = true; if (all) return; }
     } while (all);
   }
-  layer(y) {
-    const NX = this.w, W = NX * NZ, o = this.occ, l = this.lit, d = this.data, k0 = W * y;
-    if (y === NY - 1) { for (let i = 0; i < W; i++) l[k0 + i] = 1; return; }
-    const u = k0 + W;
-    for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
-      const i = x + NX * z; let v;
-      if (x && z && x < NX - 1 && z < NZ - 1) { const q = u + i, t = j => l[j] * (1 - o[j]); v = .32 * t(q) + .12 * (t(q - 1) + t(q + 1) + t(q - NX) + t(q + NX)) + .05 * (t(q - 1 - NX) + t(q + 1 - NX) + t(q - 1 + NX) + t(q + 1 + NX)); } else v = 1;
-      l[k0 + i] = v; d[k0 + i] = 255 * Math.sqrt(v);
+  layer(y) {   // 上の段から届いた光(t)を先に1面ぶん作り、まわり9マスを決まった割合で混ぜる
+    const NX = this.w, W = NX * NZ, o = this.occ, l = this.lit, d = this.data, k0 = W * y, x0 = this.x0, x1 = this.x1, t = this.t && this.t.length === W ? this.t : (this.t = new Float32Array(W));
+    if (y === NY - 1) { l.fill(1, k0, k0 + W); return; }
+    const u = k0 + W, p0 = x0 > 0 ? x0 - 1 : 0, p1 = x1 < NX - 1 ? x1 + 1 : x1, a0 = x0 > 1 ? x0 : 1, a1 = x1 < NX - 2 ? x1 : NX - 2;
+    for (let z = 0; z < NZ; z++) for (let i = NX * z + p0, e = NX * z + p1; i <= e; i++) t[i] = l[u + i] * (1 - o[u + i]);
+    for (let z = 0; z < NZ; z++) {
+      const r = NX * z; if (!z || z === NZ - 1) { l.fill(1, k0 + r + x0, k0 + r + x1 + 1); d.fill(255, k0 + r + x0, k0 + r + x1 + 1); continue; } if (!x0) { l[k0 + r] = 1; d[k0 + r] = 255; } if (x1 === NX - 1) { l[k0 + r + x1] = 1; d[k0 + r + x1] = 255; }
+      let i = r + a0, A = t[i - 1 - NX] + t[i - 1 + NX], a = t[i - 1], B = t[i - NX] + t[i + NX], b = t[i];
+      for (const e = r + a1; i <= e; i++) { const D = t[i + 1 - NX] + t[i + 1 + NX], c = t[i + 1], v = .32 * b + .12 * (a + c + B) + .05 * (A + D); l[k0 + i] = v; d[k0 + i] = 255 * Math.sqrt(v); A = B; B = D; a = b; b = c; }
     }
   }
 }
@@ -99,7 +103,7 @@ uniform highp sampler2DArray tC; uniform highp sampler2DArray tN; uniform highp 
 varying vec3 vWp;
 vec3 pc(vec2 u,float l){ vec3 c=texture(tC,vec3(u,l)).rgb; return c*c*(c*.3053+.6822)+c*.01252; }
 vec4 pn(vec2 u,float l){ vec3 n=texture(tN,vec3(u,l)).rgb; vec2 q=n.xy*2.-1.; return vec4(q,sqrt(max(.05,1.-dot(q,q))),n.z); }
-uniform sampler2D tNo; uniform float uU; uniform vec3 uO; uniform float uT; uniform vec4 uHead; uniform vec4 uHeadD; uniform float uGX; uniform vec4 uIn; uniform vec4 uBox; uniform float uCut; uniform vec3 uSee;
+uniform sampler2D tNo; uniform float uU; uniform vec3 uO; uniform float uT; uniform vec4 uHead; uniform vec4 uHeadD; uniform float uGX; uniform vec4 uIn; uniform vec4 uBox; uniform float uCut; uniform vec4 uHole; uniform vec4 uHBox; uniform vec3 uSee;
 float vn(vec2 p){ return texture(tNo,p*.0625).r; }
 float fb(vec2 p){ return texture(tNo,p*.0625).g; }
 float skyAt(vec3 p){ vec3 q=(p-vec3(${OX}.,0.,${OZ}.))/vec3(48.+uGX,${(NY * S).toFixed(1)},${(NZ * S).toFixed(1)}); if(q.x<0.||q.z<0.||q.x>1.||q.z>1.||q.y>1.) return 1.; float s=texture(tSky,vec3(q.x,q.z,max(q.y,.018))).r; return s*s; }
@@ -123,7 +127,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o });
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uIn: U.uIn, uBox: U.uBox, uCut: U.uCut, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }, m.userData.uniforms || {});
+    Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uIn: U.uIn, uBox: U.uBox, uCut: U.uCut, uHole: U.uHole, uHBox: U.uHBox, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }, m.userData.uniforms || {});
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;\n' + vcommon).replace('#include <begin_vertex>', vert || '#include <begin_vertex>').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN + fcommon)
       .replace('#include <map_fragment>', `${see ? SEE : ''} pNor=vec3(0.,0.,1.); pRough=.9; vec3 pT=vec3(0.),pB=vec3(0.);\n${frag}\n ${see ? 'if(!gl_FrontFacing){ pCol=vec3(.045,.042,.04); pNor=vec3(0.,0.,1.); }' : ''} diffuseColor.rgb*=pCol;`)
@@ -136,7 +140,7 @@ export function photo(o, { vert = '', vcommon = '', fcommon = '', frag, off = '.
 }
 export function skyLit(m) {
   m.customProgramCacheKey = () => 'skylit'; m.envMapIntensity = 1;
-  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uIn: U.uIn, uBox: U.uBox, uCut: U.uCut, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { tC: U.tC, tN: U.tN, tSky: U.tSky, uMach: U.uMach, tNo: U.tNo, uSee: U.uSee, uIn: U.uIn, uBox: U.uBox, uCut: U.uCut, uHole: U.uHole, uHBox: U.uHBox, uU: U.uU, uO: U.uO, uT: U.uT, uHead: U.uHead, uHeadD: U.uHeadD, uGX: U.uGX }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\n' + VERTW); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FUN).replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + AO('.34')); };
   return m;
 }
 export const machineShadow = (x, z, c, s, k = 0) => U.uMach.value[k].set(x, z, c, s);

@@ -168,7 +168,7 @@ export function makeFar(id, gen, C, rubble, saved) {   // C を渡せば、壊�
   const list = rubble || []; if (list.length) { const o = f.rub = new THREE.Mesh(rubbleGeo(list, q.mega ? 700 : 420), farMat); place(o, q); o.castShadow = o.receiveShadow = true; } bakePad(id, C, list); show(id, id !== F.id || !live); return f;
 }
 // 重機と視点の間に入った、よその建物を透かす
-const seen = new Set(); export function seeFar(x, y, z, extra, cb) {
+const seen = new Set(); export const seenAny = () => seen.size > 0; export function seeFar(x, y, z, extra, cb) {
   const c = camera.position, dx = c.x - x, dy = c.y - y, dz = c.z - z; for (const q of SITES) { if (q.id === F.id || q.mega) continue; const f = far[q.id]; if (!f.mesh && q.id !== extra) continue; const k = q.u / F.u, X = lx(q.x), Y = ly(q.y), Z = lz(q.z), h = 16.5 * k, H2 = (f.top || 12) * k; let t0 = 0, t1 = 1; for (const [o, d, a, b] of [[x, dx, X - h, X + h], [y, dy, Y - 1, Y + H2], [z, dz, Z - h, Z + h]]) { if (Math.abs(d) < 1e-6) { if (o < a || o > b) t1 = -1; continue; } let p = (a - o) / d, r = (b - o) / d; if (p > r) [p, r] = [r, p]; t0 = Math.max(t0, p); t1 = Math.min(t1, r); } const hit = t0 < t1; if (hit === seen.has(q.id)) continue; if (hit) seen.add(q.id); else seen.delete(q.id); if (f.mesh) f.mesh.material = hit ? farSee : farMat; if (f.rub) f.rub.material = hit ? farSee : farMat; if (q.id === extra) cb(hit); } }
 let live = false; export const setLive = v => { live = v; };
 const place = (o, q) => { o.position.set(q.x, q.y, q.z); o.scale.setScalar(q.u); o.updateMatrix(); o.matrixAutoUpdate = false; W.add(o); o.updateMatrixWorld(true); }, drop = (f, k) => { if (f[k]) { W.remove(f[k]); f[k].geometry.dispose(); f[k] = null; } };

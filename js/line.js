@@ -17,7 +17,7 @@ const N = 18, NS = 98, TS = 2.1, O = -18.9, DX = [1, 0, -1, 0], DZ = [0, 1, 0, -
 const flowing = e => e.t === 'belt' || LINE[e.t].gate;
 const speed = () => [2.4, 3.5, 4.8, 6.4, 8.2][gear('speed')], quick = () => 1 + gear('speed') * .4;
 let id = -1, ents = [], grid = new Array(NS * N).fill(null), shut = new Uint8Array(NS * N), rev = 0, built = -1, fr = 0, mode = null, open = false; const solids = [];
-const MAX = Play.D.max, rk = new Uint16Array(MAX), tg = new Uint8Array(MAX), gt = new Uint8Array(MAX), win = { n: 0, y: 0, t: 0, rn: 0, ry: 0 };
+const MAX = Play.D.max, rk = new Uint16Array(MAX), tg = new Uint8Array(MAX), gt = new Uint8Array(MAX), fd = new Uint16Array(MAX), ft = new Float32Array(MAX), ra = new Float32Array(MAX), win = { n: 0, y: 0, t: 0, rn: 0, ry: 0 };
 const at = (x, z) => inside(x, z) ? grid[x + z * NS] : null;
 // 回収口と、右手の搬出コンベアの下には置けない
 const pitTile = (x, z) => { const a = ctr(x), b = ctr(z); return pit.dist(a, b) < TS / 2 - .15 || (a > pit.x + pit.hx - .5 && Math.abs(b - pit.z) < pit.hz + 1.9); };
@@ -40,7 +40,7 @@ function ahead(e) { const x = e.x + DX[e.r], z = e.z + DZ[e.r]; if (sinkTile(x, 
 function outOf(e) { const L = []; for (let k = 0; k < 2; k++) L.push(e.r === 0 ? [e.x + 2, e.z + k] : e.r === 2 ? [e.x - 1, e.z + k] : e.r === 1 ? [e.x + k, e.z + 2] : [e.x + k, e.z - 1]); return L; }
 function link() {
   for (const e of ents) e.live = 0; const go = (e, n) => { if (e.t === 'dump') return true; if (e.live) return e.live === 2; e.live = 1; const q = ahead(e); const ok = q === 'pit' || (q && n < 400 && go(q, n + 1)); e.live = ok ? 2 : 3; return ok; }; for (const e of ents) if (flowing(e)) go(e, 0); for (const e of ents) if (flowing(e)) e.live = e.live === 2; else if (e.t === 'dump' || e.t === 'crane') e.live = true;
-  for (const e of ents) if (e.t === 'rake') { e.live = false; e.to = null; for (const [x, z] of outOf(e)) { const q = at(x, z); if (!e.live && (sinkTile(x, z) || (q && ((flowing(q) && q.live) || q.t === 'dump')))) { e.live = true; e.to = [ctr(x), ctr(z)]; } } }
+  for (const e of ents) if (e.t === 'rake') { e.live = false; e.to = null; e.outs = []; for (const [x, z] of outOf(e)) { const q = at(x, z); if ((sinkTile(x, z) || (q && ((flowing(q) && q.live) || q.t === 'dump')))) { e.live = true; e.outs.push([ctr(x), ctr(z)]); e.to = e.outs[0]; } } }
   solids.length = 0; for (const e of ents) if (e.t === 'crane') solids.push([ctr(e.x, 2), ctr(e.z, 2), 1.2, 1.2]); else if (LINE[e.t].gate) solids.push([ctr(e.x), ctr(e.z), 1.0, 1.0]);
 }
 
@@ -48,13 +48,14 @@ function link() {
 const V = { v: 0 };
 function collide(D, i) {   // 1個ごと。1/120秒ずつ
   if (id < 0 || !ents.length) return; const x = D.x[i], z = D.z[i], r = D.r[i], y = D.y[i]; if (y > r + 1.5) return; const a = idx(x), b = idx(z), e = at(a, b), h = V.v / 120, mv = (dx, dz) => { D.x[i] += dx; D.ox[i] += dx; D.z[i] += dz; D.oz[i] += dz; D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; };
+  if (fd[i]) { const k = fd[i] - 1, X = ctr(k % NS), Z = ctr(k / NS | 0); if ((ft[i] -= 1 / 120) < 0 || (e && a + b * NS === k)) { if (ft[i] > 0) tg[i] = 1; fd[i] = 0; } else { const l = Math.hypot(X - x, Z - z) || 1, s = Math.min(l, 4.5 / 120); mv((X - x) / l * s, (Z - z) / l * s); return; } }   // 機械があけた分は、狙ったコンベアへ寄せる
   if (e && flowing(e)) {
     if (y < r + .12) { D.y[i] = r + .12; D.touch[i] = 1; } if (!e.live) return; const cx = ctr(e.x), cz = ctr(e.z), w = Math.max(.012, h * 1.1), ox = DX[e.r] ? 0 : clamp(cx - x, -w, w), oz = DZ[e.r] ? 0 : clamp(cz - z, -w, w); mv(DX[e.r] * h + ox, DZ[e.r] * h + oz); tg[i] = 1; rk[i] = 0;
     if (LINE[e.t].gate) { const k = e.t === 'crush' ? 1 : e.t === 'mag' ? 2 : 4; if (!(gt[i] & k)) { gt[i] |= k; if (LINE[e.t].mats.includes(MAT_OF[D.shape[i]])) { D.value[i] += LINE[e.t].bonus; e.act = 1; } } } return;
   }
   if (e && e.t === 'dump') { const cx = ctr(e.x, 2), cz = ctr(e.z, 2), dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz); if (e.st !== 'here') return; if (d < .8 && y < r + .9) e.q.push(i); else mv(dx / d * h, dz / d * h); return; }
   if (tg[i] && shut[a + b * NS] === 2) { const d = pit.dist(x, z); if (d > -.1 && d < 1.8) { const dx = clamp(pit.x - x, -1, 1), dz = clamp(pit.z - z, -1, 1), l = Math.hypot(dx, dz) || 1; mv(dx / l * h, dz / l * h); return; } }
-  if (rk[i]) { const q = ents[rk[i] - 1]; if (!q || q.t !== 'rake' || !q.live) { rk[i] = 0; return; } const cx = ctr(q.x, 2), cz = ctr(q.z, 2), dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz) || 1, k = h * .75; if (Math.max(Math.abs(dx), Math.abs(dz)) > TS * .95) mv(dx / d * k, dz / d * k); else { const X = q.to[0] - x, Z = q.to[1] - z, l = Math.hypot(X, Z) || 1; mv(X / l * h, Z / l * h); } }
+  if (rk[i]) { const q = ents[rk[i] - 1]; if (!q || q.t !== 'rake' || !q.live) { rk[i] = 0; return; } const cx = ctr(q.x, 2), cz = ctr(q.z, 2), dx = cx - x, dz = cz - z, d = Math.hypot(dx, dz) || 1, k = h * .75, al = -(dx * DX[q.r] + dz * DZ[q.r]), la = Math.abs(dx * DZ[q.r] - dz * DX[q.r]); if (al < TS && (al < -TS * .95 || la > TS * .95)) mv(dx / d * k, dz / d * k); else { let o = q.to; for (const w of q.outs) if (Math.hypot(w[0] - x, w[1] - z) < Math.hypot(o[0] - x, o[1] - z) - .3) o = w; const X = o[0] - x, Z = o[1] - z, l = Math.hypot(X, Z) || 1; mv(X / l * h, Z / l * h); } }
 }
 const letGo = i => { const D = Play.D; if (D.held[i] !== 201) return; D.held[i] = 0; D.nHeld--; D.inB[i] = 0; D.awake[i] = 1; D.still[i] = 0; D.vx[i] = D.vz[i] = 0; D.vy[i] = -1; };
 function step(dt) {
@@ -62,10 +63,21 @@ function step(dt) {
   if (fr % 14 === 0) {   // 眠っている瓦礫を、必要な分だけ起こす
     const R = ents.filter(e => e.t === 'rake' && e.live), cand = R.map(() => []); rk.fill(0);
     for (let i = 0; i < D.hi; i++) { if (!D.alive[i] || D.held[i] || D.y[i] > 2.2) continue; const x = D.x[i], z = D.z[i], q = at(idx(x), idx(z)); if (q && ((flowing(q) && q.live) || (q.t === 'dump' && q.st === 'here'))) { D.wake(i); continue; } if (tg[i] && pit.dist(x, z) < 1.8) D.wake(i); for (let k = 0; k < R.length; k++) { const d = Math.hypot(x - ctr(R[k].x, 2), z - ctr(R[k].z, 2)); if (d < 6.2) { cand[k].push([d, i]); break; } } }
-    R.forEach((e, k) => { const L = cand[k].sort((a, b) => a[0] - b[0]), n = Math.min(L.length, 16 + gear('speed') * 14), w = ents.indexOf(e) + 1; e.act = n ? 1 : 0; for (let j = 0; j < n; j++) { rk[L[j][1]] = w; D.wake(L[j][1]); } });
+    R.forEach((e, k) => { const L = cand[k].sort((a, b) => a[0] - b[0]), n = Math.min(L.length, 16 + gear('speed') * 14), w = ents.indexOf(e) + 1; e.act = n ? 1 : 0; for (let j = 0; j < n; j++) { rk[L[j][1]] = w; D.wake(L[j][1]); } if (!L.length) return; for (const [d, i] of L) { if (d > TS * 1.7) break; ra[i] += 14 / 60; } });
+    for (let i = 0; i < D.hi; i++) if (ra[i] && !rk[i]) ra[i] = Math.max(0, ra[i] - .1);
   }
-  for (const e of ents) { if (e.t === 'crane') crane(e, dt, D); else if (e.t === 'dump') lorry(e, dt, D); }
+  for (const e of ents) { if (e.t === 'crane') crane(e, dt, D); else if (e.t === 'rake') fling(e, dt, D); else if (e.t === 'dump') lorry(e, dt, D); }
 }
+// かき込み機: 台の上で詰まって動けない瓦礫を、腕ですくってコンベアへ放り込む。上に積もった物・大きい物から
+function fling(e, dt, D) {
+  const F = e.load || (e.load = []), q = quick(); for (let k = F.length - 1; k >= 0; k--) { const f = F[k], i = f.i; if (!D.alive[i] || D.held[i] !== 201) { F.splice(k, 1); continue; } f.t = Math.min(1, f.t + dt * 2.6 * q); const t = f.t; D.x[i] = D.ox[i] = f.s[0] + (f.e[0] - f.s[0]) * t; D.z[i] = D.oz[i] = f.s[2] + (f.e[1] - f.s[2]) * t; D.y[i] = D.oy[i] = f.s[1] + (D.r[i] + .35 - f.s[1]) * t + Math.sin(t * Math.PI) * 1.0; D.dirty[i] = 1; if (t >= 1) { F.splice(k, 1); letGo(i); tg[i] = 1; ra[i] = 0; } }
+  if (!e.live || (e.T = (e.T || 0) - dt) > 0) return; e.T = .16 / q; const cx = ctr(e.x, 2), cz = ctr(e.z, 2); let b = -1, bv = 0; for (let i = 0; i < D.hi; i++) if (ra[i] > 1.1 && D.alive[i] && !D.held[i] && Math.hypot(D.x[i] - cx, D.z[i] - cz) < TS * 1.75) { const v = ra[i] + D.y[i] * 2; if (v > bv) { bv = v; b = i; } } if (b < 0) return;
+  let o = null, on = 5; for (const w of e.outs) { let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && !D.held[i] && Math.abs(D.x[i] - w[0]) < TS / 2 && Math.abs(D.z[i] - w[1]) < TS / 2 && D.y[i] > -.1) n++; for (const f of F) if (f.e === w) n++; if (n < on) { on = n; o = w; } } if (!o) return;   // 送り先が混んでいる間は待つ
+  D.wakeRegion(D.x[b], D.y[b] + .4, D.z[b], .8); D.held[b] = 201; D.nHeld++; D.awake[b] = 0; F.push({ i: b, t: 0, s: [D.x[b], D.y[b], D.z[b]], e: o }); e.act = 1;
+}
+// 自動回収車などが、あけた瓦礫を載せる先。(x,z) に近い、動いているコンベアのマスを返す
+function goalOf(x, z) { let b = null, bd = 1e9; for (const e of ents) if ((e.t === 'belt' && e.live) || (e.t === 'dump' && e.st === 'here')) { const X = ctr(e.x, e.s), Z = ctr(e.z, e.s), d = Math.hypot(X - x, Z - z); if (d < bd) { bd = d; b = { x: X, z: Z, d, e }; } } return b; }
+function feed(i, g, n) { const L = [g.e]; if (g.e.t === 'belt') for (let k = 0; k < 4; k++) { const q = at(g.e.x + DX[k], g.e.z + DZ[k]); if (q && q.t === 'belt' && q.live) L.push(q); } const q = L[n % L.length]; fd[i] = q.x + q.z * NS + 1; ft[i] = 4; }
 // 自動グラップル: 濃い所を選ぶ → 旋回 → つかむ → コンベアの上で放す
 function dropAt(e) { const cx = ctr(e.x, 2), cz = ctr(e.z, 2); let b = null, bd = 99; for (const q of ents) if ((flowing(q) && q.live) || q.t === 'dump') { const x = ctr(q.x, q.s), z = ctr(q.z, q.s), d = Math.hypot(x - cx, z - cz); if (d > 2 && d < 9.6 && Math.abs(d - 4) < bd) { bd = Math.abs(d - 4); b = [x, z]; } } if (!b && Math.hypot(pit.x - cx, pit.z - cz) < 9.6) b = [pit.x, pit.z]; return b; }
 function crane(e, dt, D) {
@@ -84,7 +96,7 @@ function lorry(e, dt, D) {
 }
 const on_ = (x, z) => { const e = at(idx(x), idx(z)); return !!e && ((flowing(e) && e.live) || e.t === 'dump'); };
 const nearLive = (x, z, R) => ents.some(e => ((flowing(e) && e.live) || e.t === 'dump') && Math.hypot(ctr(e.x, e.s) - x, ctr(e.z, e.s) - z) < R + 1);
-Play.env.line = { solids, collide, step, on: on_, near: nearLive, forget(i) { rk[i] = tg[i] = gt[i] = 0; }, sold(i, y) { if (tg[i]) { win.n++; win.y += y; } }, busy: () => ents.some(e => e.live && e.t !== 'dump') };
+Play.env.line = { solids, collide, step, on: on_, near: nearLive, forget(i) { rk[i] = tg[i] = gt[i] = fd[i] = ra[i] = 0; }, goal: goalOf, feed, sold(i, y) { if (tg[i]) { win.n++; win.y += y; } }, busy: () => ents.some(e => e.live && e.t !== 'dump') };
 
 // ================= 見た目 =================
 const root = new THREE.Group(); scene.add(root); let stat = null, top = null, dead = null; const models = new Map(), sheets = {};
@@ -142,7 +154,7 @@ const o3 = new THREE.Object3D();
 export function update(dt, time) { draw(dt, time); }
 
 // ================= 敷地の出入り =================
-function reset() { for (const e of ents) if (e.load) for (const f of e.load) letGo(f.i); ents = []; grid.fill(null); rk.fill(0); tg.fill(0); gt.fill(0); solids.length = 0; win.rn = win.ry = win.n = win.y = 0; rev++; }
+function reset() { for (const e of ents) if (e.load) for (const f of e.load) letGo(f.i); ents = []; grid.fill(null); rk.fill(0); tg.fill(0); gt.fill(0); fd.fill(0); ra.fill(0); solids.length = 0; win.rn = win.ry = win.n = win.y = 0; rev++; }
 on('site', i => { reset(); id = i; NW = N + Math.round(SITES[i].xr / TS); const l = lotOf(i); if (l.st !== 'ruin') return; survey(); for (const [t, x, z, r] of l.line || []) if (LINE[t]) { const F = LINE[t]; let ok = true; for (let a = 0; a < F.s; a++) for (let b = 0; b < F.s; b++) if (!inside(x + a, z + b) || at(x + a, z + b)) ok = false; if (ok) { const g = F.gate; if (g) { const e = { t, x, z, r, s: 1, spin: 0 }; grid[x + z * NS] = e; ents.push(e); } else put(t, x, z, r, true); } } rev++; link(); });
 on('clear', () => { if (!ents.length) return; delete lotOf(id).line; touch(); setTimeout(reset, 2300); });
 export const count = () => ents.length, cells = () => ents;

@@ -41,7 +41,7 @@ export class Worker {
 
   update(dt, input, env) {
     copyPose(this.prev, this.pose); const K = this.K, m = Math.hypot(input.move.x, input.move.z), sw = this.sw;
-    const top = this.top * (sw ? .35 : this.hands ? (this.barrow ? .95 : .85) - (this.barrow ? .12 : .1) * (this.held ? this.num / this.cap : 0) : this.push ? .92 / (1 + this.drag * .35) : 1), k = 34 * K * dt; this.vx += clamp(input.move.x * top - this.vx, -k, k); this.vz += clamp(input.move.z * top - this.vz, -k, k);
+    const top = this.top * (sw ? .35 : this.hands ? (this.barrow ? .95 : 1.32) - .12 * (this.held ? this.num / this.cap : 0) : this.push ? .92 / (1 + this.drag * .35) : 1), k = 34 * K * dt; this.vx += clamp(input.move.x * top - this.vx, -k, k); this.vz += clamp(input.move.z * top - this.vz, -k, k);
     this.turn = 0; if (this.face !== null && this.face !== undefined) { const da = wrap(this.face - this.yaw); this.turn = clamp(da * 6, -8, 8); this.yaw = wrap(this.yaw + clamp(da, -16 * dt, 16 * dt)); } else if (m > .12 && !sw) { const da = wrap(Math.atan2(-input.move.z, input.move.x) - this.yaw); this.turn = clamp(da * 13, -1, 1) * (this.push ? 6 : 11) * Math.min(1, Math.abs(da) * 3 + .2); this.yaw = wrap(this.yaw + clamp(this.turn * dt, -Math.abs(da), Math.abs(da))); this.cur[1] *= .9; }
     this.track = this.yaw; const px = this.x, pz = this.z; this.x += this.vx * dt; this.z += this.vz * dt; this.syncPose(); env.blockChassis(this);
     const gx = (this.x - px) / dt, gz = (this.z - pz) / dt; this.vel = Math.hypot(gx, gz); if (this.vel < Math.hypot(this.vx, this.vz) * .5) { this.vx = gx; this.vz = gz; } this.moving = this.vel > .05; this.ph += this.vel / K * dt * 3.6; this.syncPose();
@@ -58,7 +58,7 @@ export class Worker {
       else { if (!sw.hit) { sw.hit = true; sw.n = env.strike(this, sw.dir); this.recoil = sw.n ? 1 : 0; } const t = ease(Math.min(1, (sw.t - T1) / (T2 - T1))), e = sw.n ? [mix(S.hit[0], .55, t), mix(S.hit[1], 1.0, t), mix(S.hit[2], .25, t)] : S.end; for (let i = 0; i < 3; i++) this.head[i] = mix(S.hit[i], e[i], t); }
       this.lean = sw.t < T0 ? -.16 * sw.t / T0 : sw.t < T1 ? mix(-.16, .34, (sw.t - T0) / (T1 - T0)) : mix(.34, .06, Math.min(1, (sw.t - T1) / (T2 - T1)));
       if (sw.t >= T2) { this.sw = null; if (this.next) { const d = this.next; this.next = null; this.swing(d); } }
-    } else { for (let i = 0; i < 3; i++) this.head[i] += (REST[i] - this.head[i]) * Math.min(1, dt * 9); this.tip = (this.tip || 0) + ((this.barrow && this.mode === 'dump' && this.modeT < .7 ? .6 : 0) - (this.tip || 0)) * Math.min(1, dt * 9); this.lean += ((this.barrow ? .12 + (this.vel > .3 ? .1 : 0) : this.hands ? (this.mode === 'dump' && this.modeT < .4 ? .5 : this.fly && this.fly.length ? .42 : this.held ? -.04 : .06) : this.push ? .3 : this.vel / K * .03) - this.lean) * Math.min(1, dt * 9); }
+    } else { for (let i = 0; i < 3; i++) this.head[i] += (REST[i] - this.head[i]) * Math.min(1, dt * 9); this.tip = (this.tip || 0) + ((this.barrow && this.mode === 'dump' && this.modeT < .7 ? .6 : 0) - (this.tip || 0)) * Math.min(1, dt * 9); this.lean += ((this.barrow ? .12 + (this.vel > .3 ? .1 : 0) : this.hands ? (this.mode === 'dump' && this.modeT < .4 ? .5 : this.fly && this.fly.length ? .42 : (this.held ? -.02 : .06) + this.vel / K * .03) : this.push ? .3 : this.vel / K * .03) - this.lean) * Math.min(1, dt * 9); }
     if (this.jab > 0) { this.jab -= dt; this.jt = (this.jt || 0) - dt; if (this.jt <= 0) { this.jt = .07; env.drill(this); this.recoil = 1; } }
     this.blocked *= .85;
   }
@@ -85,14 +85,15 @@ export class Worker {
     else if (drill) { const h = this.cur[0], w = this.cur[1], D = this.drill, o = V3(.26, clamp(h, .7, 1.4) - .05, .13 + w * .25), t = V3(1.05, h, w); D.position.copy(o); D.position.x += jab; const d = t.sub(o).normalize(); D.quaternion.setFromUnitVectors(V3(1, 0, 0), d); D.updateMatrix(); grip(0, V3(.36, 0, -.14).applyMatrix4(D.matrix), V3(0, 0, 1).applyQuaternion(D.quaternion)); grip(1, V3(-.17, -.05, 0).applyMatrix4(D.matrix), V3(.25, 1, 0).applyQuaternion(D.quaternion)); }
     else this.wield(side, grip);
   }
-  // 槌: ふだんは右手に下げて歩く。振る時は両手で握る。頭に近い方を持つ手は、頭のある側の手にする（腕が交差しない）
+  // 槌: ふだんは右肩にかつぎ、頭を肩の上へ出す（真後ろから見ても持っていると分かるように。作者の指定）。振る時は両手で握る。頭に近い方を持つ手は、頭のある側の手にする（腕が交差しない）
   wield(side, grip) {
     const H = this.human, S = this.hammer, sw = this.sw; this.two += ((sw ? 1 : 0) - this.two) * (sw ? .45 : .16); if (!sw && this.two < .02) this.two = 0; const t = this.two;
-    side(0, 1); side(1, .55); const p0 = V3(), q0 = new THREE.Quaternion(); H.carried(p0, q0); if (!t) { S.position.copy(p0); S.quaternion.copy(q0); return; }
+    side(0, 1); side(1, .55); const p0 = V3(), q0 = new THREE.Quaternion(), sh0 = H.w.upper_armR.p, c0 = V3(sh0.z - .03, sh0.y + .115, -sh0.x + .02), d0 = V3(-.62, .62, .34).normalize(), sway = Math.sin(this.ph * 2) * .012 * clamp(this.vel / this.K / 3.3, 0, 1), G0 = .66; d0.y += sway; d0.normalize(); H.aim(toRig(c0.clone().addScaledVector(d0, .3)), toRig(d0.clone()), toRig(V3(0, .3, 1)), p0, q0);
+    if (!t) { S.position.copy(p0); S.quaternion.copy(q0); H.hold(1, S.position.clone().add(H.H.head.clone().addScaledVector(H.H.dir, -G0).applyQuaternion(q0)), H.H.dir.clone().applyQuaternion(q0), toRig(V3(-.1, -1, .55))); return; }
     const h = V3(...this.head), mid = V3(.1 + this.lean * .35, 1.2, 0), d = h.clone().sub(mid); d.z *= .6; d.normalize(); const near = sw && sw.dir === 'right' ? 0 : 1, far = 1 - near, N = .27, F = .47;   // 頭の中心から、手前の手・奥の手までの長さ
     // 腕が届く所まで、槌ごと体へ寄せる
     for (let k = 0; k < 4; k++) for (const [i, l] of [[near, N], [far, F]]) { const L = i ? 'R' : 'L', sh = H.w['upper_arm' + L].p, g = toRig(h.clone().addScaledVector(d, -l)), e = g.sub(sh), m = e.length(), lim = .55; if (m > lim) { e.multiplyScalar((lim - m) / m); h.add(V3(e.z, e.y, -e.x)); } }
     const face = sw && (sw.dir === 'left' || sw.dir === 'right') ? V3(0, 0, sw.dir === 'left' ? -1 : 1) : sw && sw.dir === 'up' ? V3(.4, 1, 0) : V3(.6, -1, 0), p1 = V3(), q1 = new THREE.Quaternion(), dr = toRig(d.clone()); H.aim(toRig(h.clone()), dr, toRig(face), p1, q1); S.position.lerpVectors(p0, p1, t); S.quaternion.slerpQuaternions(q0, q1, t);
-    const at = l => S.position.clone().add(H.H.head.clone().addScaledVector(H.H.dir, -l).applyQuaternion(S.quaternion)), hd = H.H.dir.clone().applyQuaternion(S.quaternion), pole = s => toRig(V3(-.45, -.7, s * .9)); H.hold(1, at(near ? N : F).lerp(at(.383), 1 - t), hd, pole(1)); if (t > .35) H.hold(0, at(near ? F : N), hd, pole(-1));
+    const at = l => S.position.clone().add(H.H.head.clone().addScaledVector(H.H.dir, -l).applyQuaternion(S.quaternion)), hd = H.H.dir.clone().applyQuaternion(S.quaternion), pole = s => toRig(V3(-.45, -.7, s * .9)); H.hold(1, at(near ? N : F).lerp(at(G0), 1 - t), hd, pole(1)); if (t > .35) H.hold(0, at(near ? F : N), hd, pole(-1));
   }
 }

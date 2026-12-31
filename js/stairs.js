@@ -25,29 +25,29 @@ export function layStairs(C, blds, u) {
     // 上の階の階段は、隣の列を逆向きに登る（折り返し階段）
     const next = p => { const t = { ...p, r: (p.r + 2) & 3 }, ex = p.x + DX[p.r] * L, ez = p.z + DZ[p.r] * L; const k = p.s > 0 ? 2 * p.lw : 0; t.x = ex - DZ[p.r] * k; t.z = ez + DX[p.r] * k; return t; };
     // 通り道: 外から最初の階段まで、階段の終わりから次の始まりまで、人の幅で歩いて行けるか。間の仕切りは口をあければよい（いちばん少ない所を選ぶ）
-    const mine = [], hh = Math.min(fh - 1, Math.max(2, mh)), x0 = x - 3, z0 = z - 3, W = w + 6, D = d + 6, soft = i => { const t = C.type[i]; return t === T.WALL || t === T.BRICK || (t === T.WOOD && B.fl.wood); };
-    const cost = (a, f, c, busy) => { let v = 0; for (let m = 0; m < need; m++) for (let k = 0; k < need; k++) { const A = a + m, Z = c + k; if ((f && !deck(A, f, Z)) || busy.has(A + ',' + Z)) return -1; for (let q = 0; q < hh; q++) { const i = at(A, y + f * fh + q, Z); if (i < 0 || C.type[i] === T.WIN) continue; if (!soft(i)) return -1; v++; } } return v; };
+    const mine = [], hh = Math.min(fh - 1, Math.max(2, mh)), x0 = x - 3, z0 = z - 3, W = w + 6, D = d + (B.deep ? 47 - z - d : 6), front = B.deep ? 42 : z + d + 1, soft = i => { const t = C.type[i]; return t === T.WALL || t === T.BRICK || (t === T.WOOD && B.fl.wood); };
+    const cost = (a, f, c, busy) => { let v = 0; for (let m = 0; m < need; m++) for (let k = 0; k < need; k++) { const A = a + m, Z = c + k; if ((f && !deck(A, f, Z)) || busy.has(A + ',' + Z)) return -1; for (let q = 0; q < hh; q++) { const i = at(A, y + f * fh + q, Z); if (i < 0) continue; if (C.type[i] !== T.WIN && !soft(i)) return -1; v++; } } return v; };
     const flood = (f, from, to, busy) => {   // from=null は建物の外から。to があれば、着いた道を返す
       const best = new Map(), prev = new Map(), Q = [], K0 = (a, c) => (a - x0) + (c - z0) * W, add = (a, c, v, p) => { if (a < x0 || c < z0 || a >= x0 + W - need + 1 || c >= z0 + D - need + 1) return; const k = K0(a, c); if ((best.get(k) ?? 1e9) <= v) return; best.set(k, v); prev.set(k, p); (Q[v = Math.round(v)] = Q[v] || []).push([a, c, best.get(k)]); };
-      if (from) for (const [a, c] of from) { if (cost(a, f, c, busy) >= 0) add(a, c, 0, null); } else for (let a = x0; a < x0 + W; a++) for (let c = z0; c < z0 + D; c++) if ((a < x - 1 || c < z - 1 || a > x + w || c > z + d) && a >= 9 && c >= 9 && c < 71 && cost(a, f, c, busy) === 0) add(a, c, c > z + d ? 0 : 30, null);
+      if (from) for (const [a, c] of from) { if (cost(a, f, c, busy) >= 0) add(a, c, 0, null); } else for (let a = x0; a < x0 + W; a++) for (let c = z0; c < z0 + D; c++) if ((B.deep ? c >= front : a < x - 1 || c < z - 1 || a > x + w || c > z + d) && a >= 9 && c >= 9 && c < 71 && cost(a, f, c, busy) === 0) add(a, c, c > z + d ? 0 : 30, null);
       const goal = to && new Set(to.map(([a, c]) => K0(a, c))); for (let b = 0; b < Q.length; b++) if (Q[b]) for (let h = 0; h < Q[b].length; h++) { const [a, c, v] = Q[b][h], k = K0(a, c); if (best.get(k) < v) continue; if (goal && goal.has(k)) { const P = []; for (let p = [a, c]; p; p = prev.get(K0(...p))) P.push(p); return P; } for (let r = 0; r < 4; r++) { const A = a + DX[r], Z = c + DZ[r], e = cost(A, f, Z, busy); if (e >= 0) add(A, Z, v + .1 + e, [a, c]); } }
       return goal ? null : { has: (a, c) => best.has(K0(a, c)) };
     };
     const feet = p => { const o = new Set(); for (let j = 0; j < p.lw; j++) for (let i = 0; i < L; i++) o.add(cell(p, i, j).join()); return o; }, NONE = new Set();
     const land = (p, i0) => { const set = new Set(), o = []; for (let j = 0; j < p.lw; j++) for (let i = 0; i < p.land; i++) { const c = cell(p, i0 + i, j); set.add(c.join()); o.push(c); } return o.filter(([a, c]) => { for (let m = 0; m < need; m++) for (let k = 0; k < need; k++) if (!set.has((a + m) + ',' + (c + k))) return false; return true; }); };
-    const carve = (f, P) => { for (const p of P) for (let m = 0; m < need; m++) for (let n2 = 0; n2 < need; n2++) for (let q = 0; q < hh; q++) { const i = at(p[0] + m, y + f * fh + q, p[1] + n2); if (i >= 0 && C.type[i] !== T.WIN) wipe(i); } };
+    const carve = (f, P) => { for (const p of P) for (let m = 0; m < need; m++) for (let n2 = 0; n2 < need; n2++) for (let q = 0; q < hh; q++) { const i = at(p[0] + m, y + f * fh + q, p[1] + n2); if (i >= 0) wipe(i); } };
     const usable = p => p.x >= 0 && p.z >= 0; const top = B.roofed === false ? n - 1 : n; let f = 0; const step = w * d > 2500 ? 2 : 1;
     while (f < top) {
-      const back = mine[mine.length - 1] || null, from = back ? land(back, L) : null; let best = null, way = null; const reach = !back && y ? null : flood(f, from, null, NONE);
+      const back = mine[mine.length - 1] || null, from = back ? land(back, L) : y ? out.filter(q => q.s1 === y).flatMap(q => land({ ...q, lw: q.lw }, q.L)) : null; let best = null, way = null; const reach = flood(f, from, null, NONE);
       for (const lw of u > 5 ? [1] : need > 1 ? [2] : [2, 1]) { const land_ = need > 1 ? 2 : 1, list = [];
         for (let r = 0; r < 4; r++) for (let a = x + 1; a < x + w; a += step) for (let c = z + 1; c < z + d; c += step) for (const s of [1, -1]) {
-          let p = { x: a, z: c, r, lw, land: land_, s }, m = 0; if (!usable(p) || !fits(p, f) || (reach && !land(p, -land_).some(([A, Z]) => reach.has(A, Z)))) continue; for (let g = f; g < top; g++) { if (!usable(p) || !fits(p, g)) break; m++; p = next(p); } const q = { x: a, z: c, r, lw, land: land_, s }; list.push({ m, q, v: m * 100 - (back ? Math.hypot(back.x + DX[back.r] * L - a, back.z + DZ[back.r] * L - c) : Math.abs(z + d - c) * .5 + Math.abs(x + w / 2 - a) * .2) }); }
-        list.sort((a, b) => b.v - a.v); for (const t of list.slice(0, 60)) { way = reach ? flood(f, from, land(t.q, -land_), feet(t.q)) : []; if (way) { best = t; break; } }
+          let p = { x: a, z: c, r, lw, land: land_, s }, m = 0; if (!usable(p) || !fits(p, f) || !land(p, -land_).some(([A, Z]) => reach.has(A, Z))) continue; for (let g = f; g < top; g++) { if (!usable(p) || !fits(p, g)) break; m++; p = next(p); } const q = { x: a, z: c, r, lw, land: land_, s }; list.push({ m, q, v: m * 100 - (back ? Math.hypot(back.x + DX[back.r] * L - a, back.z + DZ[back.r] * L - c) : Math.abs(z + d - c) * .5 + Math.abs(x + w / 2 - a) * .2) }); }
+        list.sort((a, b) => b.v - a.v); for (const t of list.slice(0, 60)) { way = flood(f, from, land(t.q, -land_), feet(t.q)); if (way) { best = t; break; } }
         if (best) break; }
-      if (!best) break; carve(f, way); let p = best.q; for (let g = 0; g < best.m; g++, f++) {
+      if (!best) break; carve(f, way); const gate = f || y ? null : way; let p = best.q; for (let g = 0; g < best.m; g++, f++) {
         for (let j = 0; j < p.lw; j++) { for (let i = 0; i < L; i++) { const [a, c] = cell(p, i, j), k = at(a, y + f * fh + fh - 1, c); if (k >= 0) wipe(k); } for (let i = -p.land; i < L + p.land; i++) { const [a, c] = cell(p, i, j); for (const g of [f, f + 1]) if (g < n) for (let q = 0; q < fh - 1; q++) { const k = at(a, y + g * fh + q, c); if (k >= 0 && C.type[k] === T.WALL && !C.ext[k]) wipe(k); } } }
         const s1 = y + (f + 1) * fh, end = [], beg = []; for (let j = 0; j < p.lw; j++) { const [a, c] = cell(p, L, j), k = at(a, s1 - 1, c); if (k >= 0) end.push(k); const [a2, c2] = cell(p, -1, j), k2 = s1 - fh ? at(a2, s1 - fh - 1, c2) : -1; if (k2 >= 0) beg.push(k2); }
-        out.push({ x: p.x, z: p.z, r: p.r, lw: p.lw, land: p.land, L, fh, s1, end, beg, bi, wood: B.fl.wood, deep: B.deep }); mine.push(out[out.length - 1]); p = next(p);
+        out.push({ x: p.x, z: p.z, r: p.r, lw: p.lw, land: p.land, L, fh, s1, end, beg, bi, wood: B.fl.wood, deep: B.deep, gate: g ? null : gate, need }); mine.push(out[out.length - 1]); p = next(p);
       }
     }
   }); void NY; void NZ; void NX; return out;

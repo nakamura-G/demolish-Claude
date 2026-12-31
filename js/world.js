@@ -135,9 +135,9 @@ export function hidePad(id) { for (const q of SITES) lod(q.id); const p = pads.g
 // ---------- 敷地の建物の遠景（同じ設計図から作るので、近づいても同じ形）----------
 const TC = new Cells(100000), TP = new Plan();
 export function makeFar(id, gen, C, rubble, saved) {   // C を渡せば、壊れ具合のとおりに作り直す
-  const q = SITES[id], f = far[id]; let fell = null; if (!C) { TC.reset(); TC.on = {}; const r = buildSite(TP, id, gen); fell = TP.commit(TC, r); C = TC; if (saved && saved.cn === C.n) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !saved.up(i)) C.drop(i); if (saved.dn) C.shift(saved.dn); rubble = saved.P.map(p => [p[2], p[3], p[4], p[1], shapeType[p[0]]]); } } drop(f, 'mesh'); drop(f, 'rub'); drop(f, 'low');
+  const q = SITES[id], f = far[id]; if (!C) { TC.reset(); TC.on = {}; buildSite(TP, id, gen); TP.commit(TC); C = TC; if (saved && !saved.old && saved.cn === C.n) { for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && !saved.up(i)) C.drop(i); if (saved.dn) C.shift(saved.dn); rubble = saved.P.map(p => [p[2], p[3], p[4], p[1], shapeType[p[0]]]); } } drop(f, 'mesh'); drop(f, 'rub'); drop(f, 'low');
   if (C.standing) { const g = farGeometry(C); g.computeBoundingSphere(); { let t = 0; for (let i = 0; i < C.n; i++) if (C.state[i] === 1 && C.gy[i] > t) t = C.gy[i]; f.top = (t + 1) * S; } const o = f.mesh = new THREE.Mesh(g, farMat); place(o, q); o.castShadow = o.receiveShadow = true; { const g2 = q.mega ? farGeometry(C, true) : coarseGeometry(C); g2.computeBoundingSphere(); const o2 = f.low = new THREE.Mesh(g2, farMat); place(o2, q); o2.visible = false; } }
-  const list = rubble || (fell ? guess(C, fell, q) : []); if (list.length) { const o = f.rub = new THREE.Mesh(rubbleGeo(list, q.mega ? 700 : 420), farMat); place(o, q); o.castShadow = o.receiveShadow = true; } bakePad(id, C, list); show(id, id !== F.id || !live); return f;
+  const list = rubble || []; if (list.length) { const o = f.rub = new THREE.Mesh(rubbleGeo(list, q.mega ? 700 : 420), farMat); place(o, q); o.castShadow = o.receiveShadow = true; } bakePad(id, C, list); show(id, id !== F.id || !live); return f;
 }
 // 重機と視点の間に入った、よその建物を透かす
 const seen = new Set(); export function seeFar(x, y, z, extra, cb) {
@@ -150,7 +150,6 @@ function lod(id) { const f = far[id], q = SITES[id], d = q.mega ? Math.hypot(Mat
   f.lo = lo; const m = f.on && id !== bare, ro = 1 + clamp(d, 0, 1900) / 1000; for (const o of [f.mesh, f.low, f.rub]) if (o) { o.renderOrder = ro; o.receiveShadow = d < 40; } if (f.mesh) f.mesh.visible = m && !lo; if (f.low) f.low.visible = m && lo; if (f.rub) f.rub.visible = f.on && (q.mega ? SITES[F.id].mega || d < 850 : d < 170); }
 export function clearFar(id) { drop(far[id], 'mesh'); drop(far[id], 'rub'); drop(far[id], 'low'); bakePad(id, null, []); }
 // 足元の瓦礫（まだ入っていない敷地）
-function guess(C, fell, q) { const r = RND(q.id * 77 + 5), o = [], n = Math.min(fell.length * .4, q.mega ? 1100 : 300); for (let k = 0; k < n; k++) { const i = fell[r() * fell.length | 0], t = C.type[i], x = clamp(C.x[i] + (r() - .5) * 3, -17, 17 + q.xr), z = clamp(C.z[i] + r() * 3.4 - .6, -17, 17); if (Math.abs(x - 12.6 - q.xr) < 4 && Math.abs(z - 7.6) < 4) continue; o.push([x, .12 + r() * .5, z, .22 + r() * .26, t]); } return o; }
 const RSURF = [null, 'FRAC', 'FRAC', 'FRAC', 'BRICK', 'GLASS', 'KAWARA', 'TIMBER', 'RUST', 'SHEET'];
 function rubbleGeo(L, max) { const st = Math.max(1, L.length / max), r = RND(9), big = st > 1 ? 1.12 : 1; return buildFree(() => { for (let k = 0; k < L.length; k += st) { const [x, y, z, s, t] = L[k | 0]; pen(SURF[RSURF[t] || 'FRAC'], [200, 200, 200]); const a = s * big, long = t === 7 || t === 8; bar(x, y, z, a * (long ? 2.6 : 1.1 + r() * .8), a * (long ? .4 : .6 + r() * .5), a * (long ? .5 : 1 + r() * .7), r() * 3, (r() - .5) * .9); } }); }
 export const shapeType = [1, 1, 1, 4, 8, 8, 4, 1, 1, 1, 1, 7, 7, 6, 9, 8];   // 瓦礫の形 → 上の表の種類

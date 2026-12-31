@@ -113,8 +113,7 @@ function window_(i, a, b, c, lod) {
   if (!U) box(0, H - t / 2, S, t, .1); if (!D) box(0, -H + t / 2, S, t, .13); if (!L) box(-H + t / 2, 0, t, S, .09); if (!R) box(H - t / 2, 0, t, S, .09); if (!lod && L && st > .3) box(-H, 0, t, S, .06);
   pen(SURF.GLASS, GREY); const P2 = (u, y) => xs ? [cx, cy + y * H, cz + u * H] : [cx + u * H, cy + y * H, cz], n = xs ? [sg, 0, 0] : [0, 0, sg], flip = xs ? sg > 0 : sg < 0;
   const g = pts => poly((flip ? pts.slice().reverse() : pts).map(p => P2(...p)), n);
-  if (st < .34) g([[-1, -1], [1, -1], [1, 1], [-1, 1]]);
-  else if (st < .75 && !lod) { const q = k => h1(a + k, b * 7 + k, c * 5); if (q(1) < .7) g([[-1, -1], [.3 * q(2), -1], [-.2, -.5 * q(3)], [-.55, -.7], [-1, .3 * q(4)]]); if (q(5) < .6) g([[1, 1], [.2 * q(6), 1], [.5, .45], [.7, .6 * q(7)], [1, -.2]]); if (q(8) < .4) g([[1, -1], [1, -.3], [.6, -.6], [.45, -1]]); }
+  g([[-1, -1], [1, -1], [1, 1], [-1, 1]]);
 }
 // 割れ口から垂れる鉄筋
 function rebar(a, b, c, d, i) {

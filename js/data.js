@@ -29,8 +29,8 @@ export const TOOLS = [
   { id: 'giga', name: '要塞解体機', cls: 'exc', price: 4500000000, size: 8, l1: 6.8, l2: 4.6, wide: 1.3, speed: 4.6, max: 1.45, giant: true, feel: '建物ではなく、山を削る', text: '全高25m、通路と階段を備えた動く要塞。ひとかきで家が一軒消える。', stat: [10, 10, 4] },
 ];
 export const TOOL = Object.fromEntries(TOOLS.map(t => [t.id, t]));
-// デバッグ用。店や目標には出さない
-TOOL.tank = { id: 'tank', name: '超巨大戦車', cls: 'tank', price: 0, size: 1, max: 1, stat: [10, 0, 5] };
+// デバッグ用。店の「壊す」のいちばん下に0円で出す。目標には出さない
+TOOL.tank = { id: 'tank', name: '超巨大戦車', cls: 'tank', price: 0, size: 1, max: 1, feel: '一発で建物ごと吹き飛ばす', text: 'タップした所へ砲弾を撃つ。走れば建物を踏み潰す。デバッグ用。', stat: [10, 0, 5] };
 export const TUNE_MAX = 3, tunePrice = (t, lv) => Math.round((t.price || 60000) * [.35, .6, 1][lv] / 10000) * 10000;   // 改造: 1段ごとに力・速さ・量が上がる
 // 現場の設備（どの敷地にも付いてくる）
 export const GEAR = [

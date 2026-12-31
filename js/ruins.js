@@ -1,5 +1,4 @@
-// 廃墟の設計。まず無傷の建物を組み、それを大きく崩す。
-// 壁は早く、床は少し残り、柱と梁はさらに残るので、骨組みと部屋の中が外から見える。
+// 廃墟の設計。古びてはいるが、壊す前は欠けのない建物を組む。
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 import { T, idx, DIR } from './building.js';
 import { SKIN } from './looks.js';
@@ -14,38 +13,18 @@ export function noise(x, y, z, s = 1) {
   const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), f = sm(x - X), g = sm(y - Y), h = sm(z - Z), q = (a, b, c) => h3(X + a, Y + b, Z + c, s), l = (a, b, t) => a + (b - a) * t;
   return l(l(l(q(0, 0, 0), q(1, 0, 0), f), l(q(0, 1, 0), q(1, 1, 0), f), g), l(l(q(0, 0, 1), q(1, 0, 1), f), l(q(0, 1, 1), q(1, 1, 1), f), g), h) * 2 - 1;
 }
-const rough = (x, y, z, s) => noise(x * .22, y * .22, z * .22, s) * 1.7 + noise(x * .6, y * .6, z * .6, s + 5) * .9;
 
 export class Plan {
   constructor() { const n = NX * NY * NZ; this.t = new Uint8Array(n); this.e = new Uint8Array(n); this.h = new Uint8Array(n); this.s = new Uint8Array(n); this.b = new Uint8Array(n); this.reset(); }
-  reset() { this.ox = 0; this.x0 = 0; this.x1 = NX; this.t.fill(0); this.blds = []; this.cuts = []; this.late = []; this.decor = []; this.bi = 0; }
-  bld(o) { this.blds.push({ limit: 8, ratio: .02, cuts: [], ...o }); this.bi = this.blds.length - 1; return this.blds[this.bi]; }
-  put(a, b, c, t, e = 0, h = 0, s = 0) { if (a < this.x0 || a >= this.x1 || a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ) return; const k = idx(a, b, c); if (this.t[k] && this.b[k] !== this.bi) return; this.t[k] = t; this.e[k] = e; this.h[k] = h; this.s[k] = s; this.b[k] = this.bi; }
+  reset() { this.ox = 0; this.x0 = 0; this.x1 = NX; this.t.fill(0); this.blds = []; this.hold = []; this.decor = []; this.bi = 0; }
+  bld(o) { this.blds.push({ limit: 8, ratio: .02, ...o }); this.bi = this.blds.length - 1; return this.blds[this.bi]; }
+  put(a, b, c, t, e = 0, h = 0, s = 0) { if (a < this.x0 || a >= this.x1 || a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ) return; const k = idx(a, b, c); if (this.t[k] && this.b[k] !== this.bi) return; for (const q of this.hold) if (a >= q[0] && c >= q[1] && a < q[2] && c < q[3] && b < q[4] && q[5] !== this.bi) return; this.t[k] = t; this.e[k] = e; this.h[k] = h; this.s[k] = s; this.b[k] = this.bi; }
   del(a, b, c) { if (a >= 0 && b >= 0 && c >= 0 && a < NX && b < NY && c < NZ) this.t[idx(a, b, c)] = 0; }
   at(a, b, c) { return a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ ? 0 : this.t[idx(a, b, c)]; }
-  // 崩れ方。どれも「正なら無い」を返す関数。壁・床・柱で残り方が違う
-  cut(f) { this.blds[this.bi].cuts.push(f); }
-  // 平面で斜めに切る。n は外向き、(x,y,z) を通る
-  plane(x, y, z, nx, ny, nz, amp = 1, sd = 1) { const l = Math.hypot(nx, ny, nz), ox = this.ox; this.cut((a, b, c) => ((a - x) * nx + (b - y) * ny + (c - z) * nz) / l + rough(a + ox, b, c, sd) * amp); }
-  // かたまりでえぐる
-  bite(x, y, z, rx, ry, rz, amp = 1, sd = 1) { const m = Math.min(rx, ry, rz), ox = this.ox; this.cut((a, b, c) => (1 - Math.hypot((a - x) / rx, (b - y) / ry, (c - z) / rz)) * m + rough(a + ox, b, c, sd) * amp); }
-  // 崩れた床板が斜めに寄りかかる。(x,y,z) から (dx,dz) の向きへ下り、幅 w
-  slab(x, y, z, dx, dz, drop, w, t = T.SLAB, s = SKIN.RC) { this.late.push({ x, y, z, dx, dz, drop, w, t, s, b: this.bi }); }
-
-  // 設計図をセルに写し、崩す。落ちた分の場所を返す（足元の瓦礫の山に使う）
-  commit(C, r) {
-    C.blds = this.blds; const at = (a, b, c) => C.at(a, b, c), KEEP = { [T.WALL]: -.2, [T.BRICK]: .1, [T.WOOD]: 0, [T.SHEET]: -.6, [T.ROOF]: .2, [T.SLAB]: 1.3, [T.COL]: 2.9, [T.STEEL]: 4.2, [T.WIN]: -1.4 };
-    for (let b = 0; b < NY; b++) for (let c = 0; c < NZ; c++) for (let a = 0; a < NX; a++) { const k = idx(a, b, c); if (this.t[k]) C.add(a, b, c, this.t[k], this.b[k], this.e[k], this.h[k], this.s[k]); }
-    C.seal(); const fell = [];
-    for (let i = 0; i < C.n; i++) { const L = C.blds[C.bld[i]].cuts; let v = -99; for (const f of L) v = Math.max(v, f(C.gx[i], C.gy[i], C.gz[i])); if (v > KEEP[C.type[i]] + (C.type[i] === T.COL ? h3(C.gx[i], 0, C.gz[i], 3) * 3 - 1 : 0)) { fell.push(i); C.drop(i); } }
-    for (const q of this.late) {
-      const L = Math.ceil(Math.hypot(q.dx, q.dz)), ux = q.dx / L, uz = q.dz / L;
-      for (let k = 0; k <= L; k++) for (let w = 0; w < q.w; w++) {
-        if ((k > L - 2 || w === 0 || w === q.w - 1) && h3(k, w, q.x, 9) < .35) continue; const a = Math.round(q.x + ux * k - uz * w), c = Math.round(q.z + uz * k + ux * w), y0 = Math.max(0, Math.round(q.y - q.drop * k / L)), y1 = Math.max(0, Math.round(q.y - q.drop * Math.max(0, k - 1) / L));
-        for (let b = y0; b <= Math.max(y0, y1 - 1); b++) if (at(a, b, c) < 0 && C.n < C.max && a >= 0 && c >= 0 && a < NX && c < NZ && b < NY) { const i = C.add(a, b, c, q.t, q.b, 0, 0, q.s); C.orig[i] = 63; }
-      }
-    }
-    C.finish(); for (const i of C.prune()) fell.push(i); C.finish(); C.stairs = layStairs(C, this.blds, this.u || 1); if (C.stairs.length) { C.finish(); for (const i of C.prune()) fell.push(i); C.finish(); } return fell;
+  // 設計図をセルに写す。どの建物も、壊す前は欠けのない姿で始まる（作者の指定。2.21 から）
+  commit(C) {
+    C.blds = this.blds; for (let b = 0; b < NY; b++) for (let c = 0; c < NZ; c++) for (let a = this.x0; a < this.x1; a++) { const k = idx(a, b, c); if (this.t[k]) C.add(a, b, c, this.t[k], this.b[k], this.e[k], this.h[k], this.s[k]); }
+    C.seal(); C.finish(); C.prune(); C.finish(); C.stairs = layStairs(C, this.blds, this.u || 1); if (C.stairs.length) { C.finish(); C.prune(); C.finish(); }
   }
 }
 
@@ -84,7 +63,7 @@ export function rc(P, r, o) {
 }
 // ---- 木造の家 ----
 export function house(P, r, o) {
-  const { x, z, w, d, n = 2, fh = 6, skin = SKIN.SIDING, roof = SKIN.KAWARA, pitch = .5, sag = 1 } = o, H = n * fh, eave = 2, alongX = o.alongX ?? w >= d, half = (alongX ? d : w) / 2, mid = (alongX ? z + d / 2 : x + w / 2), B = P.bld({ limit: 8, tint: o.tint, inTint: o.inTint, ivy: o.ivy, roofTint: o.roofTint, frame: [170, 160, 146] });
+  const { x, z, w, d, n = 2, fh = 6, skin = SKIN.SIDING, roof = SKIN.KAWARA, pitch = .5, sag = 0 } = o, H = n * fh, eave = 2, alongX = o.alongX ?? w >= d, half = (alongX ? d : w) / 2, mid = (alongX ? z + d / 2 : x + w / 2), B = P.bld({ limit: 8, tint: o.tint, inTint: o.inTint, ivy: o.ivy, roofTint: o.roofTint, frame: [170, 160, 146] });
   const cx = x + w / 2 + (r() - .5) * w * .4, cz = z + d / 2; B.roofY = (X, Z) => { const t = Math.abs((alongX ? Z : X) - mid), l = alongX ? X - cx : Z - cz; return H + .4 + (half - t) * pitch - sag * Math.exp(-l * l / (w * w * .06)) * Math.max(0, 1 - t / (half + 2)); };
   const wins = {}; const W = (s, k, f) => { const key = s + f + (k / 5 | 0); return wins[key] ?? (wins[key] = r()); };
   for (let b = 0; b < H; b++) {
@@ -95,7 +74,7 @@ export function house(P, r, o) {
       if (eX || eZ) {
         const s = eZ ? (c ? 'pz' : 'mz') : (a ? 'px' : 'mx'), k = eZ ? a : c, len = eZ ? w : d, m = k % 5, on = W(s, k, f) < .72 && k > 1 && k < len - 2 && m > 0 && m < 4;
         if (o.door && s === 'pz' && f === 0 && k >= o.door && k < o.door + 3 && q < 5) continue;
-        if (on && q > (s === 'pz' && f === 0 ? 0 : 1) && q < 5) { if (W(s, k + 50, f) < .35) continue; P.put(X, b, Z, T.WIN, e); continue; }
+        if (on && q > (s === 'pz' && f === 0 ? 0 : 1) && q < 5) { P.put(X, b, Z, T.WIN, e); continue; }
         P.put(X, b, Z, T.WOOD, e, eZ ? (c ? MZ : PZ) : (a ? MX : PX), skin); continue;
       }
       if (deck) { P.put(X, b, Z, T.SLAB, 0, MY, SKIN.BOARD); continue; }
@@ -124,9 +103,9 @@ export function shed(P, r, o) {
   return Object.assign(B, { x, z, w, d, H: h, box: [x, 0, z, x + w, h + half * pitch, z + d] });
 }
 // ---- 塀 ----
-export function wall(P, r, x, z, len, h, alongZ, skin = SKIN.BLOCK) { P.bld({ limit: 5, ratio: .1, tall: true, tint: tint('grey', .95) }); for (let k = 0; k < len; k++) { const hh = h - (r() < .22 ? 1 + (r() * 2 | 0) : 0); for (let b = 0; b < hh; b++) P.put(x + (alongZ ? 0 : k), b, z + (alongZ ? k : 0), T.BRICK, (alongZ ? PX | MX : PZ | MZ) | (b === h - 1 ? PY : 0), alongZ ? PX | MX : PZ | MZ, skin); } }
+export function wall(P, r, x, z, len, h, alongZ, skin = SKIN.BLOCK) { P.bld({ limit: 5, ratio: .1, tall: true, tint: tint('grey', .95) }); for (let k = 0; k < len; k++) { for (let b = 0; b < h; b++) P.put(x + (alongZ ? 0 : k), b, z + (alongZ ? k : 0), T.BRICK, (alongZ ? PX | MX : PZ | MZ) | (b === h - 1 ? PY : 0), alongZ ? PX | MX : PZ | MZ, skin); } }
 // ---- 煙突 ----
-export function chimney(P, r, x, z, h, brick = true) { P.bld({ limit: 4, ratio: .3, tall: true }); for (let b = 0; b < h; b++) for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) if (a !== 1 || c !== 1) P.put(x + a, b, z + c, T.BRICK, (a === 0 ? MX : 0) | (a === 2 ? PX : 0) | (c === 0 ? MZ : 0) | (c === 2 ? PZ : 0) | (b === h - 1 ? PY : 0), 0, brick ? SKIN.BRICK : SKIN.CONC); P.plane(x + 1, h - 1.5, z + 1, .8, 1, .4, .8, x); }
+export function chimney(P, r, x, z, h, brick = true) { P.bld({ limit: 4, ratio: .3, tall: true }); for (let b = 0; b < h; b++) for (let a = 0; a < 3; a++) for (let c = 0; c < 3; c++) if (a !== 1 || c !== 1) P.put(x + a, b, z + c, T.BRICK, (a === 0 ? MX : 0) | (a === 2 ? PX : 0) | (c === 0 ? MZ : 0) | (c === 2 ? PZ : 0) | (b === h - 1 ? PY : 0), 0, brick ? SKIN.BRICK : SKIN.CONC); }
 // ---- 丸い塔・タンク・サイロ。R(y) は高さごとの半径 ----
 export function round(P, r, o) {
   const { x, z, h, R, t = 1.5, skin = SKIN.CONC, type = T.WALL } = o, B = P.bld({ limit: o.limit || 7, ring: { x: x + .5, z: z + .5, R, t }, tint: o.tint, ivy: o.ivy, roofTint: o.tint }), m = Math.ceil(Math.max(R(0), R(h), R(h / 2))) + 1;

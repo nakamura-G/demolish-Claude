@@ -97,11 +97,11 @@ const DISTRICTS = [
   ] },
   { id: 'kousou', name: '高層ビル街', u: 2.3, note: '見上げるほどの塔。大型機でなければ途方もない', haze: [0xa9a8a4, 0x7a90a4], lots: [
     { name: '傾いだ高層棟', build(P, r) {
-      rc(P, r, { x: 28, z: 13, w: 21, d: 16, n: 19, fh: 2, bay: 5, skin: TILE, tint: tint('grey', 1.05), inTint: tint('cream'), win: (s, k, len, f, q) => k % 5 > 0 && q === 0, limit: 12, shaft: [8, 13, 6, 10], parapet: 1, ivy: ivy(3, .6, 6) }); P.plane(40, 27, 22, .8, .7, .7, 1.8, 4); P.bite(30, 34, 28, 7, 8, 7, 1.6, 9); P.bite(47, 13, 20, 5, 6, 6, 1.4, 5); P.slab(43, 19, 20, 11, 2, 19, 5); P.slab(44, 11, 25, 8, 3, 11, 4);
-      rc(P, r, { x: 54, z: 20, w: 12, d: 11, n: 8, fh: 2, bay: 4, tint: tint('blue'), win: (s, k, len, f, q) => k % 4 > 0 && q === 0 }); P.plane(60, 12, 25, .8, .9, .2, 1.3, 7); rc(P, r, { x: 13, z: 18, w: 11, d: 13, n: 9, fh: 2, bay: 5, tint: tint('sand'), win: (s, k, len, f, q) => k % 5 > 0 && q === 0 }); P.plane(17, 13, 26, -.7, .8, .6, 1.4, 8);
+      rc(P, r, { x: 28, z: 13, w: 21, d: 16, n: 13, fh: 3, bay: 5, skin: TILE, tint: tint('grey', 1.05), inTint: tint('cream'), win: (s, k, len, f, q) => k % 5 > 0 && q < 2, limit: 12, shaft: [8, 13, 6, 10], parapet: 1, ivy: ivy(3, .6, 6) }); P.plane(40, 27, 22, .8, .7, .7, 1.8, 4); P.bite(30, 34, 28, 7, 8, 7, 1.6, 9); P.bite(47, 13, 20, 5, 6, 6, 1.4, 5); P.slab(43, 19, 20, 11, 2, 19, 5); P.slab(44, 11, 25, 8, 3, 11, 4);
+      rc(P, r, { x: 54, z: 20, w: 12, d: 11, n: 5, fh: 3, bay: 4, tint: tint('blue'), win: (s, k, len, f, q) => k % 4 > 0 && q < 2 }); P.plane(60, 12, 25, .8, .9, .2, 1.3, 7); rc(P, r, { x: 13, z: 18, w: 11, d: 13, n: 6, fh: 3, bay: 5, tint: tint('sand'), win: (s, k, len, f, q) => k % 5 > 0 && q < 2 }); P.plane(17, 13, 26, -.7, .8, .6, 1.4, 8);
     } },
     { name: '双子の塔', build(P, r) {
-      for (let i = 0; i < 2; i++) { const x = 17 + i * 25; rc(P, r, { x, z: 14, w: 17, d: 15, n: i ? 19 : 14, fh: 2, bay: 4, tint: tint(i ? 'white' : 'grey'), inTint: tint('green'), win: (s, k, len, f, q) => k % 4 > 0 && q === 0, limit: 12, shaft: [6, 11, 5, 10] }); if (i) { P.plane(x + 6, 27, 22, -.8, .7, .6, 1.8, 5); P.bite(x + 14, 14, 27, 6, 7, 6, 1.5, 6); P.slab(x + 14, 17, 25, 6, 5, 17, 5); } else { P.plane(x + 9, 19, 20, .7, .9, .3, 1.8, 3); P.slab(x + 12, 13, 20, 8, 1, 13, 5); } }
+      for (let i = 0; i < 2; i++) { const x = 17 + i * 25; rc(P, r, { x, z: 14, w: 17, d: 15, n: i ? 13 : 9, fh: 3, bay: 4, tint: tint(i ? 'white' : 'grey'), inTint: tint('green'), win: (s, k, len, f, q) => k % 4 > 0 && q < 2, limit: 12, shaft: [6, 11, 5, 10] }); if (i) { P.plane(x + 6, 27, 22, -.8, .7, .6, 1.8, 5); P.bite(x + 14, 14, 27, 6, 7, 6, 1.5, 6); P.slab(x + 14, 17, 25, 6, 5, 17, 5); } else { P.plane(x + 9, 19, 20, .7, .9, .3, 1.8, 3); P.slab(x + 12, 13, 20, 8, 1, 13, 5); } }
       rc(P, r, { x: 34, z: 16, w: 8, d: 10, n: 3, fh: 3, bay: 4, tint: tint('sand'), win: glassy(3) }); P.bite(38, 9, 24, 4, 3, 4, 1.1, 2);
     } },
   ] },
@@ -207,4 +207,4 @@ export const SITES = [
 SITES.forEach((q, i) => { q.id = i; q.half = 21 * q.u; q.w = q.w || q.u; q.xr = ((q.W || 80) - 80) * .6; q.hx = q.half + q.xr * q.u / 2; q.cx = q.x + q.xr * q.u / 2; });
 export const HW = { x: -66 + (34 + HWY.w / 2 - 40) * .6 * 1.1, y: 4 + HWY.h * .6 * 1.1, w: HWY.w * .6 * 1.1 };   // 高架の中心と路面の高さ（世界の高架とそろえる）
 export const seedOf = (id, gen) => id * 131 + gen * 977 + 7;
-export function buildSite(P, id, gen = 0) { P.reset(); const r = rng(seedOf(id, gen)); SITES[id].build(P, r); return r; }
+export function buildSite(P, id, gen = 0) { P.reset(); P.u = SITES[id].u; const r = rng(seedOf(id, gen)); SITES[id].build(P, r); return r; }

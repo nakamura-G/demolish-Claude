@@ -3,6 +3,7 @@
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 import { T, idx, DIR } from './building.js';
 import { SKIN } from './looks.js';
+import { layStairs } from './stairs.js';
 
 export const PX = 1, MX = 2, PY = 4, MY = 8, PZ = 16, MZ = 32;
 export const rng = s => { s = (s * 7919 + 13) % 2147483647 || 1; return () => (s = s * 16807 % 2147483647) / 2147483647; };
@@ -44,7 +45,7 @@ export class Plan {
         for (let b = y0; b <= Math.max(y0, y1 - 1); b++) if (at(a, b, c) < 0 && C.n < C.max && a >= 0 && c >= 0 && a < NX && c < NZ && b < NY) { const i = C.add(a, b, c, q.t, q.b, 0, 0, q.s); C.orig[i] = 63; }
       }
     }
-    C.finish(); for (const i of C.prune()) fell.push(i); C.finish(); return fell;
+    C.finish(); for (const i of C.prune()) fell.push(i); C.finish(); C.stairs = layStairs(C, this.blds, this.u || 1); if (C.stairs.length) { C.finish(); for (const i of C.prune()) fell.push(i); C.finish(); } return fell;
   }
 }
 
@@ -79,7 +80,7 @@ export function rc(P, r, o) {
   }
   if (o.parapet !== 0) for (let b = 0; b < (o.parapet || 1); b++) for (let a = 0; a < w; a++) for (let c = 0; c < d; c++) { const eX = a === 0 || a === w - 1, eZ = c === 0 || c === d - 1; if (!eX && !eZ) continue; const e = (a === 0 ? MX : 0) | (a === w - 1 ? PX : 0) | (c === 0 ? MZ : 0) | (c === d - 1 ? PZ : 0); P.put(x + a, H + b, z + c, wall, e | PY, eX && eZ ? 0 : eZ ? (c ? MZ : PZ) : (a ? MX : PX), skin); }
   if (o.balcony) for (let f = 1; f < n; f++) for (let a = 1; a < w - 1; a++) for (let c = 0; c < o.balcony; c++) { const Z = z + d + c, b = f * fh - 1; P.put(x + a, b, Z, T.SLAB, PZ | PY, MY, skin); if (c === o.balcony - 1) P.put(x + a, b + 1, Z, T.WALL, PZ | PY, MZ, skin); else if (a % bay === 0) for (let q = 1; q < fh; q++) P.put(x + a, b + q, Z, T.WALL, 0, PX | MX, skin); }
-  return Object.assign(B, { x, z, w, d, H, box: [x, 0, z, x + w, H, z + d] });
+  return Object.assign(B, { x, z, w, d, H, fl: { n, fh, y: o.y || 0 }, box: [x, 0, z, x + w, H, z + d] });
 }
 // ---- 木造の家 ----
 export function house(P, r, o) {
@@ -107,7 +108,7 @@ export function house(P, r, o) {
     P.put(X, t, Z, T.ROOF, e | PY, 0, roof); const y2 = Math.min(B.roofY(X, Z), B.roofY(X + 1, Z), B.roofY(X, Z + 1), B.roofY(X + 1, Z + 1)); if (Math.ceil(y2) - 1 < t) P.put(X, t - 1, Z, T.ROOF, e | PY, 0, roof);
     if (a >= 0 && a < w && c >= 0 && c < d && (alongX ? a === 0 || a === w - 1 || a === (w >> 1) : c === 0 || c === d - 1 || c === (d >> 1))) for (let b = H; b < t; b++) if (!P.at(X, b, Z)) P.put(X, b, Z, T.WOOD, alongX ? (a ? PX : MX) : (c ? PZ : MZ), 0, skin);
   }
-  return Object.assign(B, { x, z, w, d, H, box: [x, 0, z, x + w, H + half * pitch, z + d] });
+  return Object.assign(B, { x, z, w, d, H, fl: { n, fh, y: 0, wood: true }, roofed: false, box: [x, 0, z, x + w, H + half * pitch, z + d] });
 }
 // ---- 鉄骨の工場・倉庫 ----
 export function shed(P, r, o) {

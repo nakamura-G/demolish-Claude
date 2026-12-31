@@ -278,7 +278,7 @@ export class Cells {
   land(I, bodies) {
     const [k, touch] = this.gaps(I.cells), hit = new Set(touch), v = Math.abs(I.v[1]), pc = Math.min(.5, .15 + v * .05), pa = Math.min(.02, v * .002), blds = new Set(), keep = []; let sx = 0, sz = 0, sy = 1e9;
     for (const i of I.cells) {
-      const y = this.y[i] - k * S; let dead = this.type[i] === T.WIN ? Math.random() < .5 : Math.random() < (hit.has(i) ? pc : pa); if (!dead) for (const m of bodies) if (y < 3 * (m.K || 1)) { const dx = this.x[i] - m.x, dz = this.z[i] - m.z; if (Math.abs(dx * m.c - dz * m.s) < m.hx + .4 && Math.abs(dx * m.s + dz * m.c) < m.hz + .4) { dead = true; break; } }   // 重機や人の真上は、穴があいて閉じ込めない
+      const y = this.y[i] - k * S; let dead = this.type[i] === T.WIN ? Math.random() < .5 : Math.random() < (hit.has(i) ? pc : pa); if (!dead) for (const m of bodies) if (y < (m.y || 0) + 3 * (m.K || 1) && y > (m.y || 0) - .2) { const dx = this.x[i] - m.x, dz = this.z[i] - m.z; if (Math.abs(dx * m.c - dz * m.s) < m.hx + .4 && Math.abs(dx * m.s + dz * m.c) < m.hz + .4) { dead = true; break; } }   // 重機や人の真上は、穴があいて閉じ込めない
       this.lower(i, k); if (dead) { this.state[i] = 3; this.on.broke(i, this.x[i], this.y[i], this.z[i], (Math.random() - .5) * 3, -.5, (Math.random() - .5) * 3, v, true); } else keep.push(i);
     }
     for (const i of keep) { const q = idx(this.gx[i], this.gy[i], this.gz[i]), j = this.grid[q]; if (j >= 0) { this.last = this.bld[j]; this.state[j] = 3; this.standing--; this.on.broke(j, this.x[j], this.y[j], this.z[j], 0, -.5, 0, v, true); } this.grid[q] = i; this.state[i] = 1; this.standing++; this.gone.push(i); blds.add(this.bld[i]); sx += this.x[i]; sz += this.z[i]; sy = Math.min(sy, this.y[i]); }
@@ -313,7 +313,7 @@ export class Cells {
       for (const i of I.cells) {
         const p = xf(I, this.x[i], this.y[i], this.z[i]);
         let h = D.heightAt(p[0], p[2]);
-        let ch = 0; for (const c of bodies) if (Math.hypot(p[0] - c.x, p[2] - c.z) < 1.9) ch = 2.9;
+        let ch = 0; for (const c of bodies) if (!c.y && Math.hypot(p[0] - c.x, p[2] - c.z) < 1.9) ch = 2.9;
         if (ch > h) h = ch;
         let dead = false;
         if (p[1] - .2 < h && nc < budget) dead = true;

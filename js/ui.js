@@ -18,13 +18,13 @@ on('say', say);
 
 // ---------- 次の目標: いま買える、いちばん安い「まだ持っていない物」と、そこまでの金額 ----------
 export function nextGoal() {
-  const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ name: t.name, price: t.price, tab: t.tab || 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (g.id !== 'auto' || clears) && (!g.line || (gear('snow') && !n))) c.push({ name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], tab: g.tab || 'gear' }); }
+  const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ id: t.id, name: t.name, price: t.price, tab: t.tab || 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (g.id !== 'auto' || clears) && (!g.line || (gear('snow') && !n))) c.push({ id: g.id, name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], tab: g.tab || 'gear' }); }
   c.sort((a, b) => a.price - b.price); return c[0] || null;
 }
 export function goal() {
   const g = nextGoal(), b = $('goal'); if (!g) { b.hidden = true; return; } b.hidden = false; const ok = SV.yen >= g.price; b.classList.toggle('ok', ok); $('goalT').textContent = ok ? '買えます' : '次の目標'; $('goalR').textContent = yenS(g.price); $('goalN').textContent = g.name; $('goalB').style.width = clamp(SV.yen / g.price * 100, 0, 100) + '%'; $('shopB').classList.toggle('new', ok);
 }
-$('goal').onclick = () => { snd.start(); snd.tick(); const g = nextGoal(); shop(g ? g.tab : undefined); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('gear').onclick = () => { snd.tick(); settings(); };
+$('goal').onclick = () => { snd.start(); snd.tick(); const g = nextGoal(); shop(g ? g.tab : undefined); if (g) spot(g.id); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('gear').onclick = () => { snd.tick(); settings(); };
 
 // ---------- 毎コマの表示 ----------
 const pop = $('pop'); let popShow = 0;
@@ -55,6 +55,8 @@ export const closeTray = () => { tray.hidden = true; };
 let tab = 'tool'; const X = `<button class="ic" data-x aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
 function bars(s) { const n = ['壊す力', '運ぶ量', '速さ']; return `<div class="stat">${n.map((t, i) => `<span>${t}<i><u style="width:${s[i] * 10}%"></u></i></span>`).join('')}</div>`; }
 const price = (p, label, cls) => `<button class="btn ${SV.yen >= p ? 'go' : 'no'}" ${cls}>${label}<span class="num">${yenS(p)}</span></button>`;
+// 品物の所まで送り、枠をゆっくり2回だけ光らせる
+function spot(id) { const b = sheet.querySelector(`[data-buy="${id}"],[data-gear="${id}"]`), it = b && b.closest('.item'), B = sheet.querySelector('.body'); if (!it) return; B.scrollTop += it.getBoundingClientRect().top - B.getBoundingClientRect().top - Math.max(8, (B.clientHeight - it.offsetHeight) / 2); it.classList.add('spot'); it.addEventListener('animationend', () => it.classList.remove('spot')); }
 export function shop(t) {
   if (t) tab = t; closeTray(); sheet.hidden = false; const shown = q => q.id === 'rear' ? (gear('snow') > 0 || has('rear')) : true; const gl = q => (q.tab || 'gear') === tab && shown(q), tools = [...TOOLS, ...(has('tank') ? [TOOL.tank] : [])].filter(q => (q.tab || 'tool') === tab && shown(q)).map(q => {
     const h = has(q.id); return [h, `<div class="item${h ? ' got' : ''}"><img src="${img(q.id)}" alt=""><h3>${q.name}</h3><p class="feel">${q.feel}</p><p>${q.text}</p>${bars(q.stat)}<div class="row" style="grid-column:1/3">${h ? `${q.id === SV.tool ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${q.id}">使う</button>`}` : price(q.price, '買う', `data-buy="${q.id}"`)}</div></div>`];
@@ -70,6 +72,7 @@ sheet.addEventListener('click', e => {
 });
 // メニューの外側をタップしたら閉じる。押し始めも離した所も外側の時だけ（つまみを外まで引っぱった時や、開いた直後の連打では閉じない）
 for (const el of [sheet, panel]) { let at = 0, down = null; new MutationObserver(() => { if (!el.hidden) at = performance.now(); }).observe(el, { attributes: true, attributeFilter: ['hidden'] }); el.addEventListener('pointerdown', e => { down = performance.now() - at > 450 ? e.target : null; }); el.addEventListener('click', e => { if (e.target !== el || down !== el) return; snd.tick(); el.hidden = true; if (el === sheet) goal(); }); }
+export function bench(L) { panel.hidden = false; panel.innerHTML = `<div><h2>描画の重さ</h2>${L.map(t => `<p style="margin:3px 0;font-size:13px">${t}</p>`).join('')}<p style="font-size:12px;color:var(--dim)">数字はミリ秒。17を超えると60コマに届きません。この画面を写真に撮って送ってください</p><button class="btn go" data-x>ゲームに戻る</button></div>`; }
 function poor(p) { snd.impact(.3); say(`あと <b>${yenS(p - SV.yen)}</b> 足りません`, 2.5); $('hint').style.zIndex = 9; }
 
 // ---------- 見渡す画面の札と、敷地の案内 ----------
@@ -100,13 +103,13 @@ let placeT = 0; export function place(q, neu) { const e = $('place'); e.innerHTM
 panel.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset; snd.start(); if ('x' in d) { snd.tick(); panel.hidden = true; return; }
   if (d.go) { panel.hidden = sheet.hidden = true; emit('go', +d.go); } if (d.fac) { panel.hidden = sheet.hidden = true; emit('fac', +d.fac); } if ('tour' in d) { panel.hidden = true; emit('tour'); }
-  if (d.dbg === 'tank') { panel.hidden = true; buyTool('tank'); toolView(); } if (d.dbg === 'roof') { panel.hidden = true; emit('dbgMega', true); } if (d.dbg === 'mega') { panel.hidden = true; emit('dbgMega'); } if (d.dbg === 'next') { panel.hidden = true; emit('dbgNext'); } if (d.dbg === 'fresh') { if (b.dataset.fresh) restart(true); else { b.dataset.fresh = '1'; b.textContent = 'もう一度押すと、最初に戻ります'; } }
+  if (d.dbg === 'tank') { panel.hidden = true; buyTool('tank'); toolView(); } if (d.dbg === 'roof') { panel.hidden = true; emit('dbgMega', true); } if (d.dbg === 'mega') { panel.hidden = true; emit('dbgMega'); } if (d.dbg === 'bench') { panel.hidden = true; say('測っています。数秒、画面に触れないでください', 6); emit('dbgBench'); } if (d.dbg === 'next') { panel.hidden = true; emit('dbgNext'); } if (d.dbg === 'fresh') { if (b.dataset.fresh) restart(true); else { b.dataset.fresh = '1'; b.textContent = 'もう一度押すと、最初に戻ります'; } }
   if (d.sh) { view.shake = +d.sh; store.set('kaitai2.shake', d.sh); view.trauma = .9; settings(); } if ('redo' in d) { if (d.redo) { panel.hidden = true; emit('redo'); } else { b.dataset.redo = '1'; b.textContent = 'もう一度押すと、この敷地が元の廃墟に戻ります'; } } if ('cam' in d) { panel.hidden = true; emit('camset'); } if ('help' in d) { panel.hidden = true; emit('help'); } if ('gen' in d) { if (d.gen) { panel.hidden = true; emit('nextgen'); } else { b.dataset.gen = '1'; b.textContent = 'もう一度押すと、街が元に戻ります'; } }
 });
 
 // ---------- 設定 ----------
 export function settings() {
-  closeTray(); panel.hidden = false; const v = Math.round((snd.on ? snd.vol : 0) * 100); panel.innerHTML = `<div><h2>設定</h2><label><p>音量</p><input type="range" id="vol" min="0" max="100" value="${v}" aria-label="音量"></label><p>画面の揺れ</p><div class="seg">${['なし', '弱', '中', '強'].map((t, i) => `<button data-sh="${i}" class="${view.shake === i ? 'sel' : ''}">${t}</button>`).join('')}</div><button class="btn" data-cam>カメラの位置を変える</button><button class="btn" data-help>操作の説明をもう一度</button><p style="font-size:12px;color:var(--dim);margin:12px 0 4px">デバッグ</p><button class="btn" data-dbg="mega">巨大廃墟へ移動</button><button class="btn" data-dbg="roof">主塔の屋上へ移動</button>${has('tank') ? '' : '<button class="btn" data-dbg="tank">戦車を使えるようにする</button>'}<button class="btn" data-dbg="next">この敷地を片付けて次へ</button><button class="btn" data-dbg="fresh">完全に最初から</button>${Play.G.on ? '<button class="btn" data-redo>この敷地をやり直す</button>' : ''}<button class="btn go" data-x>ゲームに戻る</button><p style="font-size:12px">Ver ${document.documentElement.dataset.v}　画質 ${Q.pr.toFixed(2)}・計算 ${Q.cpu.toFixed(1)}ms・1コマ ${Q.gap.toFixed(1)}ms</p></div>`;
+  closeTray(); panel.hidden = false; const v = Math.round((snd.on ? snd.vol : 0) * 100); panel.innerHTML = `<div><h2>設定</h2><label><p>音量</p><input type="range" id="vol" min="0" max="100" value="${v}" aria-label="音量"></label><p>画面の揺れ</p><div class="seg">${['なし', '弱', '中', '強'].map((t, i) => `<button data-sh="${i}" class="${view.shake === i ? 'sel' : ''}">${t}</button>`).join('')}</div><button class="btn" data-cam>カメラの位置を変える</button><button class="btn" data-help>操作の説明をもう一度</button><p style="font-size:12px;color:var(--dim);margin:12px 0 4px">デバッグ</p><button class="btn" data-dbg="mega">巨大廃墟へ移動</button><button class="btn" data-dbg="roof">主塔の屋上へ移動</button>${has('tank') ? '' : '<button class="btn" data-dbg="tank">戦車を使えるようにする</button>'}<button class="btn" data-dbg="bench">描画の重さを測る</button><button class="btn" data-dbg="next">この敷地を片付けて次へ</button><button class="btn" data-dbg="fresh">完全に最初から</button>${Play.G.on ? '<button class="btn" data-redo>この敷地をやり直す</button>' : ''}<button class="btn go" data-x>ゲームに戻る</button><p style="font-size:12px">Ver ${document.documentElement.dataset.v}　画質 ${Q.pr.toFixed(2)}・計算 ${Q.cpu.toFixed(1)}ms・1コマ ${Q.gap.toFixed(1)}ms</p></div>`;
   $('vol').oninput = e => { const q = +e.target.value / 100; snd.start(); snd.volume(q); store.set('kaitai2.vol', String(q)); }; $('vol').onchange = () => snd.register();
 }
 { const v = store.get('kaitai2.vol'); if (v !== null) snd.volume(+v); view.shake = +(store.get('kaitai2.shake') ?? store.get('kaitai.shake2') ?? 1); }

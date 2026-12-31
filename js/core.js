@@ -55,10 +55,10 @@ export function frameOf(dist, own) { lens(own); const n = view.cut || clamp(dist
 const PR0 = Math.min(1.7, devicePixelRatio || 1), QK = 'kaitai2.pr';
 export const Q = { cpu: 0, gap: 0, pr: Math.min(PR0, (+store.get(QK) || 9) * 1.12), k: 1, sh: 2, acc: 0, n: 0, was: 0, miss: 0, lock: false, ok: false, a2: 0, n2: 0, good: 0, wait: 300, pre: 0, off: 0 };
 const KS = [1, .82, .68];
-function burst(ms) {   // 10コマごとに見る
-  Q.a2 += ms; if (++Q.n2 < 10) return; const a = Q.a2 / 10; Q.a2 = Q.n2 = 0; const i = KS.indexOf(Q.k); if (Q.off > 0) { Q.off -= 10; return; }
-  if (Q.pre) { if (a > Q.pre * .93) { Q.k = 1; Q.off = 1800; Q.pre = 0; resize(); return; } Q.pre = 0; }   // 粗くしても速くならない（省電力モードの30コマ制限など）なら、しばらく触らない
-  if (a > 22 && i < 2 && Q.cpu < 16) { if (Q.good < 60 && i) Q.wait = Math.min(1800, Q.wait * 2); Q.k = KS[i + 1]; Q.pre = a; Q.good = 0; resize(); } else if (a < 18.2 && i) { if ((Q.good += 10) > Q.wait) { Q.k = KS[i - 1]; Q.good = 0; resize(); } } else Q.good = Math.max(0, Q.good - 10);
+function burst(ms) {   // 20コマごとに見る
+  Q.a2 += ms; if (++Q.n2 < 20) return; const a = Q.a2 / 20; Q.a2 = Q.n2 = 0; const i = KS.indexOf(Q.k); if (Q.off > 0) { Q.off -= 20; return; }
+  if (Q.pre) { const p = Q.pre; Q.pre = 0; if (a > p * .86) { Q.k = 1; Q.off = 3600; Q.sh = 3; resize(); return; } }   // 粗くしても速くならない（重いのは画素の数ではない）なら、元の細かさに戻して、しばらく触らない。絵が粗いまま遅い、が一番悪い
+  if (a > 22 && i < 2 && Q.cpu < 16) { if (Q.good < 60 && i) Q.wait = Math.min(1800, Q.wait * 2); Q.k = KS[i + 1]; Q.pre = a; Q.good = 0; resize(); } else if (a < 18.2 && i) { if ((Q.good += 20) > Q.wait) { Q.k = KS[i - 1]; Q.good = 0; resize(); } } else Q.good = Math.max(0, Q.good - 20);
 }
 export function quality(ms) {
   if (ms > 90 || !Q.ok || document.hidden) return; burst(ms); if (Q.lock || Q.k < 1) { Q.acc = Q.n = 0; return; }

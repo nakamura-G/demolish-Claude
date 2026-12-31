@@ -3,7 +3,7 @@
 // 元からの面は平らなまま、割れた面だけが不規則に欠け、段々の割れ口は斜面に見える。
 import * as THREE from 'three';
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
-import { T, INS, DIR, idx } from './building.js';
+import { T, insOf, DIR, idx } from './building.js';
 import { SKINS, SURF } from './looks.js';
 
 const CX = 16, CY = 20, CZ = 16, MX = NX / CX, MY = NY / CY, MZ = NZ / CZ;
@@ -38,7 +38,7 @@ function corner(a, b, c, k) {
       const k2 = i >= 0 ? i : j, d = i >= 0 ? dp : dn;   // i が残っていれば +側の面、j が残っていれば -側の面
       if (C.orig[k2] & d) open++;
       else if (ax !== 1 && C.blds[C.bld[k2]].ring) ring = C.blds[C.bld[k2]].ring, sunk = C.dn[k2];   // 丸い塔・タンクは、本当の半径にそろえる
-      else { lock++; if (C.thin[k2] & d) off += (i >= 0 ? -1 : 1) * INS[C.type[k2]] * S; if (ax === 1 && C.type[k2] === T.ROOF) { const B = C.blds[C.bld[k2]]; if (B.roofY) { if (i >= 0) { roof = B; under = false; } else if (!roof) { roof = B; under = true; } } } }
+      else { lock++; if (C.thin[k2] & d) off += (i >= 0 ? -1 : 1) * insOf(C.type[k2], C.thin[k2], d) * S; if (ax === 1 && C.type[k2] === T.ROOF) { const B = C.blds[C.bld[k2]]; if (B.roofY) { if (i >= 0) { roof = B; under = false; } else if (!roof) { roof = B; under = true; } } } }
     }
     let v = 0;
     if (lock) v = off / lock;
@@ -217,12 +217,31 @@ export class CellMesh {
   }
 }
 const M4 = new THREE.Matrix4(), T4 = new THREE.Matrix4(), QQ = new THREE.Quaternion(), VV = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1);
+// 遠景の形から三角形を減らす: 同じ平面にあって見た目も同じ四角どうしを、縦横につないで大きな1枚にする。見た目は変わらない
+function slim(g) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array, A = g.attributes.aS.array, I = g.index.array, M = new Map(), rest = [], q = v => Math.round(v * 1000);
+  for (let i = 0; i < I.length; i += 6) {
+    const v = [...new Set([I[i], I[i + 1], I[i + 2], I[i + 3], I[i + 4], I[i + 5]])], a = v[0], n = [N[a * 4], N[a * 4 + 1], N[a * 4 + 2]], ax = n.findIndex(k => Math.abs(k) === 127); if (v.length !== 4 || ax < 0) { rest.push(i); continue; }
+    const u = (ax + 1) % 3, w = (ax + 2) % 3; let u0 = 1e9, u1 = -1e9, w0 = 1e9, w1 = -1e9, ok = true; for (const k of v) { const x = q(P[k * 3 + u]), y = q(P[k * 3 + w]); u0 = Math.min(u0, x); u1 = Math.max(u1, x); w0 = Math.min(w0, y); w1 = Math.max(w1, y); }
+    const d = q(P[a * 3 + ax]); for (const k of v) { const x = q(P[k * 3 + u]), y = q(P[k * 3 + w]); if (q(P[k * 3 + ax]) !== d || (x !== u0 && x !== u1) || (y !== w0 && y !== w1)) ok = false; for (let j = 0; j < 4; j++) if (A[k * 4 + j] !== A[a * 4 + j]) ok = false; }
+    if (!ok || u0 === u1 || w0 === w1) { rest.push(i); continue; } const key = ax + (n[ax] > 0 ? '+' : '-') + d + ',' + A[a * 4] + ',' + A[a * 4 + 1] + ',' + A[a * 4 + 2] + ',' + A[a * 4 + 3]; let L = M.get(key); if (!L) M.set(key, L = []); L.push([u0, u1, w0, w1]);
+  }
+  const p2 = [], n2 = [], a2 = [], i2 = []; let c = 0;
+  for (const i of rest) { const m = new Map(); for (let k = 0; k < 6; k++) { const v = I[i + k]; if (!m.has(v)) { m.set(v, c++); p2.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); n2.push(N[v * 4], N[v * 4 + 1], N[v * 4 + 2], 0); a2.push(A[v * 4], A[v * 4 + 1], A[v * 4 + 2], A[v * 4 + 3]); } i2.push(m.get(v)); } }
+  const join = (L, a, b, s, e) => { L.sort((x, y) => x[a] - y[a] || x[b] - y[b] || x[s] - y[s]); const o = []; for (const r of L) { const t = o[o.length - 1]; if (t && t[a] === r[a] && t[b] === r[b] && Math.abs(t[e] - r[s]) < 2) t[e] = Math.max(t[e], r[e]); else o.push(r); } return o; };
+  for (const [key, L0] of M) {
+    const ax = +key[0], sg = key[1] === '+' ? 1 : -1, z = key.slice(2).split(',').map(Number), d = z[0] / 1000, u = (ax + 1) % 3, w = (ax + 2) % 3; for (const [u0, u1, w0, w1] of join(join(L0, 2, 3, 0, 1), 0, 1, 2, 3)) {
+      for (const [x, y] of [[u0, w0], [u1, w0], [u1, w1], [u0, w1]]) { const v = [0, 0, 0], n = [0, 0, 0, 0]; v[ax] = d; v[u] = x / 1000; v[w] = y / 1000; n[ax] = 127 * sg; p2.push(...v); n2.push(...n); a2.push(z[1], z[2], z[3], z[4]); } if (sg > 0) i2.push(c, c + 1, c + 2, c, c + 2, c + 3); else i2.push(c, c + 2, c + 1, c, c + 3, c + 2); c += 4;
+    }
+  }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p2), 3)); o.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(n2), 4, true)); o.setAttribute('aS', new THREE.BufferAttribute(new Uint8Array(a2), 4, false)); o.setIndex(new THREE.BufferAttribute(c > 65535 ? new Uint32Array(i2) : new Uint16Array(i2), 1)); return o;
+}
 // 遠くに置く廃墟: 粗い形を1枚にまとめて返す
 let plain = false;   // true なら、中の面をさらに省く（巨大廃墟を遠くから見る時）
 export function farGeometry(cells, far) {
   plain = !!far;  at = (a, b, c) => cells.at(a, b, c); nv = ni = 0; let first = true;
   for (let x = 0; x < NX; x += CX) for (let y = 0; y < NY; y += CY) for (let z = 0; z < NZ; z += CZ) { const L = []; for (let b = y; b < y + CY; b++) for (let c = z; c < z + CZ; c++) for (let a = x; a < x + CX; a++) { const i = cells.grid[idx(a, b, c)]; if (i >= 0) L.push(i); } if (!L.length) continue; const v = nv, e = ni; begin(cells, x, y, z); if (!first) { nv = v; ni = e; } first = false; emit(L, true); }
-  return bake(null, true);
+  return slim(bake(null, true));
 }
 // もっと遠く用: 2x2x2 セルを1つにまとめた、さらに粗い形
 const NX2 = NX / 2, NY2 = NY / 2, NZ2 = NZ / 2, cn = new Uint8Array(NX2 * NY2 * NZ2), cw = new Uint8Array(NX2 * NY2 * NZ2), ci = new Int32Array(NX2 * NY2 * NZ2);
@@ -236,7 +255,7 @@ export function coarseGeometry(Ce) {
       room(4, 6); const q = FACE[d].map(v => { const x = a + v[0], y = b + v[1], z = c + v[2], j = () => 0; return vert(x * 2 * S + OX + j(1), y ? y * 2 * S + j(2) : 0, z * 2 * S + OZ + j(3), n[0], n[1], n[2]); }); tri(q[0], q[1], q[2]); tri(q[0], q[2], q[3]);
     }
   }
-  return bake(null, true);
+  return slim(bake(null, true));
 }
 // 自由な部品（階段・配管など）を同じ素材で作る
 export function build(fn) { nv = ni = 0; fn(); return bake(null, true); }

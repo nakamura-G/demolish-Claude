@@ -116,4 +116,13 @@ window.__g = { Line, SV, Play, UI, Fac, World, SITES, G: Play.G, get C() { retur
 requestAnimationFrame(loop); void look; void camF;
 document.getElementById('verT').textContent = 'Ver ' + document.documentElement.dataset.v;
 on('dbgMega', async roof => { if (busy || (mode !== 'site' && mode !== 'fac')) return; SV.dbgAll = 1; touch(); const id = SITES.length - 1; if (Play.G.id !== id || Play.G.off || mode === 'fac') await goSite(id); if (roof === true) Play.toRoof(); flush(true); });
+// 描画の重さを測る: 今の画面を、種類ごとに外して描き、かかった時間を並べる。readPixels で描き終わるまで待つので、その端末の本当の時間が出る
+on('dbgBench', async () => {
+  if (mode !== 'site' || busy) return; busy = true; const was = manual; manual = true; await wait(300); const gl = renderer.getContext(), px = new Uint8Array(4), pr = renderer.getPixelRatio();
+  const time = async (sh = false) => { const T = []; for (let i = 0; i < 14; i++) { if (i % 7 === 6) await paint(); const t = performance.now(); if (sh) renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (i > 1) T.push(performance.now() - t); } T.sort((a, b) => a - b); return T[T.length >> 1]; };
+  const L = {}, name = o => { const m = Array.isArray(o.material) ? o.material[0] : o.material, k = m.customProgramCacheKey ? String(m.customProgramCacheKey()) : ''; if (o.isSkinnedMesh) return '主人公'; if (k === 'bldfalse2') return '遠くの建物'; if (k.startsWith('bld')) return '目の前の建物'; if (k === 'gland' || k === 'gpatch' || k === 'groad' || k === 'gpads') return '地面と道'; if (k === 'town') return '背景の街'; if (k === 'weed') return '草'; if (o.isInstancedMesh && m.isShaderMaterial && o.renderOrder === 4) return '木'; if (m.isShaderMaterial) return '空・水・粉塵'; if (k.startsWith('gear')) return '機械と小物'; return 'そのほか'; };
+  scene.traverseVisible(o => { if (o.isMesh || o.isPoints || o.isLine) (L[name(o)] ||= []).push(o); }); const out = [], base = await time(), tri = renderer.info.render.triangles, call = renderer.info.render.calls, sh = await time(true); renderer.setPixelRatio(pr / 2); const half = await time(); renderer.setPixelRatio(pr);
+  for (const k in L) { for (const o of L[k]) o.visible = false; out.push([base - await time(), k]); for (const o of L[k]) o.visible = true; } out.sort((a, b) => b[0] - a[0]); manual = was; busy = false; last = 0; resize();
+  UI.bench([`描画 ${base.toFixed(1)}ミリ秒（影も描く時 ${sh.toFixed(1)}、画素を4分の1にすると ${half.toFixed(1)}）`, `計算 ${Q.cpu.toFixed(1)}　細かさ ${pr.toFixed(2)}　三角形 ${Math.round(tri / 1000)}千　命令 ${call}`, ...out.map(([t, k]) => `${k}　${t.toFixed(1)}`)]);
+});
 on('dbgNext', () => { if (mode !== 'site' || busy || Play.G.done) { emit('say', '敷地の中で押すと、その敷地を片付けます', 3); return; } Play.clearNow(); });

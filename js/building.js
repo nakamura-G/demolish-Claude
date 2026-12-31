@@ -9,6 +9,8 @@ const HP = [0, 1, 1, 1, 1, 0.05, 1, 1, 1, 1];
 const SINK = 24;   // これ以上の数の塊は、沈んでまた立つ
 // 薄くする面（thin）をどれだけ内側へ寄せるか（セルに対する割合）
 export const INS = [0, .38, 0, .42, .28, 0, .3, .5, .28, .66];
+// 面が引っこむ量。両側から引っこむ仕切り壁は、表と裏が同じ面に重なる（ちらついて黒い市松に見える）ので、必ず厚みを残す。d は向きの印(1,2 / 4,8 / 16,32)
+export const insOf = (type, thin, d) => { const o = d & 21 ? d << 1 : d >> 1; return thin & o ? Math.min(INS[type], .4) : INS[type]; };
 export const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 export const idx = (a, b, c) => a + NX * (c + NZ * b);
 
@@ -38,7 +40,7 @@ export class Cells {
     this.grid[k] = i; this.gx[i] = a; this.gy[i] = b; this.gz[i] = c;
     this.type[i] = type; this.hp[i] = HP[type]; this.state[i] = 1; this.bld[i] = bld; this.ext[i] = ext;
     this.thin[i] = thin; this.skin[i] = skin; this.orig[i] = 0; this.dn[i] = 0;
-    const t = INS[type] * S, v = (p, n) => [(S - (thin & p ? t : 0) - (thin & n ? t : 0)) / 2, ((thin & n ? t : 0) - (thin & p ? t : 0)) / 2];
+    const v = (p, n) => { const t = insOf(type, thin, p) * S; return [(S - (thin & p ? t : 0) - (thin & n ? t : 0)) / 2, ((thin & n ? t : 0) - (thin & p ? t : 0)) / 2]; };
     const [hx, dx] = v(1, 2), [hy, dy] = v(4, 8), [hz, dz] = v(16, 32);
     this.x[i] = OX + (a + .5) * S + dx; this.y[i] = (b + .5) * S + dy; this.z[i] = OZ + (c + .5) * S + dz; this.hx[i] = hx; this.hy[i] = hy; this.hz[i] = hz;
     this.standing++;

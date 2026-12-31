@@ -2,7 +2,7 @@
 // 「主塔 階段」の看板だけが、どこに居ても宝箱へ続く階段のほうを指す。ほかは昔の暮らしの名残で、道案内はしない（紛れ込ませるため。作者の指定）。
 import * as THREE from 'three';
 import { NY, S, OX, OZ } from './physics.js';
-import { T, INS } from './building.js';
+import { T, insOf } from './building.js';
 import { noise, rng } from './ruins.js';
 import { skyLit } from './looks.js';
 
@@ -14,7 +14,7 @@ const TALL = [['月見石鹸', '#27466a', '#e6d9a8', 1, 'moon'], ['缶詰', '#8c
 const RECT = [...GUIDE, ...WIDE].map((_, i) => [(i % 4) * 256, (i / 4 | 0) * 128, 256, 128]).concat(TALL.map((_, i) => [i * 128, 640, 128, 192])), NG = GUIDE.length, NW = WIDE.length;
 
 // 壁の面の位置。mesh.js が描く面と同じ決まり（薄い壁は INS だけ引っこむ）
-const bit = n => n[0] > 0 ? 1 : n[0] < 0 ? 2 : n[1] > 0 ? 16 : 32, inset = (C, i, n) => C.thin[i] & bit(n) ? INS[C.type[i]] * S : 0;
+const bit = n => n[0] > 0 ? 1 : n[0] < 0 ? 2 : n[1] > 0 ? 16 : 32, inset = (C, i, n) => C.thin[i] & bit(n) ? insOf(C.type[i], C.thin[i], bit(n)) * S : 0;
 const flat = (C, i, n) => { if (C.orig[i] & bit(n)) return false; for (const s of [-1, 1]) { const j = C.at(C.gx[i] + n[1] * s, C.gy[i], C.gz[i] + n[0] * s); if (j < 0 || C.type[j] === T.WIN || C.orig[j] & bit(n) || Math.abs(inset(C, j, n) - inset(C, i, n)) > .001) return false; } return true; };
 
 let tex = null;

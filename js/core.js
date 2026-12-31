@@ -21,7 +21,7 @@ scene.environment = AS.env; scene.environmentIntensity = 1.5;
 const sun = new THREE.DirectionalLight(0xffecd2, 3.7); sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -29, right: 27, top: 30, bottom: -26, near: 2, far: 100 }); sun.target.position.set(0, 0, 0); sun.position.set(-23.1, 25.3, 11); sun.target.updateMatrixWorld();   // 影の範囲。敷地では動かさず、道の上では重機に合わせて動かす
 sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalBias = .03; sun.shadow.radius = 2.2; scene.add(sun, sun.target); export function sunAt(x, z) { if (sun.target.position.x === x && sun.target.position.z === z) return; sun.target.position.set(x, 0, z); sun.position.set(x - 23.1, 25.3, z + 11); sun.target.updateMatrixWorld(); renderer.shadowMap.needsUpdate = true; }
-export const M = makeMaterials(), aoSky = new Sky(), stage = new Stage(scene, M, AS), dust = new Dust(scene, 260), chips = new Chips(scene, 520), snd = new Sound(); export { aoSky as sky };
+export const M = makeMaterials(), aoSky = (M.human = AS.human, new Sky()), stage = new Stage(scene, M, AS), dust = new Dust(scene, 260), chips = new Chips(scene, 520), snd = new Sound(); export { aoSky as sky };
 
 // ---------- 視点 ----------
 export const view = { yaw: 0, zoom: clamp(+store.get('kaitai2.zoom') || 1, .25, 1.6), pitch: .56, base: .56, tilt: 0, sh: [0, 0], shK: '', u: 1, floor: null, glide: 0, w: 1, h: 1, shake: 1, trauma: 0, dist: 40 }, camF = new THREE.Vector3(1e9, 0, 0); const camV = new THREE.Vector3();

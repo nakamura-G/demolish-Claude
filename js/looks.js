@@ -1,6 +1,7 @@
 // 質感。実物を撮影した素材(assets/)を1つの配列テクスチャにまとめ、全部の物に同じ仕組みで貼る。
 import * as THREE from 'three';
 import { GLTFLoader } from '../lib/GLTFLoader.js';
+import { prepare } from './human.js';
 import { mergeGeometries, mergeVertices } from '../lib/BufferGeometryUtils.js';
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 
@@ -51,7 +52,7 @@ export async function loadAssets(renderer, progress) {
   { const t = U.tDome.value = new THREE.Texture(await bitmap('sky.webp')); t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; tick(); }
   const models = {}, gltf = new GLTFLoader();
   await Promise.all(['aircon'].map(async n => { models[n] = (await gltf.loadAsync(new URL(n + '.glb', base).href)).scene; models[n].traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; skyLit(o.material); } }); tick(); }));
-  return { env: U.env, models };
+  const human = prepare(await gltf.loadAsync(new URL('worker.glb', base).href), skyLit); return { env: U.env, models, human };
 }
 
 // ---- 奥まった所が暗くなる環境光。0.6mの格子に「上からどれだけ光が届くか」を持つ ----

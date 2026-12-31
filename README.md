@@ -18,4 +18,5 @@
 ## 素材（すべて CC0）
 - Poly Haven：worn_mossy_plasterwall, cracked_concrete_wall, dirty_concrete, gravel_embedded_concrete, red_bricks_04, damaged_plaster, dirt, concrete_debris, rubble, rust_coarse_01, peeling_painted_wall, rough_concrete, old_planks_02, brown_planks_09 ／ モデル exterior_aircon_unit ／ 空と環境光 kloofendal_48d_partly_cloudy_puresky
 - ambientCG：PaintedMetal001, PaintedMetal006, Metal005, Metal025, CorrugatedSteel003, CorrugatedSteel005, RoofingTiles013A, Asphalt022, Grass004
-- 建物・重機・工場・人・音は、すべてこのゲームのために作ったもの（3D形状は `js/`、音はその場で合成）
+- 主人公と大槌の3Dモデル（`assets/worker.glb`）は nakamura-G が制作
+- 建物・重機・工場・音は、すべてこのゲームのために作ったもの（3D形状は `js/`、音はその場で合成）

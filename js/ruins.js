@@ -1,4 +1,4 @@
-// 廃墟の設計。古びてはいるが、壊す前は欠けのない建物を組む。
+// 廃墟の設計。古びてはいるが、壊す前は欠けのない建物を組む。欠けた姿にするのは、奥の巨大廃墟だけ（作者の指定）。
 import { S, NX, NY, NZ, OX, OZ } from './physics.js';
 import { T, idx, DIR } from './building.js';
 import { SKIN } from './looks.js';
@@ -14,6 +14,10 @@ export function noise(x, y, z, s = 1) {
   return l(l(l(q(0, 0, 0), q(1, 0, 0), f), l(q(0, 1, 0), q(1, 1, 0), f), g), l(l(q(0, 0, 1), q(1, 0, 1), f), l(q(0, 1, 1), q(1, 1, 1), f), g), h) * 2 - 1;
 }
 
+const rough = (x, y, z, s) => noise(x * .22, y * .22, z * .22, s) * 1.7 + noise(x * .6, y * .6, z * .6, s + 5) * .9;
+// 欠け方の強さ。壁や窓は落ちやすく、床・柱は残って突き出す
+const KEEP = { [T.WALL]: -.2, [T.BRICK]: .1, [T.WOOD]: 0, [T.SHEET]: -.6, [T.ROOF]: .2, [T.SLAB]: 1.3, [T.COL]: 2.9, [T.STEEL]: 4.2, [T.WIN]: -1.4 };
+
 export class Plan {
   constructor() { const n = NX * NY * NZ; this.t = new Uint8Array(n); this.e = new Uint8Array(n); this.h = new Uint8Array(n); this.s = new Uint8Array(n); this.b = new Uint8Array(n); this.reset(); }
   reset() { this.ox = 0; this.x0 = 0; this.x1 = NX; this.t.fill(0); this.blds = []; this.hold = []; this.decor = []; this.bi = 0; }
@@ -21,10 +25,15 @@ export class Plan {
   put(a, b, c, t, e = 0, h = 0, s = 0) { if (a < this.x0 || a >= this.x1 || a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ) return; const k = idx(a, b, c); if (this.t[k] && this.b[k] !== this.bi) return; for (const q of this.hold) if (a >= q[0] && c >= q[1] && a < q[2] && c < q[3] && b < q[4] && q[5] !== this.bi) return; this.t[k] = t; this.e[k] = e; this.h[k] = h; this.s[k] = s; this.b[k] = this.bi; }
   del(a, b, c) { if (a >= 0 && b >= 0 && c >= 0 && a < NX && b < NY && c < NZ) this.t[idx(a, b, c)] = 0; }
   at(a, b, c) { return a < 0 || b < 0 || c < 0 || a >= NX || b >= NY || c >= NZ ? 0 : this.t[idx(a, b, c)]; }
+  // 欠けさせる（巨大廃墟だけ）。cut は「正なら無い」を返す関数。plane=斜めに切る、bite=かたまりでえぐる
+  cut(f) { const B = this.blds[this.bi]; (B.cuts = B.cuts || []).push(f); }
+  plane(x, y, z, nx, ny, nz, amp = 1, sd = 1) { const l = Math.hypot(nx, ny, nz), ox = this.ox; this.cut((a, b, c) => ((a - x) * nx + (b - y) * ny + (c - z) * nz) / l + rough(a + ox, b, c, sd) * amp); }
+  bite(x, y, z, rx, ry, rz, amp = 1, sd = 1) { const m = Math.min(rx, ry, rz), ox = this.ox; this.cut((a, b, c) => (1 - Math.hypot((a - x) / rx, (b - y) / ry, (c - z) / rz)) * m + rough(a + ox, b, c, sd) * amp); }
   // 設計図をセルに写す。どの建物も、壊す前は欠けのない姿で始まる（作者の指定。2.21 から）
   commit(C) {
     C.blds = this.blds; for (let b = 0; b < NY; b++) for (let c = 0; c < NZ; c++) for (let a = this.x0; a < this.x1; a++) { const k = idx(a, b, c); if (this.t[k]) C.add(a, b, c, this.t[k], this.b[k], this.e[k], this.h[k], this.s[k]); }
-    C.seal(); C.finish(); C.prune(); C.finish(); C.stairs = layStairs(C, this.blds, this.u || 1); if (C.stairs.length) { C.finish(); C.prune(); C.finish(); }
+    C.seal(); for (let i = 0; i < C.n; i++) { const L = C.blds[C.bld[i]].cuts; if (!L) continue; let v = -99; for (const f of L) v = Math.max(v, f(C.gx[i], C.gy[i], C.gz[i])); if (v > KEEP[C.type[i]] + (C.type[i] === T.COL ? h3(C.gx[i], 0, C.gz[i], 3) * 3 - 1 : 0)) C.drop(i); }
+    C.finish(); C.prune(); C.finish(); C.stairs = layStairs(C, this.blds, this.u || 1); if (C.stairs.length) { C.finish(); C.prune(); C.finish(); }
   }
 }
 

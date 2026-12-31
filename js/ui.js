@@ -15,27 +15,27 @@ export const open_ = () => !sheet.hidden || !panel.hidden;
 export function say(t, s = 5) { const h = $('hint'); h.innerHTML = t.replace(/[^、。]+[、。]?/g, m => `<span>${m}</span>`); h.classList.add('on'); hintT = s; }
 on('say', say);
 
-// ---------- 次の目標: いま買える、いちばん安い「まだ持っていない物」----------
-export function nextGoal() {
-  const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ name: t.name, price: t.price, kind: 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (g.id !== 'auto' || clears) && (!g.line || (gear('snow') && !n))) c.push({ name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], kind: 'gear' }); }
-  c.sort((a, b) => a.price - b.price); return c[0] || null;
+// ---------- 買える金額になった時の知らせ。品物ごとに1回だけ（SV.told に覚える） ----------
+const canBuy = () => { const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ id: t.id, name: t.name, price: t.price, tab: t.tab || 'tool', im: img(t.id) }); const clears = Object.values(SV.lots).some(l => l.st !== 'ruin'); for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (g.id !== 'auto' || clears) && (!g.line || gear('snow'))) c.push({ id: g.id + n, name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], tab: g.tab || 'gear', im: `assets/${g.line ? 'l' : 'm'}_${g.id}.webp` }); } return c.filter(q => q.price <= SV.yen); };
+let toastT = 0, toastTab = 'tool';
+function notice() {   // 一度に何個も買えるようになったら、いちばん高い物だけを知らせる
+  const c = canBuy(), T = SV.told || (SV.told = {}), n = c.filter(q => !T[q.id]); $('shopB').classList.toggle('new', c.length > 0); if (!n.length || toastT > 0 || $('play').hidden || !sheet.hidden || !$('panel').hidden || !$('title').hidden) return;
+  for (const q of n) T[q.id] = 1; touch(); const q = n.sort((a, b) => b.price - a.price)[0]; toastTab = q.tab; $('goalI').src = q.im; $('goalN').textContent = q.name; $('goal').hidden = false; requestAnimationFrame(() => $('goal').classList.add('on')); toastT = 5; snd.coin(5);
 }
-export function goal() {
-  const g = nextGoal(), b = $('goal'); if (!g) { b.hidden = true; return; } b.hidden = false; const ok = SV.yen >= g.price; b.classList.toggle('ok', ok); $('goalT').textContent = ok ? '買えます' : '次の目標'; $('goalR').textContent = yenS(g.price); $('goalN').textContent = g.name; $('goalB').style.width = clamp(SV.yen / g.price * 100, 0, 100) + '%'; $('shopB').classList.toggle('new', ok);
-}
-$('goal').onclick = () => { snd.tick(); shop(); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('gear').onclick = () => { snd.tick(); settings(); };
+function hideToast() { toastT = 0; $('goal').classList.remove('on'); setTimeout(() => { if (toastT <= 0) $('goal').hidden = true; }, 300); }
+$('goal').onclick = () => { snd.start(); snd.tick(); hideToast(); shop(toastTab); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('gear').onclick = () => { snd.tick(); settings(); };
 
 // ---------- 毎コマの表示 ----------
 const pop = $('pop'); let popShow = 0;
 export function frame(dt) {
-  shown += (SV.yen - shown) * Math.min(1, dt * 9); if (Math.abs(SV.yen - shown) < 1 + SV.yen * 1e-6) shown = SV.yen; $('yen').textContent = SV.yen >= 1e8 ? yenS(shown) : yen(shown); if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on');
+  shown += (SV.yen - shown) * Math.min(1, dt * 9); if (Math.abs(SV.yen - shown) < 1 + SV.yen * 1e-6) shown = SV.yen; $('yen').textContent = SV.yen >= 1e8 ? yenS(shown) : yen(shown); if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on'); if (toastT > 0 && (toastT -= dt) <= 0) hideToast();
   const G = Play.G; if (G.on && G.popT > 0) { const b = bulk(G.popN); pop.textContent = '+' + yen(G.popYen) + (b ? `　まとめ +${Math.round(b * 100)}%` : ''); pop.style.opacity = Math.min(1, G.popT * 3); popShow = 1; } else if (popShow) { pop.style.opacity = 0; popShow = 0; }
   if (G.on) { const g = document.body.className ? null : Play.guideTo(), w = $('way'); if (g) { w.style.transform = `translate(${((g.x * .5 + .5) * view.w - g.x * 50 - 34).toFixed(0)}px,${((.5 - g.y * .5) * view.h + (g.y > 0 ? 130 : 270) * g.y - 14).toFixed(0)}px)`; $('wayA').style.transform = `rotate(${Math.atan2(-g.y * view.h, g.x * view.w)}rad)`; $('wayT').textContent = g.name; } w.hidden = !g; w.classList.toggle('here', !!g && !!g.here); }
 }
 export const moving = () => shown !== SV.yen;
 const act = $('act');
 export function hud() {   // 0.2秒ごと
-  goal(); const G = Play.G; if (!G.on) return; const l = SITES[G.id], bs = l.mega ? Play.boss() : 0, p = l.mega ? bs : G.done ? 1 : G.prog; $('siteN').textContent = G.off ? '道の上' : l.name; $('prog').hidden = G.off || (G.done && !(l.mega && bs < 1)); $('buildB').hidden = !(G.off || G.done) || lotOf(0).st === 'ruin'; $('buildT').textContent = Fac.built() ? '工場をいじる' : '工場を建てる'; $('bar').style.width = (p * 100).toFixed(1) + '%'; $('pct').textContent = Math.floor(p * 100) + '%';
+  notice(); const G = Play.G; if (!G.on) return; const l = SITES[G.id], bs = l.mega ? Play.boss() : 0, p = l.mega ? bs : G.done ? 1 : G.prog; $('siteN').textContent = G.off ? '道の上' : l.name; $('prog').hidden = G.off || (G.done && !(l.mega && bs < 1)); $('buildB').hidden = !(G.off || G.done) || lotOf(0).st === 'ruin'; $('buildT').textContent = Fac.built() ? '工場をいじる' : '工場を建てる'; $('bar').style.width = (p * 100).toFixed(1) + '%'; $('pct').textContent = Math.floor(p * 100) + '%';
   const e = Play.ex, n = G.load.n, k = e.kind; $('lineB').hidden = G.off || G.done; act.hidden = k === 'doz' || k === 'crn' || G.off || G.done; { const dr = k === 'man' && e.tool === 'drill' && !e.push; $('arm').hidden = G.off || G.done || !(k === 'exc' || k === 'crn' || dr); $('pad').textContent = dr ? '砕く' : 'アーム'; } if (e.hands && e.held) { const ok = Play.canDump(), h = e.num || n; act.classList.toggle('full', ok); act.classList.toggle('far', false); act.classList.toggle('hot', ok); $('actT').textContent = ok ? '投入' : 'おろす'; $('actN').textContent = h + '/' + e.cap; act.style.setProperty('--f', clamp(h / e.cap, 0, 1)); return; } if (k === 'tank') { $('actT').textContent = '発砲'; $('actN').textContent = ''; act.className = 'hot'; act.style.setProperty('--f', 0); return; } if (k === 'man') { $('actT').textContent = !e.push ? '運ぶ' : e.tool === 'drill' ? '砕く' : '壊す'; $('actN').textContent = n ? n + '個' : ''; act.className = ''; act.style.setProperty('--f', 0); return; }
   if (k === 'car') { const ok = Play.canDump(), full = n >= e.cap; act.classList.toggle('full', ok && n > 0); act.classList.toggle('far', false); act.classList.toggle('hot', ok && n > 0); $('actT').textContent = ok ? '投入' : full ? '満載' : 'おろす'; $('actN').textContent = n + '/' + e.cap; act.style.setProperty('--f', clamp(n / e.cap, 0, 1)); return; }
   const closed = e.mode !== 'open', ok = Play.canDump(), dump = (closed && ok) || (k === 'ldr' && ok && n > 3); act.classList.toggle('full', dump); act.classList.toggle('far', closed && !ok); $('actT').textContent = dump ? '投入' : closed ? 'おろす' : 'すくう'; $('actN').textContent = n ? n + '個' : ''; act.style.setProperty('--f', clamp(n / Play.fillOf(e), 0, 1)); act.classList.toggle('hot', !closed && !dump && n > Play.fillOf(e) * .5);
@@ -62,13 +62,13 @@ export function shop(t) {
 }
 sheet.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset; snd.start();
-  if ('x' in d) { snd.tick(); sheet.hidden = true; goal(); return; } if (d.tab) { snd.tick(); shop(d.tab); return; }
+  if ('x' in d) { snd.tick(); sheet.hidden = true; return; } if (d.tab) { snd.tick(); shop(d.tab); return; }
   if (d.buy) { if (buyTool(d.buy)) { snd.buy(); buzz(30); sheet.hidden = true; if (Play.G.on) { Play.setTool(d.buy); say(`<b>${TOOL[d.buy].name}</b>が届きました。${TOOL[d.buy].feel}`, 6); } else SV.tool = d.buy; emit('bought', d.buy); } else poor(TOOL[d.buy].price); return; }
   if (d.gear) { if (buyGear(d.gear)) { snd.buy(); shop(); } else poor(GEAR.find(g => g.id === d.gear).price[gear(d.gear)]); return; }
   if (d.use) { sheet.hidden = true; if (Play.G.on) Play.setTool(d.use); return; }
 });
 // メニューの外側をタップしたら閉じる。押し始めも離した所も外側の時だけ（つまみを外まで引っぱった時や、開いた直後の連打では閉じない）
-for (const el of [sheet, panel]) { let at = 0, down = null; new MutationObserver(() => { if (!el.hidden) at = performance.now(); }).observe(el, { attributes: true, attributeFilter: ['hidden'] }); el.addEventListener('pointerdown', e => { down = performance.now() - at > 450 ? e.target : null; }); el.addEventListener('click', e => { if (e.target !== el || down !== el) return; snd.tick(); el.hidden = true; if (el === sheet) goal(); }); }
+for (const el of [sheet, panel]) { let at = 0, down = null; new MutationObserver(() => { if (!el.hidden) at = performance.now(); }).observe(el, { attributes: true, attributeFilter: ['hidden'] }); el.addEventListener('pointerdown', e => { down = performance.now() - at > 450 ? e.target : null; }); el.addEventListener('click', e => { if (e.target !== el || down !== el) return; snd.tick(); el.hidden = true; }); }
 function poor(p) { snd.impact(.3); say(`あと <b>${yenS(p - SV.yen)}</b> 足りません`, 2.5); $('hint').style.zIndex = 9; }
 
 // ---------- 見渡す画面の札と、敷地の案内 ----------

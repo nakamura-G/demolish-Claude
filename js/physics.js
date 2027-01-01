@@ -31,10 +31,10 @@ export const BUCKET = makeBucket({ pts: [[0, 0.11], [0.63, 0.05], [1.21, -0.46],
 export const LOADER = makeBucket({ pts: [[2.05, -.43], [.36, -.45], [-.12, -.18], [-.2, .48], [.06, 1.1], [.72, 1.36]], hw: 2.1, cx: .8, cy: .33, sg: -1, carry: .25, heap: .32, dump: -.25, cap: 300, up: .45, grip: true });
 
 // 大きさを変えたバケット（cap は入る個数の目安。破片の大きさは変わらないので体積で増える）
-export const scaleBucket = (B, k, kw = 1) => makeBucket({ ...B, base: B, pts: B.pts.map(p => [p[0] * k, p[1] * k]), hw: B.hw * k * kw, cx: B.cx * k, cy: B.cy * k, up: Math.max(.45, B.up * k), cap: Math.max(8, Math.round(B.cap * k ** 2.7 * kw)) });
+export const scaleBucket = (B, k, kw = 1) => makeBucket({ ...B, base: B, pts: B.pts.map(p => [p[0] * k, p[1] * k]), hw: B.hw * k * kw, cx: B.cx * k, cy: B.cy * k, up: Math.max(.45, B.up * k), guard: B.guard ? B.guard * k : 0, cap: Math.max(8, Math.round(B.cap * k ** 2.7 * kw)) });
 // 押し板（底板がないので、穴の上まで押せば落ちる）。運べる量は cap でなく板の大きさで決まる
 export const CART = makeBucket({ pts: [[1.12, 0], [.05, 0], [-.04, .22], [0, .62], [.12, .78]], hw: .95, cx: .48, cy: .34, sg: -1, carry: 9, heap: 9, dump: -9, cap: 10, up: .4, grip: true, bare: true });
-export const BLADE = makeBucket({ pts: [[1.25, -.0], [.1, 0], [-.12, .45], [-.05, 1.05], [.22, 1.5]], hw: 2.4, cx: .5, cy: .7, sg: -1, carry: 9, heap: 9, dump: -9, cap: 240, up: .6, grip: true, bare: true });
+export const BLADE = makeBucket({ pts: [[1.25, -.0], [.1, 0], [-.12, .45], [-.05, 1.05], [.22, 1.5], [.72, 2.15]], hw: 2.4, cx: .5, cy: 1, sg: -1, carry: 9, heap: 9, dump: -9, cap: 240, up: .6, grip: true, bare: true, guard: 1.3 });
 
 export function makePose() {
   return { x: 0, y: 5, z: 0, yaw: 0, c: 0, dx: 1, dz: 0, sx: 0, sz: 1, cc: 1, sc: 0 };
@@ -250,6 +250,10 @@ export class Debris {
     const rx = this.x[i] - P.x, ry = this.y[i] - P.y, rz = this.z[i] - P.z;
     const a = rx * P.dx + rz * P.dz, w = rx * P.sx + rz * P.sz;
     const u = a * P.cc - ry * P.sc, v = a * P.sc + ry * P.cc;
+    if (B.guard && !mine) {   // 押し板より高く積もった山。板の上を越えて後ろへ落ちないように前へ返す
+      const t = B.pts[B.n - 1], top = t[1], g = B.guard, lim = t[0] + r * 1.05;
+      if (v > top - .1 && v < top + g && u < lim && u > lim - .9 * (g / 1.3) - r * .5 && Math.abs(w) < B.hw + r * .3) { const k = Math.min(lim - u, .09); this.x[i] += P.dx * k; this.z[i] += P.dz * k; this.touch[i] = 1; const s = Math.hypot(P.x - Q.x, P.z - Q.z) * 120; this.drive[i] = Math.max(this.drive[i], s > 14 ? 14 : s); return; }
+    }
     const hu = u - B.cx, hv = v - B.cy, R = B.rad + r;
     const n = B.n, m = n - 1;
     if (hu * hu + hv * hv > R * R || w > B.hw + r || w < -B.hw - r) { if (mine) this.inB[i] = 0; if (C > B.heap || B.swing) this.heap(i, P, Q, u, v, w, B); return; }

@@ -9,7 +9,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { while (a > M
 export const BEDS = {
   rear: { x: 1.75, y: .62, L: 1.6, W: 1.0, H: .34, cap: 20, R: 1.7, rate: 26, hx: 1.0, hz: .6, body: [[1.05, .62], [.2, .4]] },
   crawl: { x: 1.6, y: .82, L: 2.3, W: 1.45, H: .5, cap: 60, R: 2.2, rate: 60, hx: 1.6, hz: .85, body: [[.8, .92], [-.8, .92]] },
-  vac: { x: 2.6, y: 1.0, L: 2.4, W: 1.3, H: 1, cap: 110, R: 4.6, rate: 110, hx: 2.1, hz: 1.0, body: [[1.0, 1.1], [-1.0, 1.1]], tank: true, small: .3 },
+  vac: { x: 2.6, y: 1.0, L: 2.4, W: 1.3, H: 1, cap: 110, R: 4.6, rate: 110, hx: 2.1, hz: 1.0, body: [[1.0, 1.1], [-1.0, 1.1]], tank: true },
 };
 export class Carrier {
   constructor(M, o) {

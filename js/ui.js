@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { $, view, snd, Q, clamp, buzz, camera } from './core.js';
 import { SV, on, emit, has, gear, buyTool, buyGear, lotOf, touch, restart } from './state.js';
-import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, yen, yenS, ton, bulk } from './data.js';
+import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, yen, yenS, ton } from './data.js';
 import { SITES } from './sites.js';
 import * as World from './world.js';
 import * as Fac from './factory.js';
@@ -30,10 +30,23 @@ let rung = -1, yen0 = 0; $('goal').addEventListener('animationend', () => $('goa
 $('goal').onclick = () => { snd.start(); snd.tick(); const g = nextGoal(); shop(g ? g.tab : undefined); if (g) spot(g.id); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('gear').onclick = () => { snd.tick(); settings(); };
 
 // ---------- 毎コマの表示 ----------
-const pop = $('pop'); let popShow = 0;
+// 増えた額を、入れた回収口の上に出す。数字は速く回って合計に追いつき、止まった所で一度だけ弾む
+const gains = [], gv = new THREE.Vector3();
+function income(dt) {
+  let k = 0; if (Play.G.on) for (const [key, p] of Play.pops) {
+    p.t += dt; const left = p.y - p.s; p.s += Math.min(left, Math.max(left * 5, p.y * .9) * dt); if (p.y - p.s < .5) p.s = p.y;
+    if (p.s < p.y) { p.q = 0; p.hit = 0; } else p.q = (p.q || 0) + dt; if (!p.hit && p.q > .05 && p.t > .3) { p.hit = 1; p.q = .05; } if (p.hit && !p.rang && p.n > 12 && p.t > .7) { p.rang = 1; snd.register(); }
+    const T = p.q; if (p.t > 1.5 && T > 1.3) { Play.pops.delete(key); continue; }
+    const a = p.at, pit = a.px === undefined, x = pit ? a.x : a.px, z = pit ? a.z : a.pz, far = pit && a.dist(Play.ex.x, Play.ex.z) > 9, h = pit ? 1.9 : 3.4; gv.set(x, h * Play.hf(), z).project(camera); let X = (gv.x + 1) / 2 * view.w, Y = (1 - gv.y) / 2 * view.h; const back = gv.z > 1, out = back || X < -20 || X > view.w + 20 || Y < -20 || Y > view.h + 20; if (out && (far || !pit)) continue;   // 遠くで自動で増えた分は、見えている時だけ出す
+    if (back) { X = view.w - X; Y = view.h * .66; }
+    const e = gains[k] || (gains[k] = $('pops').appendChild(document.createElement('div'))); k++; const tx = '+' + (p.y >= 1e9 ? yenS(p.s) : yen(p.s)), W = tx.length * 9.5 + 14, low = view.h < 480; X = clamp(X, W + (low ? 60 : 0), view.w - W - (low ? 60 : 0)); Y = clamp(Y, low ? 74 : 150, view.h * (low ? .72 : .64));
+    const o = clamp((1.3 - T) * 4, 0, 1); e.textContent = tx; e.style.opacity = p.s < p.y || p.t < 1.2 ? 1 : o; e.style.transform = `translate(${X.toFixed(1)}px,${(Y - (1 - o) * 22).toFixed(1)}px) translate(-50%,-50%) scale(${(p.hit ? 1 + .28 * Math.max(0, 1 - T * 5) : 1 + .05 * Math.sin(p.t * 40)).toFixed(3)})`;
+  }
+  for (; k < gains.length; k++) if (gains[k].style.opacity !== '0') gains[k].style.opacity = 0;
+}
 export function frame(dt) {
   shown += (SV.yen - shown) * Math.min(1, dt * 9); if (Math.abs(SV.yen - shown) < 1 + SV.yen * 1e-6) shown = SV.yen; $('yen').textContent = SV.yen >= 1e8 ? yenS(shown) : yen(shown); if (hintT > 0 && (hintT -= dt) <= 0) $('hint').classList.remove('on');
-  const G = Play.G; if (G.on && G.popT > 0) { const b = bulk(G.popN); pop.textContent = '+' + yen(G.popYen) + (b ? `　まとめ +${Math.round(b * 100)}%` : ''); pop.style.opacity = Math.min(1, G.popT * 3); popShow = 1; } else if (popShow) { pop.style.opacity = 0; popShow = 0; }
+  const G = Play.G; income(dt);
   if (G.on) { const g = document.body.className ? null : Play.guideTo(), w = $('way'); if (g) { w.style.transform = `translate(${((g.x * .5 + .5) * view.w - g.x * 50 - 34).toFixed(0)}px,${((.5 - g.y * .5) * view.h + (g.y > 0 ? 130 : 270) * g.y - 14).toFixed(0)}px)`; $('wayA').style.transform = `rotate(${Math.atan2(-g.y * view.h, g.x * view.w)}rad)`; $('wayT').textContent = g.name; } w.hidden = !g; w.classList.toggle('here', !!g && !!g.here); }
 }
 export const moving = () => shown !== SV.yen;

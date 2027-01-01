@@ -31,7 +31,7 @@ function survey() { shut.fill(0); const C = Play.C; for (let z = 0; z < N; z++) 
 const free = (x, z) => inside(x, z) && !shut[x + z * NS] && !grid[x + z * NS];
 const side = (x, z) => x === NW - 2 ? 0 : z === N - 2 ? 1 : x === 0 ? 2 : z === 0 ? 3 : -1;
 function can(t, x, z) { const F = LINE[t]; if (F.gate) { const q = at(x, z); return !!q && q.t === 'belt'; } for (let a = 0; a < F.s; a++) for (let b = 0; b < F.s; b++) if (!free(x + a, z + b)) return false; return !F.edge || side(x, z) >= 0; }
-function put(t, x, z, r, quiet) { if (LINE[t].gate) { const q = at(x, z); if (q) { r = q.r; drop(q); } } const s = LINE[t].s, e = { t, x, z, r, s, spin: Math.random() * 6 }; if (t === 'crane') Object.assign(e, { yaw: 0, rad: 5, h: 3, s0: 0, T: 0, load: [] }); if (t === 'dump') Object.assign(e, { r: side(x, z), n: 0, st: 'here', T: 0, d: 0 }); for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) grid[x + a + (z + b) * NS] = e; ents.push(e); if (!quiet) changed(); return e; }
+function put(t, x, z, r, quiet) { if (LINE[t].gate) { const q = at(x, z); if (q) { r = q.r; drop(q); } } const s = LINE[t].s, e = { t, x, z, r, s, spin: Math.random() * 6 }; if (t === 'crane') Object.assign(e, { yaw: 0, rad: 5, h: 3, s0: 0, T: 0, load: [] }); if (t === 'dump') Object.assign(e, { r: side(x, z), n: 0, st: 'here', T: 0, d: 0, px: ctr(x, 2), pz: ctr(z, 2) }); for (let a = 0; a < s; a++) for (let b = 0; b < s; b++) grid[x + a + (z + b) * NS] = e; ents.push(e); if (!quiet) changed(); return e; }
 function drop(e) { for (let a = 0; a < e.s; a++) for (let b = 0; b < e.s; b++) grid[e.x + a + (e.z + b) * NS] = null; ents.splice(ents.indexOf(e), 1); if (e.load) for (const f of e.load) letGo(f.i); }
 function changed() { rev++; if (id >= 0) { lotOf(id).line = ents.map(e => [e.t, e.x, e.z, e.r]); touch(); } link(); }
 // どこへ流れるか。回収口・ダンプ積み場まで続いている物だけが動く
@@ -91,7 +91,7 @@ function crane(e, dt, D) {
 }
 // ダンプ積み場: いっぱいになったら走り去り、空で戻ってくる
 function lorry(e, dt, D) {
-  e.q = e.q || []; const cap = 90 * quick(); if (e.st === 'here') { let k = 0; for (const i of new Set(e.q)) { if (!D.alive[i] || ++k > 6) continue; Play.sell(i, 1.3); if (Math.random() < .3) dust.add(D.x[i], .5, D.z[i], 1, .25, 1, 0, .6, 0); Play.eat(i); e.n++; e.act = 1; } if (k) snd.gulp(.2); e.idle = k ? 0 : (e.idle || 0) + dt; if (e.n >= cap || (e.idle > 14 && e.n > 12)) { e.st = 'out'; e.d = 0; e.v = 0; } }
+  e.q = e.q || []; const cap = 90 * quick(); if (e.st === 'here') { let k = 0; for (const i of new Set(e.q)) { if (!D.alive[i] || ++k > 6) continue; Play.sell(i, 1.3, e); if (Math.random() < .3) dust.add(D.x[i], .5, D.z[i], 1, .25, 1, 0, .6, 0); Play.eat(i); e.n++; e.act = 1; } if (k) snd.gulp(.2); e.idle = k ? 0 : (e.idle || 0) + dt; if (e.n >= cap || (e.idle > 14 && e.n > 12)) { e.st = 'out'; e.d = 0; e.v = 0; } }
   else { e.v = Math.min(11, (e.v || 0) + 7 * dt); e.d += e.v * dt; if (e.st === 'out' && e.d > 24) { e.st = 'in'; e.d = 0; e.n = 0; e.v = 9; } else if (e.st === 'in') { const L = 24 - e.d; e.v = Math.min(10, Math.sqrt(Math.max(0, L) * 7) + .3); if (L < .1) { e.st = 'here'; e.idle = 0; } } } e.q.length = 0;
 }
 const on_ = (x, z) => { const e = at(idx(x), idx(z)); return !!e && ((flowing(e) && e.live) || e.t === 'dump'); };

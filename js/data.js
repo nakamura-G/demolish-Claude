@@ -16,7 +16,7 @@ export const TOOLS = [
   { id: 'crawl', name: 'クローラー運搬車', cls: 'car', bed: 'crawl', tab: 'haul', price: 650000, size: 1, speed: 5.4, max: 1.6, feel: '瓦礫の上を、ものともせず進む', text: '履帯で瓦礫の山を踏み越え、積みながら走る。', stat: [0, 4, 4] },
   { id: 'skid', name: 'スキッドステアローダー', cls: 'ldr', skid: true, tab: 'haul', price: 900000, size: .5, nim: 1.5, speed: 7.4, max: 1.05, feel: 'その場でくるりと回る', text: '狭い所へ入り込み、すくって、すぐ引き返す。', stat: [1, 3, 7] },
   { id: 'loader', tab: 'haul', name: 'ホイールローダー', cls: 'ldr', price: 1300000, size: .72, speed: 6.2, max: 1.2, feel: '走るだけで瓦礫が山になる', text: '壊すのは苦手。集めて運ぶ速さは別次元。', stat: [1, 4, 5] },
-  { id: 'vac', name: '吸引車', cls: 'car', bed: 'vac', tab: 'haul', price: 3400000, size: 1.1, speed: 5, max: 1.5, feel: '小さな瓦礫が、管へ吸い込まれる', text: '近づくだけで小石や砂を一気に吸う。大きな塊は吸えない。仕上げに強い。', stat: [0, 6, 3] },
+  { id: 'vac', name: '吸引車', cls: 'car', bed: 'vac', tab: 'haul', price: 3400000, size: 1.1, speed: 5, max: 1.5, feel: '瓦礫が次々と、管へ吸い込まれる', text: '近づくだけで、小石も大きな塊も一気に吸う。仕上げに強い。', stat: [0, 6, 3] },
   { id: 'mid', name: '中型ショベル', cls: 'exc', price: 4200000, size: 1, speed: 4.7, max: 1.42, feel: '壁を部屋ごとえぐり取る', text: '主力機。二階建てなら屋根まで届く。', stat: [5, 4, 3] },
   { id: 'dozer', tab: 'haul', name: 'ブルドーザー', cls: 'doz', price: 9500000, size: 1.1, speed: 5.4, max: 1.35, feel: '山ごと押して穴へ流し込む', text: 'すくわない。敷地の端から端まで、押して押して押し込む。', stat: [1, 6, 4] },
   { id: 'grap', name: 'グラップル付きショベル', cls: 'exc', grab: true, pow: .7, tab: 'haul', price: 7500000, size: 1.05, speed: 5, max: 1.42, feel: '鉄骨も大きな塊も、わしづかみ', text: '「すくう」で周りの瓦礫をまとめてつかむ。壊す力は控えめ。', stat: [3, 6, 4] },
@@ -38,8 +38,6 @@ export const GEAR = [
   { id: 'auto', name: '自動回収車', max: 3, price: [2600000, 14000000, 80000000], text: '人の乗らない小型ローダー。散らばった瓦礫を拾い、回収口か、回収口へつながるコンベアの近い方へ運び続ける。' },
   { id: 'speed', name: 'コンベアの高速化', max: 4, price: [250000, 2200000, 18000000, 150000000], text: '現場に敷いたコンベア・かき込み機・自動グラップルが、すべて速くなる。' },
 ];
-// まとめて運ぶほど高く売れる: 続けて入れた個数 → 上乗せ
-export const BULK = [[10, .05], [30, .1], [80, .2], [200, .35], [450, .5]]; export const bulk = n => { let b = 0; for (const [k, v] of BULK) if (n >= k) b = v; return b; };
 // 現場に敷くラインの設備。price は 2.11 までの保存を精算する時だけ使う（今の値段は GEAR）
 export const LINE = {
   belt: { name: 'コンベア', price: 2500, s: 1, text: '指でなぞって回収口までつなぐ。瓦礫を押し込めば、あとは勝手に運ぶ' },

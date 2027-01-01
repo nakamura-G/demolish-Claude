@@ -14,9 +14,14 @@ export class Pit {
   hole(D, i) { return this.open && Math.abs(D.x[i] - this.x) < this.hx - D.r[i] * .25 && Math.abs(D.z[i] - this.z) < this.hz - D.r[i] * .25; }
   collide(D, i) {
     if (!this.open) return; const dx = D.x[i] - this.x, dz = D.z[i] - this.z, r = D.r[i], ax = Math.abs(dx), az = Math.abs(dz), y = D.y[i]; if (this.guide && this.guide[i]) {   // 回収口の上であけた荷。縁にかかったら中へ寄せる（こぼさない）
-      if (ax > this.hx + 3 || az > this.hz + 3) this.guide[i] = 0; else { const mx = this.hx - .45, mz = this.hz - .45; if (y < 1.6) { if (ax > mx) { D.x[i] -= Math.sign(dx) * Math.min(ax - mx, .05); D.ox[i] = D.x[i]; } if (az > mz) { D.z[i] -= Math.sign(dz) * Math.min(az - mz, .05); D.oz[i] = D.z[i]; } } D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; } }
+      if (ax > this.hx + 3 || az > this.hz + 3) this.guide[i] = 0; else { const mx = this.hx - .45, mz = this.hz - .45, push = this.guide[i] === 2, sp = push ? .022 : .05; if (y < (push ? 5 : 1.6)) { if (ax > mx) { D.x[i] -= Math.sign(dx) * Math.min(ax - mx, sp); D.ox[i] = D.x[i]; } if (az > mz) { D.z[i] -= Math.sign(dz) * Math.min(az - mz, sp); D.oz[i] = D.z[i]; } } D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; } }
     // 右手の送り板。塀との間に押し込まれた瓦礫を、揺すりながら口へ送る（ここは重機が入れない）
     if (dx > this.hx - .2 && az < this.hz + 1.7 && y < r + 1) { const vx = -.03, vz = az > this.hz - .5 ? -Math.sign(dz) * .02 : 0; D.x[i] += vx; D.ox[i] += vx; D.z[i] += vz; D.oz[i] += vz; D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; }
+    // 口の上と縁。積み重なって橋になったり、縁に引っかかったりした瓦礫を眠らせず、滑らせて落とす
+    const ed = Math.max(ax - this.hx, az - this.hz); if (ed < r * .8 && !D.held[i]) {
+      D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4;
+      if (ed > -r * .5) { const k = .016; if (ax - this.hx > -r * .5) { const s = -Math.sign(dx) * k; D.x[i] += s; D.ox[i] += s * .5; } if (az - this.hz > -r * .5) { const s = -Math.sign(dz) * k; D.z[i] += s; D.oz[i] += s * .5; } }
+    }
     if (ax > this.hx || az > this.hz || y > r + .25) return;
     D.still[i] = 0; if (D.loose[i] < 4) D.loose[i] = 4; if (y >= r) return;
     // 斜めの壁に沿って中央へ寄せる。勢いは与えない

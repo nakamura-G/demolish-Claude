@@ -39,7 +39,7 @@ export class Loader {
     if (m > .12) {
       const a = Math.atan2(-input.move.z, input.move.x); let da = wrap(a - this.yaw);
       // 真後ろは、はじめの1秒ほどはバック。倒し続けたら向き直って進む
-      this.rev = Math.abs(da) > (this.rev ? 1.75 : 2.3) && this.revT < (this.o.skid ? 3 : this.mode === 'open' ? 1.2 : .75); if (this.rev) { da = wrap(da + Math.PI); this.revT += dt; } else if (Math.abs(da) < 1.4) this.revT = 0;
+      this.rev = !input.turn && Math.abs(da) > (this.rev ? 1.75 : 2.3) && this.revT < (this.o.skid ? 3 : this.mode === 'open' ? 1.2 : .75); if (this.rev) { da = wrap(da + Math.PI); this.revT += dt; } else if (Math.abs(da) < 1.4) this.revT = 0;
       { const mx = (down ? 2.3 : 3) * (this.o.nim || 1) * Math.min(1, .35 + m), d = Math.abs(da) < .05 ? 0 : da - Math.sign(da) * .05; w = clamp(d * 6.5, -mx, mx); }   // 近づくほどゆっくり回し、行き過ぎさせない。指の細かいぶれには反応しない
       f = .4 + .6 * Math.max(0, Math.cos(da)) ** 2; this.swing = Math.abs(da) > .9;
     }

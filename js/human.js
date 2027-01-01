@@ -4,6 +4,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), Y = V(0, 1, 0), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const NAMES = ['hips', 'spine', 'chest', 'neck', 'head', 'upper_armL', 'forearmL', 'handL', 'upper_armR', 'forearmR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
+// 近い頂点どうしを1つに寄せて、三角形を減らす。作者のモデルは変えず、小さく映る時と影にだけ使う
+function coarse(g, c) {
+  const P = g.attributes.position, N = g.attributes.normal, K = g.attributes.color, J = g.attributes.skinIndex, W = g.attributes.skinWeight, M = new Map(), to = new Int32Array(P.count), rep = [], q = v => Math.round(v / c);
+  for (let i = 0; i < P.count; i++) { let b = 0; for (let k = 1; k < 4; k++) if (W.getComponent(i, k) > W.getComponent(i, b)) b = k; const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), key = [q(P.getX(i)), q(P.getY(i)), q(P.getZ(i)), nx > .3 ? 1 : nx < -.3 ? 2 : 0, ny > .3 ? 1 : ny < -.3 ? 2 : 0, nz > .3 ? 1 : nz < -.3 ? 2 : 0, K.getX(i) * 99 | 0, K.getY(i) * 99 | 0, K.getZ(i) * 99 | 0, J.getComponent(i, b)].join(); let r = M.get(key); if (r === undefined) { M.set(key, r = i); } to[i] = r; }
+  const S = g.index ? g.index.array : null, n = S ? S.length : P.count, I = [], seen = new Set(), cell = i => q(P.getX(i)) + ',' + q(P.getY(i)) + ',' + q(P.getZ(i)); for (let i = 0; i < n; i += 3) { const a = to[S ? S[i] : i], b = to[S ? S[i + 1] : i + 1], d = to[S ? S[i + 2] : i + 2]; const A = cell(a), B = cell(b), D = cell(d); if (A === B || B === D || A === D) continue; I.push(a, b, d); } void rep; void seen;
+  const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(I); return o;
+}
 export const toRig = (v, o = v) => { const x = v.x, z = v.z; return o.set(-z, v.y, x); };
 
 // 部品を1つの形にまとめる（色は頂点に持たせる）。元は材質が26種類で、そのままだと描く回数が多すぎる
@@ -12,17 +19,21 @@ export function prepare(gltf, lit) {
   const B = {}; S.traverse(o => { if (o.isBone) B[o.name] = o; }); const H = S.getObjectByName('Hammer'), mat = lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide })), rest = {}; for (const n of NAMES) { const b = B[n], p = V(), q = Q(), s = V(); b.matrixWorld.decompose(p, q, s); rest[n] = { p, q, y: Y.clone().applyQuaternion(q), l: b.position.clone(), lq: b.quaternion.clone(), up: NAMES.includes(b.parent.name) ? b.parent.name : null }; }
   // 槌: 柄の向き（手元→頭）と、頭の中心。どちらも槌の座標
   const head = V(-.0123, -.2277, .308), tail = V(.0041, .0986, -.1666), dir = head.clone().sub(tail).normalize();
-  return { body: mergeGeometries(body), tool: mergeGeometries(tool), mat, rest, order: skin.skeleton.bones.map(b => b.name), inv: skin.skeleton.boneInverses, head, dir, gripQ: H.quaternion.clone(), gripP: H.position.clone() };
+  const full = mergeGeometries(body); return { lite: coarse(full, .011), shade: coarse(full, .035), body: full, tool: mergeGeometries(tool), mat, rest, order: skin.skeleton.bones.map(b => b.name), inv: skin.skeleton.boneInverses, head, dir, gripQ: H.quaternion.clone(), gripP: H.position.clone() };
 }
 
 const a = V(), b = V(), c = V(), d = V(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), q1 = Q(), q2 = Q(), q3 = Q();
 const frame = (m, y, n) => { a.copy(n).addScaledVector(y, -n.dot(y)); if (a.lengthSq() < 1e-6) a.set(1, 0, 0).addScaledVector(y, -y.x); a.normalize(); b.crossVectors(a, y); return m.makeBasis(a, y, b); };   // y=骨の向き、n=曲がる軸
 const turn = (o, y0, n0, y1, n1) => { q1.setFromRotationMatrix(frame(m1, y0, n0)); q2.setFromRotationMatrix(frame(m2, y1, n1)); return o.copy(q2).multiply(q1.invert()); };
 
+const SHADOW = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 export class Human {
   constructor(H) {
     this.H = H; const root = this.root = new THREE.Group(); root.rotation.y = Math.PI / 2; const B = this.B = {}; for (const n of NAMES) { const o = B[n] = new THREE.Bone(), r = H.rest[n]; o.name = n; o.position.copy(r.l); o.quaternion.copy(r.lq); (r.up ? B[r.up] : root).add(o); }
-    const m = this.mesh = new THREE.SkinnedMesh(H.body, H.mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; root.add(m); root.updateMatrixWorld(true); m.bind(new THREE.Skeleton(H.order.map(n => B[n]), H.inv), new THREE.Matrix4());
+    const m = this.mesh = new THREE.SkinnedMesh(H.body, H.mat); m.receiveShadow = true; m.frustumCulled = false; root.add(m); root.updateMatrixWorld(true); const sk = new THREE.Skeleton(H.order.map(n => B[n]), H.inv); m.bind(sk, new THREE.Matrix4());
+    // 影は粗い形で落とす（ふだんの描画では何も描かない）。大きく映る時だけ、元のモデルの細かさで描く
+    const g = H.shade.clone(), s = new THREE.SkinnedMesh(g, SHADOW), n = g.index.count; g.setDrawRange(0, 0); s.castShadow = true; s.frustumCulled = false; s.onBeforeShadow = () => g.setDrawRange(0, n); s.onAfterShadow = () => g.setDrawRange(0, 0); root.add(s); s.bind(sk, new THREE.Matrix4());
+    const v = V(), w = V(), size = new THREE.Vector2(); m.onBeforeRender = (r, sc, cam) => { if (!cam.isPerspectiveCamera) return; r.getDrawingBufferSize(size); const px = 1.8 * v.setFromMatrixColumn(root.matrixWorld, 1).length() / w.setFromMatrixPosition(root.matrixWorld).distanceTo(cam.position) / Math.tan(cam.fov * Math.PI / 360) / 2 * size.y, k = px > (m.geometry === H.body ? 230 : 260) ? H.body : H.lite; this.want = k; };
     this.tool = new THREE.Mesh(H.tool, H.mat); this.tool.castShadow = this.tool.receiveShadow = true; root.add(this.tool); this.w = {}; for (const n of NAMES) this.w[n] = { p: V(), q: Q() };
     const R = H.rest, seg = (x, y, z) => { const u = R[y].p.clone().sub(R[x].p), v = R[z].p.clone().sub(R[y].p); return { l1: u.length(), l2: v.length(), n: u.clone().cross(v).normalize(), d1: u.normalize(), d2: v.normalize() }; }; this.arm = [seg('upper_armL', 'forearmL', 'handL'), seg('upper_armR', 'forearmR', 'handR')]; this.leg = [seg('thighL', 'shinL', 'footL'), seg('thighR', 'shinR', 'footR')];
     // 握った時の、柄の向きと通る場所（右手の座標。左手は左右を反転）

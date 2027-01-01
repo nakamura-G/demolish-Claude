@@ -16,14 +16,17 @@ let toastN = 0; export function toast(t, sub = '') { const q = $('toast'); q.inn
 export function say(t, s = 5) { const h = $('hint'); h.innerHTML = t.replace(/[^、。]+[、。]?/g, m => `<span>${m}</span>`); h.classList.add('on'); hintT = s; }
 on('say', say);
 
-// ---------- 次の目標: いま買える、いちばん安い「まだ持っていない物」と、そこまでの金額 ----------
+// ---------- 次の目標: 買える物のうちいちばん高い物。何も買えなければ、いちばん安い物とそこまでの金額 ----------
 export function nextGoal() {
   const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ id: t.id, name: t.name, price: t.price, tab: t.tab || 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (g.id !== 'auto' || clears) && (!g.line || (gear('snow') && !n))) c.push({ id: g.id, name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], tab: g.tab || 'gear' }); }
-  c.sort((a, b) => a.price - b.price); return c[0] || null;
+  c.sort((a, b) => a.price - b.price); let k = 0; while (k + 1 < c.length && c[k + 1].price <= SV.yen) k++; return c[k] || null;   // 買える物が何個かあれば、いちばん高い物を出す
 }
 export function goal() {
-  const g = nextGoal(), b = $('goal'); if (!g) { b.hidden = true; return; } b.hidden = false; const ok = SV.yen >= g.price; b.classList.toggle('ok', ok); $('goalT').textContent = ok ? '買えます' : '次の目標'; $('goalR').textContent = yenS(g.price); $('goalN').textContent = g.name; $('goalB').style.width = clamp(SV.yen / g.price * 100, 0, 100) + '%'; $('shopB').classList.toggle('new', ok);
+  const g = nextGoal(), b = $('goal'); if (!g) { b.hidden = true; return; } b.hidden = false; const ok = SV.yen >= g.price; b.classList.toggle('ok', ok); $('goalT').textContent = ok ? '購入可能' : '次の目標'; $('goalR').textContent = yenS(g.price); $('goalN').textContent = g.name; $('goalB').style.width = clamp(SV.yen / g.price * 100, 0, 100) + '%'; $('shopB').classList.toggle('new', ok);
+  // もっと高い物が買えるようになった時だけ、点滅と音で知らせる。読み込んだ直後や、買って安い物へ戻った時は鳴らさない
+  const p = ok ? g.price : 0; if (rung >= 0 && p > rung && SV.yen >= yen0) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); snd.register(); buzz(20); } rung = p; yen0 = SV.yen;
 }
+let rung = -1, yen0 = 0; $('goal').addEventListener('animationend', () => $('goal').classList.remove('ring'));
 $('goal').onclick = () => { snd.start(); snd.tick(); const g = nextGoal(); shop(g ? g.tab : undefined); if (g) spot(g.id); }; $('shopB').onclick = () => { snd.tick(); shop(); }; $('gear').onclick = () => { snd.tick(); settings(); };
 
 // ---------- 毎コマの表示 ----------
@@ -72,7 +75,17 @@ sheet.addEventListener('click', e => {
 });
 // メニューの外側をタップしたら閉じる。押し始めも離した所も外側の時だけ（つまみを外まで引っぱった時や、開いた直後の連打では閉じない）
 for (const el of [sheet, panel]) { let at = 0, down = null; new MutationObserver(() => { if (!el.hidden) at = performance.now(); }).observe(el, { attributes: true, attributeFilter: ['hidden'] }); el.addEventListener('pointerdown', e => { down = performance.now() - at > 450 ? e.target : null; }); el.addEventListener('click', e => { if (e.target !== el || down !== el) return; snd.tick(); el.hidden = true; if (el === sheet) goal(); }); }
-export function bench(L) { panel.hidden = false; panel.innerHTML = `<div><h2>描画の重さ</h2>${L.map(t => `<p style="margin:3px 0;font-size:13px">${t}</p>`).join('')}<p style="font-size:12px;color:var(--dim)">数字はミリ秒。17を超えると60コマに届きません。この画面を写真に撮って送ってください</p><button class="btn go" data-x>ゲームに戻る</button></div>`; }
+// 描画の重さ: 棒の長さ＝かかった時間。縦線が60コマに間に合う限界（16.7ミリ秒）
+const bar_ = (n, v, max, c, t = v.toFixed(1)) => `<div class="pf"><span>${n}</span><i><u style="width:${clamp(v / max * 100, 0, 100)}%;background:${c}"></u>${max > 16.7 ? `<s style="left:${16.7 / max * 100}%"></s>` : ''}</i><em>${t}</em></div>`, heat = v => v > 16.7 ? '#e5533c' : v > 12 ? 'var(--amber)' : 'var(--green)';
+export function bench(R) {
+  const top = Math.max(1, ...R.L.map(q => q[1])), M = Math.max(25, R.all * 1.1), worst = R.L[0]; panel.hidden = false; panel.innerHTML = `<div><h2>描画の重さ</h2><p>1コマを描く時間（縦線より短ければ60fps）</p>${bar_('描画ぜんぶ', R.all, M, heat(R.all))}${bar_('影も描くコマ', R.shadow, M, heat(R.shadow))}${bar_('計算', R.cpu, M, heat(R.cpu))}<p style="margin-top:14px">描画の内訳（長いほど重い）</p>${R.L.map(([n, v]) => bar_(n, v, top, n === worst[0] ? '#e5533c' : 'var(--gold)')).join('')}${bar_('受け渡し', R.base, top, '#8a8477')}<p style="font-size:12px;color:var(--dim);margin-top:12px">単位はミリ秒。画素を4分の1にした時 ${R.half.toFixed(1)}　細かさ ${R.pr.toFixed(2)}　三角形 ${R.tri}千　命令 ${R.call}</p><button class="btn" data-perf>${perfOn ? '動きながらの表示を消す' : '動きながら表示する'}</button><button class="btn go" data-x>ゲームに戻る</button></div>`;
+}
+// 動きながらの表示。もともと測っている数字を1秒に4回書くだけなので、速さには響かない
+export let perfOn = store.get('kaitai2.perf') === '1'; const PF = { f: 16.7, a: 0, b: 0, c: 0, t: 0 };
+export function perfTick(ms, p, tri) {
+  const q = $('perf'); if (q.hidden === perfOn) q.hidden = !perfOn; if (!perfOn) return; const k = .08; PF.f += (ms - PF.f) * k; PF.a += (p.phys - PF.a) * k; PF.b += (p.sync - PF.b) * k; PF.c += (p.draw - PF.c) * k; if ((PF.t += ms) < 250) return; PF.t = 0;
+  const cpu = PF.a + PF.b + PF.c, gpu = Math.max(0, PF.f - cpu), late = PF.f > 18; q.innerHTML = bar_('1コマ', PF.f, 40, PF.f > 25 ? '#e5533c' : late ? 'var(--amber)' : 'var(--green)') + bar_('計算', PF.a, 40, 'var(--gold)') + bar_('絵の準備', PF.b + PF.c, 40, 'var(--gold)') + bar_(late ? 'GPU' : 'GPUと余裕', gpu, 40, late ? '#e5533c' : '#8a8477') + `<p>${late ? gpu > cpu ? '重いのは描画（GPU）' : '重いのは計算' : '間に合っています'}　三角形 ${Math.round(tri / 1000)}千</p>`;
+}
 function poor(p) { snd.impact(.3); say(`あと <b>${yenS(p - SV.yen)}</b> 足りません`, 2.5); $('hint').style.zIndex = 9; }
 
 // ---------- 見渡す画面の札と、敷地の案内 ----------
@@ -103,13 +116,13 @@ let placeT = 0; export function place(q, neu) { const e = $('place'); e.innerHTM
 panel.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset; snd.start(); if ('x' in d) { snd.tick(); panel.hidden = true; return; }
   if (d.go) { panel.hidden = sheet.hidden = true; emit('go', +d.go); } if (d.fac) { panel.hidden = sheet.hidden = true; emit('fac', +d.fac); } if ('tour' in d) { panel.hidden = true; emit('tour'); }
-  if (d.dbg === 'tank') { panel.hidden = true; buyTool('tank'); toolView(); } if (d.dbg === 'roof') { panel.hidden = true; emit('dbgMega', true); } if (d.dbg === 'mega') { panel.hidden = true; emit('dbgMega'); } if (d.dbg === 'bench') { panel.hidden = true; say('測っています。数秒、画面に触れないでください', 6); emit('dbgBench'); } if (d.dbg === 'next') { panel.hidden = true; emit('dbgNext'); } if (d.dbg === 'fresh') { if (b.dataset.fresh) restart(true); else { b.dataset.fresh = '1'; b.textContent = 'もう一度押すと、最初に戻ります'; } }
+  if (d.dbg === 'tank') { panel.hidden = true; buyTool('tank'); toolView(); } if (d.dbg === 'roof') { panel.hidden = true; emit('dbgMega', true); } if (d.dbg === 'mega') { panel.hidden = true; emit('dbgMega'); } if (d.dbg === 'perf' || 'perf' in d) { perfOn = !perfOn; store.set('kaitai2.perf', perfOn ? '1' : '0'); panel.hidden = true; return; } if (d.dbg === 'bench') { panel.hidden = true; say('測っています。数秒、画面に触れないでください', 6); emit('dbgBench'); } if (d.dbg === 'next') { panel.hidden = true; emit('dbgNext'); } if (d.dbg === 'fresh') { if (b.dataset.fresh) restart(true); else { b.dataset.fresh = '1'; b.textContent = 'もう一度押すと、最初に戻ります'; } }
   if (d.sh) { view.shake = +d.sh; store.set('kaitai2.shake', d.sh); view.trauma = .9; settings(); } if ('redo' in d) { if (d.redo) { panel.hidden = true; emit('redo'); } else { b.dataset.redo = '1'; b.textContent = 'もう一度押すと、この敷地が元の廃墟に戻ります'; } } if ('cam' in d) { panel.hidden = true; emit('camset'); } if ('help' in d) { panel.hidden = true; emit('help'); } if ('gen' in d) { if (d.gen) { panel.hidden = true; emit('nextgen'); } else { b.dataset.gen = '1'; b.textContent = 'もう一度押すと、街が元に戻ります'; } }
 });
 
 // ---------- 設定 ----------
 export function settings() {
-  closeTray(); panel.hidden = false; const v = Math.round((snd.on ? snd.vol : 0) * 100); panel.innerHTML = `<div><h2>設定</h2><label><p>音量</p><input type="range" id="vol" min="0" max="100" value="${v}" aria-label="音量"></label><p>画面の揺れ</p><div class="seg">${['なし', '弱', '中', '強'].map((t, i) => `<button data-sh="${i}" class="${view.shake === i ? 'sel' : ''}">${t}</button>`).join('')}</div><button class="btn" data-cam>カメラの位置を変える</button><button class="btn" data-help>操作の説明をもう一度</button><p style="font-size:12px;color:var(--dim);margin:12px 0 4px">デバッグ</p><button class="btn" data-dbg="mega">巨大廃墟へ移動</button><button class="btn" data-dbg="roof">主塔の屋上へ移動</button>${has('tank') ? '' : '<button class="btn" data-dbg="tank">戦車を使えるようにする</button>'}<button class="btn" data-dbg="bench">描画の重さを測る</button><button class="btn" data-dbg="next">この敷地を片付けて次へ</button><button class="btn" data-dbg="fresh">完全に最初から</button>${Play.G.on ? '<button class="btn" data-redo>この敷地をやり直す</button>' : ''}<button class="btn go" data-x>ゲームに戻る</button><p style="font-size:12px">Ver ${document.documentElement.dataset.v}　画質 ${Q.pr.toFixed(2)}・計算 ${Q.cpu.toFixed(1)}ms・1コマ ${Q.gap.toFixed(1)}ms</p></div>`;
+  closeTray(); panel.hidden = false; const v = Math.round((snd.on ? snd.vol : 0) * 100); panel.innerHTML = `<div><h2>設定</h2><label><p>音量</p><input type="range" id="vol" min="0" max="100" value="${v}" aria-label="音量"></label><p>画面の揺れ</p><div class="seg">${['なし', '弱', '中', '強'].map((t, i) => `<button data-sh="${i}" class="${view.shake === i ? 'sel' : ''}">${t}</button>`).join('')}</div><button class="btn" data-cam>カメラの位置を変える</button><button class="btn" data-help>操作の説明をもう一度</button><p style="font-size:12px;color:var(--dim);margin:12px 0 4px">デバッグ</p><button class="btn" data-dbg="mega">巨大廃墟へ移動</button><button class="btn" data-dbg="roof">主塔の屋上へ移動</button>${has('tank') ? '' : '<button class="btn" data-dbg="tank">戦車を使えるようにする</button>'}<button class="btn" data-dbg="bench">描画の重さを測る</button><button class="btn" data-dbg="perf">重さを動きながら${perfOn ? '表示しない' : '表示する'}</button><button class="btn" data-dbg="next">この敷地を片付けて次へ</button><button class="btn" data-dbg="fresh">完全に最初から</button>${Play.G.on ? '<button class="btn" data-redo>この敷地をやり直す</button>' : ''}<button class="btn go" data-x>ゲームに戻る</button><p style="font-size:12px">Ver ${document.documentElement.dataset.v}　画質 ${Q.pr.toFixed(2)}・計算 ${Q.cpu.toFixed(1)}ms・1コマ ${Q.gap.toFixed(1)}ms</p></div>`;
   $('vol').oninput = e => { const q = +e.target.value / 100; snd.start(); snd.volume(q); store.set('kaitai2.vol', String(q)); }; $('vol').onchange = () => snd.register();
 }
 { const v = store.get('kaitai2.vol'); if (v !== null) snd.volume(+v); view.shake = +(store.get('kaitai2.shake') ?? store.get('kaitai.shake2') ?? 1); }

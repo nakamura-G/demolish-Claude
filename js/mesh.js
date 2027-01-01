@@ -162,14 +162,9 @@ function emit(list, lod) {
     }
   }
 }
-function bake(geo, lod) {   // ためた頂点を形に写す。入る大きさなら入れ物を使い回す
-  const need = nv, ne = ni; let g = geo;
-  if (!g || g.userData.cv < need || g.userData.ci < ne) {
-    if (g) g.dispose(); g = new THREE.BufferGeometry(); const cv = lod ? need : Math.ceil(need * 1.5) + 256, ci = lod ? ne : Math.ceil(ne * 1.5) + 512; g.userData = { cv, ci };
-    const a = (n, T2, k, norm) => { const q = new THREE.BufferAttribute(new T2(cv * k), k, norm); q.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, q); }; a('position', Float32Array, 3); a('normal', Int8Array, 4, true); a('aS', Uint8Array, 4, false); g.setIndex(new THREE.BufferAttribute(new Uint32Array(ci), 1).setUsage(THREE.DynamicDrawUsage));
-  }
-  const w = (q, src, n) => { q.array.set(src.subarray(0, n)); q.clearUpdateRanges(); q.addUpdateRange(0, n); q.needsUpdate = true; };
-  w(g.attributes.position, P, need * 3); w(g.attributes.normal, N, need * 4); w(g.attributes.aS, A, need * 4); w(g.index, I, ne); g.setDrawRange(0, ne); return g;
+function bake(geo) {   // ためた頂点を形に写す。作り直すたびに新しい入れ物を使う（描いている最中の入れ物へ上書きすると、iPhoneでは新旧が混ざったトゲトゲの形が1コマだけ映る）
+  const g = new THREE.BufferGeometry(), a = (n, src, k, norm) => g.setAttribute(n, new THREE.BufferAttribute(src.slice(0, nv * k), k, norm)); a('position', P, 3, false); a('normal', N, 4, true); a('aS', A, 4, false);
+  g.setIndex(new THREE.BufferAttribute(nv > 65535 ? I.slice(0, ni) : Uint16Array.from(I.subarray(0, ni)), 1)); g.userData.cv = 1; if (geo) geo.dispose(); return g;
 }
 function begin(cells, a0, b0, c0) { C = cells; local(a0, b0, c0); bx = a0 * 2 - 1; by = b0 * 2 - 1; bz = c0 * 2 - 1; if (++stamp > 2e9) stamp = 1; nv = ni = 0; }
 

@@ -18,7 +18,7 @@ import { Skid } from './skid.js';
 import { findNotices, noticeMesh, syncNotices } from './notices.js';
 import { findSpot, stands, chestModel, blueprint } from './chest.js';
 import { chamfer } from './kit.js';
-import { buildingMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label, U } from './looks.js';
+import { buildingMaterial, ghostMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label, U } from './looks.js';
 import { TOOL, MAT_OF, yenS, bulk } from './data.js';
 import { SV, has, earn, touch, lotOf, gear, rawYen, emit } from './state.js';
 import { putLot, getLot, delLot, packLot, readLot } from './save.js';
@@ -371,7 +371,7 @@ function remain() { let m = 0; const u3 = G.w ** 3; for (let i = 0; i < D.hi; i+
 let aim = null; const cur = { x: 0, z: -9, p: null, on: false }, ray = new THREE.Raycaster(), ptr = new Map(); export { cur }; export const setAim = p => { aim = p; };
 const REACHR = () => ex.reach + 1.5 * ex.K;
 function pick(px, py) {
-  v2.set(px / view.w * 2 - 1, 1 - py / view.h * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction; if (seeing && ex.kind === 'man') { if (inside) { const B = U.uBox.value; for (let k = 0; k < 400; k++) { const i = C.at(Math.floor((o.x - OX) / S), Math.floor(o.y / S), Math.floor((o.z - OZ) / S)); if (i >= 0 && !cutAt(o.x, o.y, o.z)) break; if (o.y < U.uIn.value.y || (o.x < B.x && d.x < 0)) break; o.addScaledVector(d, .1); } o.addScaledVector(d, -.05); } else { const l = Math.hypot(o.x - ex.x, o.y - (ex.gy || 0) - ex.K, o.z - ex.z) - 2.4 * ex.K; if (l > 0) o.addScaledVector(d, l); } }   // 建物の中に居る時は、透けている手前の壁を通り越して、部屋の中を選ぶ
+  v2.set(px / view.w * 2 - 1, 1 - py / view.h * 2); ray.setFromCamera(v2, camera); const o = ray.ray.origin, d = ray.ray.direction; if (seeing && ex.kind === 'man') { for (let k = 0; k < 500; k++) { const i = C.at(Math.floor((o.x - OX) / S), Math.floor(o.y / S), Math.floor((o.z - OZ) / S)); if (o.y < 0 || (i >= 0 && !holeAt(o.x, o.y, o.z))) break; o.addScaledVector(d, .1); } o.addScaledVector(d, -.05); }   // 透けている手前の壁を通り越して、その奥を選ぶ
   const tc = C.raycast(o, d, ex.kind === 'tank' ? 500 : 160), t0 = d.y < -.02 ? -o.y / d.y : 80;
   if (tc > 0) return { x: o.x + d.x * tc, y: o.y + d.y * tc, z: o.z + d.z * tc, kind: 'cell' }; const x = o.x + d.x * t0, z = o.z + d.z * t0; if (pit.dist(x, z) < .3) return { x, y: 0, z, kind: 'hopper' }; return { x: clamp(x, -LIMIT, LIMIT + D.xr), y: 0, z: clamp(z, -LIMIT, LIMIT), kind: 'ground' };
 }
@@ -642,7 +642,7 @@ function room() {
 // 壁に囲まれているか（高架の下やひさしの下は、建物の中とみなさない）
 const walled = (a, b, c) => { let n = 0; for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let k = 1; k < (C.blds.some(q => q.deep) ? 60 : 26); k++) { const i = C.at(a + x * k, b, c + z * k); if (i >= 0 && C.state[i] === 1) { n++; break; } } return n > 2; };
 // 外に居て建物に隠れた時の窓。体の5か所のうち4か所以上が隠れたら開き、2か所以下になったら閉じる
-const sight = { on: false, all: false, r: 0, a: 0 };
+const sight = { on: false, all: false, r: 0, a: 0, off: 0, w: 2.3 };
 function blocked() {
   const c = camera.position, K = ex.K, man = ex.kind === 'man', cy = Math.cos(view.yaw), sy = Math.sin(view.yaw); let n = 0; if (!C.standing) return false;
   for (const [w, h] of man ? [[0, .4], [0, 1.1], [0, 1.8], [-.3, 1.2], [.3, 1.2]] : [[0, .8], [0, 1.8], [0, 2.8], [-1.4, 1.6], [1.4, 1.6]]) { const x = ex.x + w * K * cy, y = ex.gy + h * K, z = ex.z - w * K * sy, l = Math.hypot(c.x - x, c.y - y, c.z - z); v3.set((c.x - x) / l, (c.y - y) / l, (c.z - z) / l); if (C.raycast({ x, y, z }, v3, l) > 0) n++; }   // カメラまでの間だけを見る（カメラの後ろの建物では開かない）
@@ -655,23 +655,29 @@ function camIn() {
 }
 // 塊(16×20×16セル)が、取り払う所に少しでもかかるか。かからない塊は、軽いふつうの素材のまま描く
 function inWindow(m) {
-  const s = m.geometry.boundingSphere, p = s && s.center, R = 8.6, c = camera.position, u = U.uSee.value; if (!s) return seeMat; const dx = c.x - u.x, dz = c.z - u.z, l = Math.hypot(dx, dz) || 1; if (((p.x - u.x) * dx + (p.z - u.z) * dz) / l < -R - U.uCut.value) return solidMat;
-  if (inside) { const B = U.uBox.value; return p.x > B.x - R && p.z > B.y - R && p.x < B.z + R && p.z < B.w + R ? seeMat : solidMat; } if (sight.a > 0) return seeMat;
-  const ax = u.x - c.x, ay = u.y - c.y, az = u.z - c.z, hl = Math.hypot(ax, ay, az), t = Math.min(hl, Math.max(0, ((p.x - c.x) * ax + (p.y - c.y) * ay + (p.z - c.z) * az) / hl)), r = Math.hypot(p.x - c.x - ax / hl * t, p.y - c.y - ay / hl * t, p.z - c.z - az / hl * t); return r < R + 2 + (ex.kind === 'man' ? 2.6 : 5) * ex.K ? seeMat : solidMat;
+  const s = m.geometry.boundingSphere, p = s && s.center, R = 8.6, c = camera.position, u = U.uSee.value; if (!s) return seeMat; const dx = c.x - u.x, dz = c.z - u.z, l = Math.hypot(dx, dz) || 1; if (((p.x - u.x) * dx + (p.z - u.z) * dz) / l < -R) return solidMat;
+  if (sight.a > 0) return seeMat;
+  const ax = u.x - c.x, ay = u.y - c.y, az = u.z - c.z, hl = Math.hypot(ax, ay, az), t = Math.min(hl, Math.max(0, ((p.x - c.x) * ax + (p.y - c.y) * ay + (p.z - c.z) * az) / hl)), r = Math.hypot(p.x - c.x - ax / hl * t, p.y - c.y - ay / hl * t, p.z - c.z - az / hl * t); return r < R + 2 + winR() * ex.K ? seeMat : solidMat;
 }
 // 窓の中か（looks.js の SEE と同じ決まり）
 function holeAt(x, y, z) { const H = U.uHole.value, B = U.uHBox.value, c = camera.position, u = U.uSee.value, dx = c.x - u.x, dz = c.z - u.z, l = Math.hypot(dx, dz) || 1; if (y <= H.w || ((x - u.x) * dx + (z - u.z) * dz) / l <= H.y) return false; const ax = u.x - c.x, ay = u.y - c.y, az = u.z - c.z, hl = Math.hypot(ax, ay, az), t = Math.max(1e-4, ((x - c.x) * ax + (y - c.y) * ay + (z - c.z) * az) / hl), r = Math.hypot(x - c.x - ax / hl * t, y - c.y - ay / hl * t, z - c.z - az / hl * t) / t * hl; return r < (x > B.x && z > B.y && x < B.z && z < B.w ? Math.max(H.x, H.z) : H.x); }
 const ROOM = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
-// 室内を見せるために取り払っている所か（looks.js の SEE と同じ決まり）
-function cutAt(x, y, z) { const I = U.uIn.value, B = U.uBox.value, c = camera.position; if (!inside || x < B.x || z < B.y || x > B.z || z > B.w) return false; const dx = c.x - ex.x, dz = c.z - ex.z, l = Math.hypot(dx, dz) || 1; return y > I.y + .4 * I.w && ((x - ex.x) * dx + (z - ex.z) * dz) / l > .18 * I.w - (y > I.x - .03 ? U.uCut.value : 0); }
+// 取り払った壁を、うっすらした膜で残す。塊と同じ形を借りて描く
+const ghostMat = ghostMaterial(), ghosts = [];
+function ghost(on) {
+  let n = 0; if (on) for (const q of A.cm.chunks) { if (!q.visible || q.material !== seeMat) continue; let g = ghosts[n]; if (!g) { g = ghosts[n] = new THREE.Mesh(q.geometry, ghostMat); g.matrixAutoUpdate = false; g.renderOrder = 5; scene.add(g); } g.geometry = q.geometry; g.visible = true; n++; } for (; n < ghosts.length; n++) ghosts[n].visible = false;
+}
+// 窓のふち。見かけの上だけ消していることが分かるように、細い輪を出す
+const rim = new THREE.Mesh(new THREE.RingGeometry(.982, 1, 72), new THREE.MeshBasicMaterial({ color: 0xf3ead8, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false })); rim.renderOrder = 9; rim.visible = false; scene.add(rim);
+const winR = () => ex.kind !== 'man' ? 4.6 : inside ? hf() < 1 ? 8 : 3.5 : 2.3;
 function hideDecor(mode) {   // 重機と視点の間をさえぎる物を透かす
-  if (mode !== 'site') { if (seeing) setSee(false); seeN = 0; inside = false; sight.on = sight.all = false; sight.r = sight.a = 0; U.uHole.value.x = U.uHole.value.z = 0; inA = 0; U.uIn.value.z = 0; return; }
-  if (seeN % 4 === 0) { const c0 = ceil, was = inside; if (room()) { inside = true; inMiss = 0; if (!was) U.uIn.value.x = ceil; } else { ceil = c0; if (++inMiss > 2) inside = false; } } inA += ((inside ? 1 : 0) - inA) * .12; { const I = U.uIn.value; I.x += (ceil - I.x) * .3; I.y = ex.gy || 0; I.z = inside ? Math.max(.01, inA) * (hf() < 1 ? 1.9 : 1.15) : 0; I.w = ex.K; U.uCut.value = Math.pow(clamp((view.pitch - .62) / .3, 0, 1), 2) * 60; }
+  if (mode !== 'site') { if (seeing) setSee(false); seeN = 0; inside = false; sight.on = sight.all = false; sight.r = sight.a = 0; U.uHole.value.x = U.uHole.value.z = 0; rim.visible = false; ghost(false); inA = 0; U.uIn.value.z = 0; return; }
+  if (seeN % 4 === 0) { const c0 = ceil, was = inside; if (room()) { inside = true; inMiss = 0; if (!was) U.uIn.value.x = ceil; } else { ceil = c0; if (++inMiss > 14) inside = false; } } inA += ((inside ? 1 : 0) - inA) * .025; { const I = U.uIn.value; I.x += (ceil - I.x) * .3; I.y = ex.gy || 0; I.z = inA > .01 ? inA * (hf() < 1 ? 1.9 : 1.15) : 0; I.w = ex.K; }
   if (seeN % 8 === 4) World.seeFar(ex.x, ex.gy + 1.2 * ex.K, ex.z, B.id, v => B.cm.setMaterial(v ? seeMat : solidMat)), farHit = World.seenAny(); 
-  const K = ex.K; if (seeN % 6 === 0) { sight.on = !inside && (blocked() || farHit); sight.all = sight.on && camIn(); } seeN++;
-  { const h = U.uHole.value, w = (ex.kind === 'man' ? 2.3 : 4.6) * K, f = (v, t) => v + (t - v) * .16; sight.r = f(sight.r, sight.on ? 1 : 0); sight.a = f(sight.a, sight.all ? 1 : 0); if (!sight.on && sight.r < .04) sight.r = 0; if (!sight.all && sight.a < .04) sight.a = 0; h.set(sight.r * w, .18 * K, sight.a * view.dist * 3, ex.gy > .5 * K ? ex.gy + .1 * K : -9); }
-  const need = inside || sight.r > 0; if (need !== seeing) setSee(need); if (need && seeN % 4 === 1) A.cm.choose(inWindow);
-  seeThrough(ex.x, (ex.kind === 'man' ? 1.1 : 1.6) * K + ex.gy, ex.z); if (!seeing) return; for (const [i, d] of C.decor) { if (d.stair) continue; const x = C.x[i], y = C.y[i], z = C.z[i]; d.o.visible = !(inside ? cutAt(x, y, z) : holeAt(x, y, z)); }
+  const K = ex.K; if (seeN % 6 === 0) { if (blocked() || farHit) { sight.on = true; sight.off = 0; } else if (++sight.off > 4) sight.on = false; sight.all = sight.on && camIn(); }   // 柱の陰を通るたびに開け閉めしない seeN++;
+  { const h = U.uHole.value, w = (sight.w += (winR() - sight.w) * .1) * K, f = (v, t) => v + (t - v) * .16; sight.r = f(sight.r, sight.on ? 1 : 0); sight.a = f(sight.a, sight.all ? 1 : 0); if (!sight.on && sight.r < .04) sight.r = 0; if (!sight.all && sight.a < .04) sight.a = 0; h.set(sight.r * w, .18 * K, sight.a * view.dist * 3, ex.gy > .5 * K ? ex.gy + .1 * K : -9); }
+  const need = sight.r > 0; if (need !== seeing) setSee(need); if (need && seeN % 4 === 1) A.cm.choose(inWindow);
+  seeThrough(ex.x, (ex.kind === 'man' ? 1.1 : 1.6) * K + ex.gy, ex.z); const rv = sight.r * (1 - sight.a); rim.visible = rv > .05; if (rim.visible) { rim.position.copy(U.uSee.value); rim.quaternion.copy(camera.quaternion); rim.scale.setScalar(U.uHole.value.x); rim.material.opacity = .42 * rv; } if (!seeing) return; for (const [i, d] of C.decor) { if (d.stair) continue; const x = C.x[i], y = C.y[i], z = C.z[i]; d.o.visible = !holeAt(x, y, z); }
 }
 const floor_ = (x, z) => ly(World.ground(wx(x), wz(z)));
 export function camera_(dt) {
@@ -691,7 +697,7 @@ function under() {
   const p = plumb.geometry.attributes.position; p.setXYZ(0, x, y0, z); p.setXYZ(1, x, y, z); p.needsUpdate = true; return { x, y: y + .05, z };
 }
 export function draw(dt, time, mode = 'site') {
-  drawRubble(); drawCracks(); hideDecor(mode); if (A.noteM && !G.done && drawN++ % 6 === 0) syncNotices(C, A.notes, A.noteM, inside ? cutAt : null, ex.x); tankAim(mode); cm.update(3);
+  drawRubble(); drawCracks(); hideDecor(mode); if (A.noteM && !G.done && drawN++ % 6 === 0) syncNotices(C, A.notes, A.noteM, seeing ? holeAt : null, ex.x); tankAim(mode); cm.update(3); if (mode === 'site') ghost(seeing);
   for (const I of C.islands) if (C.decor.size) { let has = false; for (const i of I.cells) { const d = C.decor.get(i); if (d) { if (!has) { has = true; mI.compose(vv.set(I.p[0], I.p[1], I.p[2]), qq.set(I.q[0], I.q[1], I.q[2], I.q[3]), one).multiply(mC.makeTranslation(-I.c[0], -I.c[1], -I.c[2])); } d.o.matrix.multiplyMatrices(mI, d.base); } } }
   stage.flush(); if (D.na || C.islands.length) skyT = 40; sky.px = ex.x; if (skyT-- > 0 || sky.y >= 0) sky.step(C, D);   // 動きが収まったら光の計算も休む
   { const q = 1 / ex.K / (ex.kind === 'man' ? (ex.push ? .22 : .1) : 1); machineShadow(ex.x, ex.z, Math.cos(ex.track) * q, Math.sin(ex.track) * q); } if (autos[0]) machineShadow(autos[0].x, autos[0].z, Math.cos(autos[0].track) / autos[0].K, Math.sin(autos[0].track) / autos[0].K, 1); else machineShadow(999, 999, 1, 0, 1);

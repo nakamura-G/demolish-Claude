@@ -91,9 +91,9 @@ function plant(lobes, trunk, cards, seed, sz) {
 }
 const LOB = [[[0, 4.6, 0, 1.9, 1.5, 1.8], [1.2, 3.7, .5, 1.3, 1.0, 1.2], [-1.3, 3.8, -.3, 1.3, 1.0, 1.3], [.1, 3.6, -1.3, 1.2, .9, 1.1], [.3, 3.4, 1.2, 1.1, .8, .9]], [[0, 5.2, 0, 1.3, 1.7, 1.3], [.6, 3.7, .5, 1.2, 1.1, 1.1], [-.7, 3.5, -.3, 1.1, 1.0, 1.1], [0, 6.4, .1, .8, 1.0, .8]], [[0, .5, 0, 1.0, .75, .9], [.8, .36, .3, .7, .55, .7], [-.7, .4, -.35, .75, .6, .7]]];
 const TRK = [[[0, 0, 0, .1, 2.9, 0, .17, .11], [.1, 2.7, 0, .9, 3.9, .4, .08, .03], [.05, 2.5, 0, -1.0, 3.8, -.2, .08, .03], [.1, 2.9, 0, 0, 4.4, 0, .1, .03]], [[0, 0, 0, -.1, 3.2, 0, .15, .09], [-.05, 2.6, 0, .5, 3.7, .4, .06, .03]], null];
-// [近く, 中ほど, 遠く]
+// [近く, 中ほど, 遠く, とても遠く]
 export const farTree = () => plant(LOB[0], null, 9, 77, 2.3);   // 奥の山の木。数で見せる
-export const plants = () => LOB.map((l, i) => [plant(l, TRK[i], [190, 150, 60][i], 31 + i, [.62, .56, .44][i]), plant(l, TRK[i] && TRK[i].slice(0, 2), [74, 60, 26][i], 51 + i, [.92, .84, .62][i]), plant(l, TRK[i] && TRK[i].slice(0, 1), [24, 20, 9][i], 7, [1.5, 1.35, .95][i])]);
+export const plants = () => LOB.map((l, i) => [plant(l, TRK[i], [190, 150, 60][i], 31 + i, [.62, .56, .44][i]), plant(l, TRK[i] && TRK[i].slice(0, 2), [74, 60, 26][i], 51 + i, [.92, .84, .62][i]), plant(l, TRK[i] && TRK[i].slice(0, 1), [24, 20, 9][i], 7, [1.5, 1.35, .95][i]), plant(l, null, [9, 8, 4][i], 7, [2.25, 2.0, 1.3][i])]);
 
 // ---------- 遠くに広がる街（壊さない背景）----------
 export function townMaterial() { return photo({ flatShading: true, side: THREE.DoubleSide }, { key: 'town', vcommon: 'attribute vec4 aW; varying vec4 vW; varying vec3 vNw;', vert: 'vec3 transformed=position; vW=aW; vNw=normal;', fcommon: 'varying vec4 vW; varying vec3 vNw;' + GFUN, frag: `gset(); float sd=vW.z, kd=vW.w; vec3 tn=mix(mix(vec3(.93,.92,.88),vec3(.80,.77,.70),fract(sd*7.3)),mix(vec3(.74,.79,.82),vec3(.86,.74,.64),fract(sd*3.1)),step(.55,fract(sd*11.7)));

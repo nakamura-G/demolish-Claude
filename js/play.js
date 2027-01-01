@@ -20,7 +20,7 @@ import { findSpot, stands, chestModel, blueprint } from './chest.js';
 import { chamfer } from './kit.js';
 import { buildingMaterial, ghostMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label, U } from './looks.js';
 import { think } from './porter.js';
-import { TOOL, CARRY, MAT_OF, yenS } from './data.js';
+import { TOOL, CARRY, MATS, MAT_KEYS, MAT_OF, sizeMul, yenS } from './data.js';
 import { SV, has, earn, touch, lotOf, gear, rawYen, emit } from './state.js';
 import { putLot, getLot, delLot, packLot, readLot } from './save.js';
 import { $, clamp, rand, wrap, scene, camera, AS, M, sky, stage, dust, chips, snd, view, camF, look, setZoom, zoomFor, saveZoom, buzz, sunAt } from './core.js';
@@ -309,7 +309,7 @@ const nextFrame = () => new Promise(r => document.hidden ? setTimeout(r, 0) : re
 let job = null; export const preparing = () => job && job.id;
 export function prep(id, rush) { if (B.id === id && B.ready) return Promise.resolve(); if (job) { if (job.id === id) { job.rush = job.rush || rush; return job.p; } job.rush = true; return job.p.then(() => prep(id, rush)); } const j = job = { id, rush }; j.p = build(j).finally(() => { if (job === j) job = null; }); return j.p; }
 const FIRST = 110;   // 最初の建物から出る瓦礫の総数（作者の指定）
-const FEW = .5;   // 破片の数の倍率。減らした分だけ1個が重く、高く売れる（敷地の合計は変わらない）
+const FEW = .5;   // 破片の数の倍率。減らした分だけ1個が重くなる（値段は1個ごとなので、変えると敷地の売上も変わる）
 async function build(j) {
   const b = B, id = j.id, q = SITES[id], st = lotOf(id), ruin = st.st === 'ruin'; let t0 = performance.now(); const rest = async () => { if (performance.now() - t0 < (j.rush ? 45 : 5)) return; await nextFrame(); t0 = performance.now(); };
   if (b.id >= 0) { World.hideMesh(-1); World.show(b.id, true); } b.root.visible = false; b.id = id; b.ready = false; b.mark = ''; const saved = ruin ? await getLot(key(id)) : null; await rest(); let ok = null, r = null;
@@ -560,7 +560,7 @@ export function step() {
 // 入れた所ごとの増えた額。数字は ui.js が回収口（ダンプ積み場ならその荷台）の上に出す。y=今の合計 n=個数 t=最後に入ってからの秒
 export const pops = new Map();
 // 1個を売る。mul=出口ごとの上乗せ。at=回収口ではない所（ダンプ積み場）で売れた時、その場所
-export function sell(i, mul = 1, at = null) { const kg = D.mass[i], mat = MAT_OF[D.shape[i]], y = rawYen(mat, kg) * (1 + D.value[i]) * mul; earn(y, kg, mat, 'raw'); pileOf(G.id)[mat] += kg; G.yen += y; G.n++; const k = at || pit; let p = pops.get(k); if (!p) pops.set(k, p = { y: 0, n: 0, t: 0, s: 0, at: k }); p.y += y; p.n++; p.t = 0; if (env.line) env.line.sold(i, y); return y; }
+export function sell(i, mul = 1, at = null) { const kg = D.mass[i], mat = MAT_OF[D.shape[i]], y = rawYen(mat, 1, G.w) * (1 + D.value[i]) * mul; earn(y, kg, mat, 'raw'); pileOf(G.id)[mat] += sizeMul(G.w); G.yen += y; G.n++; const k = at || pit; let p = pops.get(k); if (!p) pops.set(k, p = { y: 0, n: 0, t: 0, s: 0, at: k }); p.y += y; p.n++; p.t = 0; if (env.line) env.line.sold(i, y); return y; }
 export const eat = i => drop(i);
 function collect(dt) {   // 回収口に落ちた分をお金にする
   if (!pit.queue.length) return; const seen = new Set(); let q = 0, big = 0; void dt;
@@ -588,14 +588,15 @@ function effects(dt) {
   if (Math.abs(ex.vel) > .8 && ex.kind !== 'man' && Math.random() < .16) dust.add(ex.x - ex.vx / ex.vel * 2 * K, .2 + ex.gy, ex.z - ex.vz / ex.vel * 2 * K, rand(.9, 1.7) * K, .18, 1.4, 0, .3, 0);
   if (G.wave) { G.wave += dt * 13; for (let a = 0; a < 60; a++) { const t = a / 60 * 6.283; stage.stamp(ex.x + Math.cos(t) * G.wave, Math.sin(t) * G.wave, 1.4, -.35); } if (frame % 4 === 0) stage.mow(0, 0, Math.min(20, G.wave * .8)); if (G.wave > 34) G.wave = 0; }
 }
+const pcs = (m, kg) => kg / (MATS[MAT_KEYS[m]].kg * G.w ** 3 / G.dens);   // 重さが、ふつうの破片の何個ぶんか
 // 破片にしきれなかった重さを、同じ素材の破片へ分けて足す（進み具合が100%に届くように）
 function settleDebt(clear) {
-  for (let m = 0; m < G.debt.length; m++) { const q = G.debt[m]; if (q < 1) continue; let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) n++; if (n > 30 || (n && clear)) { for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) D.mass[i] += q / n; G.debt[m] = 0; } else if (clear) { const y = rawYen(m, q); earn(y, q, m, 'raw'); pileOf(G.id)[m] += q; G.yen += y; G.debt[m] = 0; } }
+  for (let m = 0; m < G.debt.length; m++) { const q = G.debt[m]; if (q < 1) continue; let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) n++; if (n > 30 || (n && clear)) { for (let i = 0; i < D.hi; i++) if (D.alive[i] && MAT_OF[D.shape[i]] === m) { D.mass[i] += q / n; D.value[i] += pcs(m, q) / n; } G.debt[m] = 0; } else if (clear) { const k = pcs(m, q), y = rawYen(m, k, G.w); earn(y, q, m, 'raw'); pileOf(G.id)[m] += k * sizeMul(G.w); G.yen += y; G.debt[m] = 0; } }
 }
 function check() {
   if (ex.kind === 'car' || ex.hands) G.load = D.load(ex.pose, ex.B, ex.id); else if (G.off && !ex.held) { G.load = { n: 0, mass: 0, value: 0 }; } else if (!ex.held || frame % 60 === 0) G.load = ex.B.hw ? D.load(ex.pose, ex.B, ex.id) : { n: 0, mass: 0, value: 0 }; if (G.done) return; G.prog = clamp(1 - remain() / G.kg0, 0, 1); const clear = !C.standing && !C.islands.length && G.brokeN + G.n > 5; if (frame % 30 === 0) settleDebt(clear);
   if (clear && !G.finish && D.count < 240 && G.prog >= .7) { G.finish = true; snd.register(); emit('say', '<b>仕上げ</b>：残りの破片に印が付きます', 7); }
-  if (clear && D.count <= (G.id ? 18 : 6)) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, D.mass[i]); earn(y, D.mass[i], mat, 'raw'); pileOf(G.id)[mat] += D.mass[i]; G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.yen = Math.round(G.yen); touch(); delLot(key(G.id)); World.clearFar(G.id); World.show(G.id, false); snd.fanfare(); G.shut = 2.2; emit('clear', G.id); }   // 最後の数個は自動で片付ける
+  if (clear && D.count <= (G.id ? 18 : 6)) { for (let i = 0; i < D.hi; i++) if (D.alive[i]) { const mat = MAT_OF[D.shape[i]], y = rawYen(mat, 1, G.w); earn(y, D.mass[i], mat, 'raw'); pileOf(G.id)[mat] += sizeMul(G.w); G.yen += y; G.n++; dust.add(D.x[i], .3, D.z[i], 1.4, .5, 1.4, 0, .5, 0); drop(i); } G.done = true; G.prog = 1; G.wave = .01; const st = lotOf(G.id); st.st = 'clear'; st.p = 1; st.yen = Math.round(G.yen); touch(); delLot(key(G.id)); World.clearFar(G.id); World.show(G.id, false); snd.fanfare(); G.shut = 2.2; emit('clear', G.id); }   // 最後の数個は自動で片付ける
 }
 pit.guide = new Uint8Array(MAXD);
 export function clearNow() { for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { C.drop(i); C.gone.push(i); } for (let i = 0; i < D.hi; i++) if (D.alive[i]) drop(i); G.brokeN += 9; }   // 動作確認用: この敷地を片付ける
@@ -714,5 +715,5 @@ export function guideTo() {
 // 次に向かう現場: 入れる敷地のうち、途中の所を優先して、いちばん近い所
 export function goalSite() { const n = cleared(), X = wx(ex.x), Z = wz(ex.z); let b = null, bd = 1e9; for (const q of SITES) { if (n < q.need || lotOf(q.id).st !== 'ruin') continue; const d = World.rectDist(q, X, Z) - (lotOf(q.id).p > .02 ? 60 : 0) + q.id * 2; if (d < bd) { bd = d; b = q; } } return b; }
 // 敷地にある物の値打ち（調整用）
-export function worth() { const o = [0, 0, 0, 0, 0], u3 = G.w ** 3, m = new Map(); for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const k = C.type[i] * 32 + C.skin[i]; m.set(k, (m.get(k) || 0) + 1); } for (const [k, n] of m) for (let q = 0; q < 400; q++) for (const p of pieces(k >> 5, k & 31)) o[MAT_OF[p[0]]] += p[2] * n / 400 * u3; for (let i = 0; i < D.hi; i++) if (D.alive[i]) o[MAT_OF[D.shape[i]]] += D.mass[i]; return { kg: o, yen: o.reduce((a, kg, i) => a + rawYen(i, kg), 0), cells: C.standing }; }
-export const siteYen = () => { let v = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i]) v += rawYen(MAT_OF[D.shape[i]], D.mass[i]); return v; }; void yenS;
+export function worth() { const o = [0, 0, 0, 0, 0], num = [0, 0, 0, 0, 0], u3 = G.w ** 3, m = new Map(); for (let i = 0; i < C.n; i++) if (C.state[i] === 1) { const k = C.type[i] * 32 + C.skin[i]; m.set(k, (m.get(k) || 0) + 1); } for (const [k, n] of m) for (let q = 0; q < 400; q++) for (const p of pieces(k >> 5, k & 31)) { const a = MAT_OF[p[0]]; o[a] += p[2] * n / 400 * u3; num[a] += n / 400 * G.dens; } for (let i = 0; i < D.hi; i++) if (D.alive[i]) o[MAT_OF[D.shape[i]]] += D.mass[i]; return { kg: o, num, yen: num.reduce((a, n, i) => a + rawYen(i, n, G.w), 0), cells: C.standing }; }
+export const siteYen = () => { let v = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i]) v += rawYen(MAT_OF[D.shape[i]], 1, G.w); return v; }; void yenS;

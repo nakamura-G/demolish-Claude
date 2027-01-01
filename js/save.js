@@ -1,15 +1,15 @@
 // 保存。進み具合は localStorage、敷地ごとの壊れ具合は大きいので IndexedDB（使えなければ localStorage）
 const KEY = 'kaitai3.save', OLD = 'kaitai2.save';   // 3 = 地続きの世界。前の版の保存(2)には手を付けない
 export const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { } } };
-export function fresh() { return { v: 3, yen: 0, earned: 0, kg: 0, mats: [0, 0, 0, 0, 0], own: { hammer: 0 }, tool: 'hammer', push: false, gear: {}, lots: {}, lot: 0, gen: 0, fac: {}, pile: {}, seen: {}, time: 0, last: Date.now() }; }
-export function load() { try { const s = JSON.parse(store.get(KEY)); if (s && s.v === 3) return { ...fresh(), ...s }; } catch (e) { } return null; }
+export function fresh() { return { v: 3, yen: 0, earned: 0, kg: 0, mats: [0, 0, 0, 0, 0], own: { hammer: 0 }, tool: 'hammer', push: false, gear: {}, lots: {}, lot: 0, gen: 0, fac: {}, pile: {}, seen: {}, time: 0, last: Date.now(), eco: 2 }; }
+export function load() { try { const s = JSON.parse(store.get(KEY)); if (s && s.v === 3) { if (!s.eco) store.set(KEY + '.yen1', JSON.stringify(s)); return { ...fresh(), eco: 0, ...s }; } } catch (e) { } return null; }
 // 前の版から引き継げる物: お金・道具・設備・回収した量（敷地の並びが変わったので、街は最初から）
 export function loadOld() { try { const s = JSON.parse(store.get(OLD)); if (s && s.v === 1 && (s.earned > 0 || s.yen > 0)) return { yen: s.yen, earned: s.earned, kg: s.kg, mats: s.mats, own: s.own, tool: s.tool, gear: s.gear, pool: s.pool, seen: s.seen || {} }; } catch (e) { } return null; }
 let sealed = false;   // 消した後は二度と書かない（再読み込みの時の自動保存が、消したデータを書き戻すのを防ぐ）
 export function save(S) { if (sealed) return false; S.last = Date.now(); return store.set(KEY, JSON.stringify(S)); }
 // 最初から: 今の保存と、今の街の壊れ具合を消す。all なら前の版の保存・設定も消す（同じ場所に別のゲームの保存もあるので、消すのは決まった名前だけ）
 export async function wipe(all) {
-  sealed = true; store.del(KEY); if (all) for (const k of [OLD, 'kaitai2.shake', 'kaitai2.vol', 'kaitai2.zoom']) store.del(k);
+  sealed = true; store.del(KEY); if (all) for (const k of [OLD, KEY + '.yen1', 'kaitai2.shake', 'kaitai2.vol', 'kaitai2.zoom', 'kaitai2.zooms']) store.del(k);
   const pre = all ? '' : 'w:'; try { for (const k of Object.keys(localStorage)) if (k.startsWith('kaitai2.lot.' + pre)) localStorage.removeItem(k); } catch (e) { }
   try { const d = await idb(); if (d) await new Promise(ok => { const t = d.transaction('lots', 'readwrite'), o = t.objectStore('lots'), q = o.getAllKeys(); q.onsuccess = () => { for (const k of q.result) if (String(k).startsWith(pre)) o.delete(k); }; t.oncomplete = t.onerror = t.onabort = ok; setTimeout(ok, 2500); }); } catch (e) { }
 }

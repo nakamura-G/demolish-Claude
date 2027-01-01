@@ -171,7 +171,7 @@ const rects = () => pit.open ? [...(env.line ? env.line.solids : []), [pit.x, pi
 export const env = {
   cells: C, solids: [], hopper: { collide(D, i) { if (env.line) env.line.collide(D, i); pit.collide(D, i); }, hole: (D, i) => pit.hole(D, i), dist: (x, z) => pit.dist(x, z) }, bodies, buckets: [], hopperDist: (x, z) => pit.dist(x, z),
   blockChassis(e) {
-    let moved = 0; void moved; const x0 = e.x, z0 = e.z, fx2 = Math.cos(e.track), fz = -Math.sin(e.track), shift = v => { if (v) { e.x += v[0]; e.z += v[1]; } }, man = e.kind === 'man', y0 = man ? e.gy || 0 : 0, lo = man ? y0 + stepUp(e.K) : -1, tall = y0 + (man ? 1.55 : 2.7) * e.K, RC = rects(), others = fleetOf().filter(m => m !== e);
+    let moved = 0; void moved; const x0 = e.x, z0 = e.z, fx2 = Math.cos(e.track), fz = -Math.sin(e.track), shift = v => { if (v) { e.x += v[0]; e.z += v[1]; } }, man = e.kind === 'man', y0 = man ? e.gy || 0 : 0, lo = man ? y0 + stepUp(e.K) : -1, tall = y0 + (man ? 1.55 : 2.7) * e.K, RC = rects(), others = e === ex ? [] : autos.filter(m => m !== e);   // 人の乗る車と自動回収車は、ぶつからずにすり抜ける（道をふさがれない）
     for (const [o, R] of e.body) {
       const X = () => e.x + fx2 * o, Z = () => e.z + fz * o, lim = 20.6 - R; if (e !== ex) shift([clamp(X(), -lim, lim + D.xr) - X(), clamp(Z(), -lim, lim) - Z()]);
       if (C.standing) { tmp.length = 0; const W = e.clear || R; C.near(X(), (y0 + tall) / 2, Z(), Math.max(W, (tall - y0) / 2) + .3, tmp); for (const k of tmp) if (C.gy[k] * S < tall - .01 && C.y[k] + C.hy[k] > lo && C.type[k] !== T.WIN && !(man && C.type[k] === T.SLAB && C.gy[k] * S > y0 + .9 * e.K) && !(man && !y0 && !C.gy[k] && C.at(C.gx[k], 1, C.gz[k]) < 0 && S < 1.1 * e.K)) { const v = outOf(X(), Z(), W, C.x[k], C.z[k], C.hx[k], C.hz[k]); if (v && !crumble(k, e)) shift(v); } }
@@ -515,7 +515,7 @@ function gather(m, fin) {
 // 押し板が回収口の縁まで来たら、板の前の瓦礫は口の外へはみ出した分も中へ寄せる（板は口より広い）
 function feedPit(m) { const P = m.pose, K = m.K; if (m.kind !== 'doz' || m.rev || pit.dist(P.x, P.z) > .7 * K || (pit.x - P.x) * P.dx + (pit.z - P.z) * P.dz < 0) return; for (let i = 0; i < D.hi; i++) { if (!D.alive[i] || D.held[i] || pit.guide[i] || pit.dist(D.x[i], D.z[i]) > 2) continue; const dx = D.x[i] - P.x, dz = D.z[i] - P.z, a = dx * P.dx + dz * P.dz; if (a > -.3 && a < 3 * K + 1 && Math.abs(dx * P.sx + dz * P.sz) < m.B.hw + .6) pit.guide[i] = 2; } }
 // 自動回収車の運転は porter.js
-const gaze = { get D() { return D; }, get C() { return C; }, get env() { return env; }, get t() { return G.t; }, pit, fill: m => fillOf(m), others: m => autos.filter(o => o !== m) };
+const gaze = { get D() { return D; }, get C() { return C; }, get env() { return env; }, get t() { return G.t; }, pit, fill: m => fillOf(m), others: m => autos.filter(o => o !== m), get me() { return ex; } };
 // ---------- 荷台へ積む。瓦礫が弧を描いて飛び、置き場所に収まる ----------
 function toss(m, i, to, hide) { if (!D.grab(i, m.pose, m.id)) return; m.fly.push({ i, t: 0, s: [D.hx[i], D.hy[i], D.hz[i]], e: to, hide }); m.held = true; }
 function carrying(m, dt) {
@@ -529,7 +529,7 @@ function clutch(m) { const P = m.pose, K = m.K, cx = P.x + .4 * K * P.dx, cz = P
 // 「すくう」: バケットに入りきらない周りの瓦礫も、山盛りに載せる。小さい重機でも人より運べるように（個数は大きさで決まる）
 export const fillOf = m => m.kind === 'exc' && !m.o.grab ? Math.round(64 * (m.K / hf()) ** 1.5) : m.kind === 'ldr' ? Math.round(80 * (m.K / hf()) ** 1.5) : m.B.cap;
 function heapUp(m) {
-  if (m.kind !== 'exc' && m.kind !== 'ldr') return; const P = m.pose, K = m.K, B = m.B, cx = B.cx, cy = B.cy, gx = P.x + cx * P.cc * P.dx, gz = P.z + cx * P.cc * P.dz, R = B.hw + 1.1 * K + 1.3, c = []; let n = 0; for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; if (D.held[i] === m.id) { n++; continue; } if (D.held[i] || pit.guide[i] || D.y[i] < -.05 || D.y[i] > P.y + .6 * K + (m.ai ? .8 : 0) || (m.ai && env.line && env.line.on(D.x[i], D.z[i]))) continue; const d = Math.hypot(D.x[i] - gx, D.z[i] - gz); if (d < R) c.push([d, i]); }
+  if (m.kind !== 'exc' && m.kind !== 'ldr') return; const P = m.pose, K = m.K, B = m.B, cx = B.cx, cy = B.cy, gx = P.x + cx * P.cc * P.dx, gz = P.z + cx * P.cc * P.dz, R = B.hw + 1.1 * K + 1.3, c = []; let n = 0; for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; if (D.held[i] === m.id) { n++; continue; } if (D.held[i] || pit.guide[i] || (m.ai && D.inB[i] === ex.id) || D.y[i] < -.05 || D.y[i] > P.y + .6 * K + (m.ai ? .8 : 0) || (m.ai && env.line && env.line.on(D.x[i], D.z[i]))) continue; const d = Math.hypot(D.x[i] - gx, D.z[i] - gz); if (d < R) c.push([d, i]); }
   c.sort((a, b) => a[0] - b[0]); const lim = fillOf(m) * (m.ai ? .5 : 1) - n; m.o.fillN = 1; for (let k = 0; k < c.length && k < lim; k++) { const a = (n + k) * 2.4, q = Math.sqrt(((n + k) * .618) % 1); toss(m, c[k][1], [cx + Math.cos(a) * q * .55 * K, cy + (.2 + (1 - q) * .5) * K, Math.sin(a) * q * B.hw * .85], n + k > 26 * Math.max(1, (K / hf()) ** 2)); }
 }
 const st0 = { v: null }; export const stickIn = st0;

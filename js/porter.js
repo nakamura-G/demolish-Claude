@@ -26,7 +26,7 @@ function spread(m, see) {
 const route = k => { const P = []; for (let n = k; n >= 0; n = from[n]) P.push([cx(n), cz(n)]); P.reverse(); if (P.length > 1) P.shift(); return P; };
 const clear = (x0, z0, x1, z1) => { const l = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(l / .5); for (let i = 1; i <= n; i++) if (map[cell(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n)]) return false; return true; };
 
-const ok = (g, m, i) => { const { D, env } = g; return D.alive[i] && !D.held[i] && !g.pit.guide[i] && D.y[i] < 1.5 && D.y[i] > -.05 && !(env.line && env.line.on(D.x[i], D.z[i])); };
+const ok = (g, m, i) => { const { D, env } = g; return D.alive[i] && !D.held[i] && D.inB[i] !== g.me.id && !g.pit.guide[i] && D.y[i] < 1.5 && D.y[i] > -.05 && !(env.line && env.line.on(D.x[i], D.z[i])); };
 // バケットのまわりで、いま すくえる数（heapUp と同じ広さ）
 function around(g, m) { const { D } = g, R = m.B.hw + 1.1 * m.K + 1; let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && (D.inB[i] === m.id || (ok(g, m, i) && Math.hypot(D.x[i] - m.pose.x, D.z[i] - m.pose.z) < R))) n++; return n; }
 
@@ -39,7 +39,7 @@ export function think(m, dt, g) {
   m.inp.lift = m.mode === 'open' && env.line && env.line.on(P.x, P.z) ? 1 : 0;   // コンベアをまたぐ時は、載っている瓦礫をすくわないようにバケットを上げる
   if (A.s === 0) {   // 行き先を選ぶ。着ける所のうち、まわりに瓦礫が多くて近い所
     I.x = I.z = 0; if (A.t < (A.idle || 0)) return; A.idle = 0; chart(g, m); heat.fill(0, 0, W * H); let any = 0; for (let i = 0; i < D.hi; i++) if (ok(g, m, i)) { heat[cell(D.x[i], D.z[i])]++; any++; }
-    for (const [k, t] of A.bad) if (g.t > t || t - g.t > 60) A.bad.delete(k); let best = -1, bv = 0; if (any) spread(m, (k, n) => { const i = k % W, j = k / W | 0; let h = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const p = i + a, q = j + b; if (p >= 0 && q >= 0 && p < W && q < H) h += heat[p + q * W]; } if (!h) return false; let v = Math.min(h, full) / (16 + n * TN); if (A.bad.has(i >> 1 | (j >> 1) << 8)) v *= .05; for (const o of g.others(m)) if (o.ai.s === 1 && Math.hypot(o.ai.x - cx(k), o.ai.z - cz(k)) < 4) v *= .3; if (v > bv) { bv = v; best = k; } return false; });
+    for (const [k, t] of A.bad) if (g.t > t || t - g.t > 60) A.bad.delete(k); let best = -1, bv = 0; if (any) spread(m, (k, n) => { const i = k % W, j = k / W | 0; let h = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const p = i + a, q = j + b; if (p >= 0 && q >= 0 && p < W && q < H) h += heat[p + q * W]; } if (!h) return false; let v = Math.min(h, full) / (16 + n * TN); if (A.bad.has(i >> 1 | (j >> 1) << 8)) v *= .05; for (const o of g.others(m)) if (o.ai.s === 1 && Math.hypot(o.ai.x - cx(k), o.ai.z - cz(k)) < 4) v *= .3; { const e = g.me, r = 3.5 + 2.5 * e.K; if (Math.hypot(e.x - cx(k), e.z - cz(k)) < r || (e.kind !== 'tank' && Math.hypot(e.pose.x - cx(k), e.pose.z - cz(k)) < r)) v *= .12; } if (v > bv) { bv = v; best = k; } return false; });
     if (best < 0) { to(0); A.idle = 1; return; } A.x = cx(best); A.z = cz(best); A.k = best % W >> 1 | (best / W >> 1) << 8; A.look = 0; A.n = 0;
     { let n = 0, x = 0, z = 0; for (let i = 0; i < D.hi; i++) if (ok(g, m, i) && Math.abs(D.x[i] - A.x) < 1.9 && Math.abs(D.z[i] - A.z) < 1.9) { n++; x += D.x[i]; z += D.z[i]; } if (n) { A.x = x / n; A.z = z / n; } }   // かたまりの中心。ここへ車体ではなくバケットを持っていく
     const L = A.path = route(best); while (L.length > 1 && Math.hypot(L[L.length - 2][0] - A.x, L[L.length - 2][1] - A.z) < reach * 1.1) L.pop(); A.fin = false; to(1);

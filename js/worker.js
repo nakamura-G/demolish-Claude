@@ -27,7 +27,7 @@ export class Worker {
   setScale(K) { this.K = K; this.cap = TOTE[this.item].cap; this.handB = { ...NONE, cap: this.cap }; this.B = NONE; this.hx = .3 * K; this.hz = .3 * K; this.body = [[0, .34 * K]]; this.top = 3.3 * K; this.reach = 2.2 * K; this.root.scale.setScalar(K); this.view = Math.max(7, 8.8 * K); }
   reset(x, z) {
     this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = this.vx = this.vz = this.turn = 0; this.mode = 'open'; this.modeT = 0; this.held = false; this.settle = 0; this.loadN = 0; this.drag = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.on = true;
-    this.sw = null; this.next = null; this.ph = 0; this.head = REST.slice(); this.jab = 0; this.cur = [1.2, 0]; this.y = .02; this.gy = this.vy = 0; this.lean = 0; this.recoil = 0; this.setPush(false); this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);
+    this.sw = null; this.next = null; this.ph = 0; this.head = REST.slice(); this.jab = 0; this.cur = [1.2, 0, 1.05]; this.y = .02; this.gy = this.vy = 0; this.lean = 0; this.recoil = 0; this.setPush(false); this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);
   }
   setPush(v) { this.push = v; this.hands = v && !this.pull; this.barrow = this.hands && this.item === 'snow'; this.tote = this.hands && this.totes[this.item] || null; for (const k in this.totes) this.totes[k].root.visible = this.tote === this.totes[k]; this.ty = this.yaw || 0; this.cap = this.handB.cap = TOTE[this.item].cap; this.B = this.hands ? this.handB : NONE; this.body = this.barrow || this.item === 'dolly' && this.hands ? [[0, .34 * this.K], [1.15 * this.K, .32 * this.K]] : [[0, .34 * this.K]]; this.sw = this.next = null; this.dumpM.visible = this.barrow; this.hammer.visible = !v && this.tool === 'hammer'; this.drill.visible = !v && this.tool === 'drill'; this.syncPose(); copyPose(this.prev, this.pose); }
   setTool(t) { this.tool = t; this.setPush(this.push); }
@@ -40,7 +40,7 @@ export class Worker {
   swing(dir) { if (this.push || this.tool !== 'hammer') return; if (this.sw) { if (this.sw.t > .16) this.next = dir; return; } this.sw = { t: 0, dir, hit: false, from: this.head.slice() }; }
   // 電動ハンマー: 指の動きで、壁の上の当て先をずらす（m）
   // 電動: 向く方角(face)と、砕く所 [高さ, 横]。手先はなめらかに寄せる
-  drillAt(h, w) { this.cur[0] += (clamp(h, .25, 2.35) - this.cur[0]) * .35; this.cur[1] += (clamp(w, -1.3, 1.3) - this.cur[1]) * .35; this.jab = .12; }
+  drillAt(h, w, f = 1.05) { this.cur[0] += (clamp(h, -.8, 2.35) - this.cur[0]) * .35; this.cur[1] += (clamp(w, -1.3, 1.3) - this.cur[1]) * .35; this.cur[2] += (clamp(f, .55, 1.6) - this.cur[2]) * .35; this.jab = .12; }
 
   update(dt, input, env) {
     copyPose(this.prev, this.pose); const K = this.K, m = Math.hypot(input.move.x, input.move.z), sw = this.sw;
@@ -88,7 +88,7 @@ export class Worker {
     else if (this.barrow) { const N = this.dumpM, lift = v > .06 || this.held ? .05 : 0, a = -(this.tip || 0) - lift, ax = V3(0, 0, 1); N.position.set(AX, .2, 0); N.rotation.z = a; this.wheel.rotation.z = -ph * .28 / .2; for (const i of [0, 1]) grip(i, V3(-1.27, .65, i ? .28 : -.28).applyAxisAngle(ax, a).add(N.position), V3(1, 0, 0).applyAxisAngle(ax, a)); }
     else if (this.pull) for (const i of [0, 1]) { const s = i ? 1 : -1; grip(i, V3(.13, 1.02, s * .17), V3(0, 0, -s), toRig(V3(-.7, -.3, s))); }   // リヤカーの引き手
     else if (this.hands) { if (!this.held && !(this.fly && this.fly.length) && this.mode !== 'dump') { side(0); side(1); } else { const dn = this.mode === 'dump' && this.modeT < .4 ? .2 : 0, h = this.held ? .98 : .74, w = this.held ? .24 : .2; for (const i of [0, 1]) grip(i, V3(.38 + dn, h - dn * .6, (i ? 1 : -1) * w), V3(.5, .85, 0)); } }
-    else if (drill) { const h = this.cur[0], w = this.cur[1], D = this.drill, o = V3(.26, clamp(h, .7, 1.4) - .05, .13 + w * .25), t = V3(1.05, h, w); D.position.copy(o); D.position.x += jab; const d = t.sub(o).normalize(); D.quaternion.setFromUnitVectors(V3(1, 0, 0), d); D.updateMatrix(); grip(0, V3(.36, 0, -.14).applyMatrix4(D.matrix), V3(0, 0, 1).applyQuaternion(D.quaternion)); grip(1, V3(-.17, -.05, 0).applyMatrix4(D.matrix), V3(.25, 1, 0).applyQuaternion(D.quaternion)); }
+    else if (drill) { const h = this.cur[0], w = this.cur[1], D = this.drill, o = V3(.26, clamp(h, .7, 1.4) - .05, .13 + w * .25), t = V3(Math.max(.6, this.cur[2]), h, w); D.position.copy(o); D.position.x += jab; const d = t.sub(o).normalize(); D.quaternion.setFromUnitVectors(V3(1, 0, 0), d); D.updateMatrix(); grip(0, V3(.36, 0, -.14).applyMatrix4(D.matrix), V3(0, 0, 1).applyQuaternion(D.quaternion)); grip(1, V3(-.17, -.05, 0).applyMatrix4(D.matrix), V3(.25, 1, 0).applyQuaternion(D.quaternion)); }
     else this.wield(side, grip);
   }
   // 槌: ふだんは右肩にかつぎ、頭を肩の上へ出す（真後ろから見ても持っていると分かるように。作者の指定）。振る時は両手で握る。頭に近い方を持つ手は、頭のある側の手にする（腕が交差しない）

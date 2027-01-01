@@ -249,7 +249,7 @@ export const env = {
   // 同じ所を何回たたいたか。ひびが広がり、BLOWS 回目で割れる（素材では変えない。作者の指定）
   // 電動ハンマー: 指でずらした先の、壁の表面を少しずつ砕く
   drill(e) {
-    const K = e.K, P = e.pose; let h = null; for (let f = .3; f < 1.9; f += .08) { const x = e.x + (P.dx * f + P.sx * e.cur[1]) * K, y = e.cur[0] * K + (e.gy || 0), z = e.z + (P.dz * f + P.sz * e.cur[1]) * K; if (C.at(Math.floor((x + 24) / S), Math.floor(y / S), Math.floor((z + 24) / S)) >= 0) { h = [x, y, z]; break; } }
+    const K = e.K, P = e.pose, h = e.hitAt;
     snd.drill(); if (!h) return 0; const r = .44 * K * e.power, n = env.carve(...h, P, r, r, r, .1 * K, [-P.dx, -.6, -P.dz], .2); if (n) { snd[env.kd === 2 ? 'wood' : env.kd === 3 ? 'metal' : 'impact'](.4); view.trauma = Math.min(.5, view.trauma + .09); dust.add(h[0], h[1], h[2], rand(.8, 1.3), .4, .9, -P.dx, .4, -P.dz, env.kd === 1 ? 1 : 0); sparks(h[0] - P.dx * .15, h[1], h[2] - P.dz * .15, P, 7, 1.2, env.kd); } return n;
   },
   // 戦車: 発砲・砲弾の飛行・着弾
@@ -457,11 +457,23 @@ padBox.addEventListener('pointermove', e => {   // 指はパッドの外へ出�
 // 電動ハンマー: パッドを倒した方角（カメラから見た向き）へ体ごと向き、倒している間、前の壁を近い所から砕く
 let tilt = null, sweep = 0;
 function drillPad() {
-  if (ex.kind !== 'man') return; if (!tilt || ex.tool !== 'drill' || ex.push || G.off || G.done) { ex.face = null; return; }
+  if (ex.kind !== 'man') return; if (!tilt || ex.tool !== 'drill' || ex.push || G.off || G.done) { ex.face = null; mark = null; return; }
   const c = Math.cos(view.yaw), s = Math.sin(view.yaw), X = c * tilt[0] + s * tilt[1], Z = -s * tilt[0] + c * tilt[1]; ex.face = Math.atan2(-Z, X); if (Math.abs(wrap(ex.face - ex.yaw)) > .5) return;
-  const P = ex.pose, K = ex.K; let b = null, bd = 1e9; for (let h = .3; h < 2.36; h += .3) for (let w = -.9; w < 1; w += .3) for (let f = .3; f < 3.4; f += .16) { const x = ex.x + (P.dx * f + P.sx * w) * K, z = ex.z + (P.dz * f + P.sz * w) * K; if (C.at(Math.floor((x + 24) / S), Math.floor((h * K + (ex.gy || 0)) / S), Math.floor((z + 24) / S)) < 0) continue; const d = f + Math.abs(h - ex.cur[0]) * .25 + Math.abs(w - ex.cur[1]) * .25 + Math.abs(w) * .15; if (d < bd) { bd = d; b = [h, w]; } break; }
-  if (b && bd > 1.5) { ex.x += P.dx * 1.6 * K / 60; ex.z += P.dz * 1.6 * K / 60; }   // 届かない分は、壁へにじり寄る
-  if (b) ex.drillAt(b[0], b[1]); else { sweep += .06; ex.drillAt(1.2, Math.sin(sweep) * .3); }
+  const P = ex.pose, K = ex.K, fy = ex.gy || 0; if (mark === null || frame % 3 === 0 || C.state[mark] !== 1) mark = drillMark(mark);
+  if (mark === null) { ex.hitAt = null; sweep += .06; ex.drillAt(1.1, Math.sin(sweep) * .3, 1.05); return; }
+  const [dx, dy, dz] = face3(mark, ex.x, fy + .9 * K, ex.z), f = dx * P.dx + dz * P.dz, w = dx * P.sx + dz * P.sz, q = .45, x = ex.x + dx, y = fy + .9 * K + dy, z = ex.z + dz; if (f > 1.5 * K) { ex.x += P.dx * 1.6 * K / 60; ex.z += P.dz * 1.6 * K / 60; }   // 届かない分は、壁へにじり寄る
+  ex.hitAt = f < 1.9 * K ? [x + (C.x[mark] - x) * q, y + (C.y[mark] - y) * q, z + (C.z[mark] - z) * q] : null; ex.drillAt((y - fy) / K, w / K, f / K);
+}
+// 狙うセルを選ぶ。手の届く壁 → 足元に残った低い残骸 → 少し遠い壁 の順。足元より下の物も必ず候補に入れる（残骸に乗ると足の位置が上がり、何も狙わなくなっていた。2.38）
+let mark = null; const face3 = (k, x, y, z) => { const d = (v, h) => v - clamp(v, -h, h); return [d(C.x[k] - x, C.hx[k]), d(C.y[k] - y, C.hy[k]), d(C.z[k] - z, C.hz[k])]; };   // そのセルの、いちばん近い面まで
+function drillMark(old) {
+  const P = ex.pose, K = ex.K, fy = ex.gy || 0, oy = fy + .9 * K; let b = null, bd = 1e9; near2.length = 0;
+  for (const k of C.near(ex.x + P.dx * 1.6 * K, oy, ex.z + P.dz * 1.6 * K, 2.5 * K + .3, near2)) {
+    if (C.state[k] !== 1) continue; const [dx, dy, dz] = face3(k, ex.x, oy, ex.z), f = (dx * P.dx + dz * P.dz) / K, w = Math.abs(dx * P.sx + dz * P.sz) / K, h = (oy + dy - fy) / K; if (f < -.15 || f > 3.4 || h > 2.4 || w > .8 + Math.max(0, f) * .45) continue;
+    const low = C.y[k] + C.hy[k] < fy + .12 * K, up = low && C.y[k] > .7; if (up && f < .7) continue;   // 上の階では、自分の足元の床は抜かない
+    const d = Math.max(0, f) + w * .45 + Math.abs(h - ex.cur[0]) * .12 + (up ? 3.2 : low ? 1.9 : 0) - (k === old ? .25 : 0); if (d < bd) { bd = d; b = k; }
+  }
+  return b;
 }
 function padUp() { tilt = null; if (pid === null) return; pid = null; if (!(aim && aim.a && ex.kind === 'exc')) aim = null;   // ショベルは、指で示した所まで動き切ってから止まる(track)
   input.lift = 0; pad.style.transform = ''; padBox.classList.remove('on'); }
@@ -699,7 +711,7 @@ export function draw(dt, time, mode = 'site') {
   headlamp(dt);
   if (ex.kind === 'exc') ex.far = view.dist / ex.K > 34; for (const m of fleetOf()) m.updateModel(time); if (!G.done) stage.update(dt, time);
   { const e = ex.kind === 'exc' && ex.mode === 'open' && !G.off && !G.done; if (e) { cur.p = under(); cur.on = true; } plumb.visible = e && mode === 'site'; }
-  ring.visible = cur.on && !!cur.p; let f = cur.p; if (ex.kind === 'man' && ex.tool === 'drill' && !ex.push) { ring.visible = true; const P = ex.pose, K = ex.K; f = { x: ex.x + (P.dx * 1.05 + P.sx * ex.cur[1]) * K, y: ex.cur[0] * K + (ex.gy || 0), z: ex.z + (P.dz * 1.05 + P.sz * ex.cur[1]) * K }; } if (ring.visible) { const k = camera.position.distanceTo(vv.set(f.x, f.y, f.z)) * Math.tan(camera.fov * Math.PI / 360) / view.h * 2; ring.position.copy(vv); ring.quaternion.copy(camera.quaternion); const E = ex.kind === 'exc'; ring.scale.setScalar(k * (E ? 19 : aim ? 15 : 13)); ring.material.opacity = aim || E ? .95 : .5; ring.material.color.setHex(f.far ? 0xff8a5c : aim || E ? 0xffd35c : 0xffffff); }   // 画面の上ではいつも同じ大きさ。届かない時は赤っぽく
+  ring.visible = cur.on && !!cur.p; let f = cur.p; if (ex.kind === 'man' && ex.tool === 'drill' && !ex.push) { ring.visible = true; const P = ex.pose, K = ex.K; f = { x: ex.x + (P.dx * ex.cur[2] + P.sx * ex.cur[1]) * K, y: ex.cur[0] * K + (ex.gy || 0), z: ex.z + (P.dz * ex.cur[2] + P.sz * ex.cur[1]) * K }; } if (ring.visible) { const k = camera.position.distanceTo(vv.set(f.x, f.y, f.z)) * Math.tan(camera.fov * Math.PI / 360) / view.h * 2; ring.position.copy(vv); ring.quaternion.copy(camera.quaternion); const E = ex.kind === 'exc'; ring.scale.setScalar(k * (E ? 19 : aim ? 15 : 13)); ring.material.opacity = aim || E ? .95 : .5; ring.material.color.setHex(f.far ? 0xff8a5c : aim || E ? 0xffd35c : 0xffffff); }   // 画面の上ではいつも同じ大きさ。届かない時は赤っぽく
   if (G.finish && !G.done) { let n = 0; for (let i = 0; i < D.hi && n < 240; i++) if (D.alive[i] && !D.held[i]) { obj.position.set(D.x[i], D.y[i] + .85 + Math.sin(time * 4 + i) * .08, D.z[i]); obj.rotation.set(0, time * 2, 0); obj.scale.setScalar(1); obj.updateMatrix(); marks.setMatrixAt(n++, obj.matrix); } marks.count = n; marks.instanceMatrix.needsUpdate = true; } else marks.count = 0;
   if (mode !== 'site') ring.visible = false; if (mode === 'fac') return; const mn = ex.kind === 'man'; snd.frame({ scrape: scrapeA, rumble: impA, crush: Math.min(1, pit.active + (env.hear ? env.hear.hum * .3 : 0)), hum: env.hear ? env.hear.hum : 0, track: mn ? 0 : clamp(Math.abs(ex.vel) / 3 + Math.abs(ex.turn) / 3, 0, 1), load: clamp(armA * .6 + ex.drag * .5 + ex.blocked * .4 + Math.abs(ex.vel) / 8, 0, 1), arm: mn ? 0 : armA, engine: mn ? 0 : 1, pitch: clamp(1.25 / Math.sqrt(ex.o.size || 1), .62, 1.6), belt: Math.max(pit.active, env.hear ? env.hear.belt : 0) });
 }

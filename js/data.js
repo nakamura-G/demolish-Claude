@@ -12,7 +12,7 @@ export const MAT_OF = []; for (const k of [H.CHUNK, H.BLOCK, H.SLAB, H.SPLIT, H.
 // 道具と重機。size は中型ショベルを1とした実寸の倍率。lift は運べる数の下限（縮尺の大きい敷地でも、猫車の45個より少なくしない）
 export const TOOLS = [
   { id: 'hammer', name: '大槌', cls: 'man', price: 0, feel: '一振りごとに壁を崩す', text: '両手で振るう鉄の大槌。タップした所を殴る。', stat: [1, 1, 1] },
-  { id: 'drill', name: '電動ハンマー', cls: 'man', price: 16000, feel: '倒した方向を連続で砕く', text: '右のパッドを倒した方向へ向いて、休まず砕き続ける。', stat: [2, 1, 2] },
+  { id: 'drill', name: '電動ハンマー', cls: 'man', price: 4000, feel: '倒した方向を連続で砕く', text: '右のパッドを倒した方向へ向いて、休まず砕き続ける。', stat: [2, 1, 2] },
   { id: 'mini', lift: 50, name: 'ミニショベル', cls: 'exc', price: 96000, size: .5, speed: 5.6, max: 1.0, feel: '引っかいて、すくって、運ぶ', text: '小さくてもアームの力は人の何十倍。手前に引くとがっつり削れる。', stat: [3, 2, 3] },
   { id: 'rear', lift: 60, name: 'リヤカー', cls: 'car', bed: 'rear', man: true, tab: 'haul', price: 110000, size: .62, speed: 3.6, max: 1.7, feel: '近づくだけで、荷台に山盛り', text: '瓦礫のそばへ押して行くと、勝手に積み上がる。回収口で「投入」。', stat: [0, 2, 3] },
   { id: 'crawl', lift: 100, name: 'クローラー運搬車', cls: 'car', bed: 'crawl', tab: 'haul', price: 160000, size: 1, speed: 5.4, max: 1.6, feel: '瓦礫の上を、ものともせず進む', text: '履帯で瓦礫の山を踏み越え、積みながら走る。', stat: [0, 4, 4] },

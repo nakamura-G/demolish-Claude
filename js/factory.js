@@ -16,18 +16,18 @@ import { say, toast } from './ui.js';
 const T = World.TILE, MS = T / 2.6, UP = 5.4, BY = .77, DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1], ITEMS = 900, K = (x, z) => x * 16384 + z, op = r => (r + 2) & 3;
 // ---------- 設備の表 ----------
 export const FAC = {
-  belt: { name: 'コンベア', price: 50, s: 1 }, high: { name: '高架コンベア', price: 70, s: 1 }, intake: { name: '受入ホッパー', price: 3000, s: 2 }, crusher: { name: '破砕機', price: 7000, s: 2, T: .42 }, ship: { name: '発送口', price: 0, s: 2, fixed: true },
-  magnet: { name: '磁力選別機', price: 13000, s: 2, T: .3 }, press: { name: '金属圧縮機', price: 24000, s: 2, T: 1.0 }, sorter: { name: '木材選別機', price: 20000, s: 2, T: .32 }, mill: { name: '木材加工機', price: 28000, s: 2, T: .45 }, block: { name: 'ブロック製造機', price: 34000, s: 2, T: .8 },
+  belt: { name: 'コンベア', price: 400, s: 1 }, high: { name: '高架コンベア', price: 560, s: 1 }, intake: { name: '受入ホッパー', price: 24000, s: 2 }, crusher: { name: '破砕機', price: 56000, s: 2, T: .42 }, ship: { name: '発送口', price: 0, s: 2, fixed: true },
+  magnet: { name: '磁力選別機', price: 100000, s: 2, T: .3 }, press: { name: '金属圧縮機', price: 190000, s: 2, T: 1.0 }, sorter: { name: '木材選別機', price: 160000, s: 2, T: .32 }, mill: { name: '木材加工機', price: 220000, s: 2, T: .45 }, block: { name: 'ブロック製造機', price: 270000, s: 2, T: .8 },
 };
 const cost = t => FAC[t].price;
 // 大型化: 1度に流す瓦礫の数と、トラック1台の荷(40回分)が増える。工場の中の kg は、重さではなく「破片の個数 × その敷地の sizeMul」（2.36）
-export const TIER = [{ kg: 1, price: 0 }, { kg: 4, price: 30000 }, { kg: 12, price: 110000 }, { kg: 40, price: 400000 }, { kg: 150, price: 1100000 }];
+export const TIER = [{ kg: 1, price: 0 }, { kg: 4, price: 240000 }, { kg: 12, price: 880000 }, { kg: 40, price: 3200000 }, { kg: 150, price: 8800000 }];
 // 品物: 瓦礫の種類(0-4)と段階(0=そのまま 1=砕いた 2=製品)。値段は元の瓦礫の何倍か
 const MUL = [[.7, 2.4, 6.5], [.7, 2.2, 5], [.8, 2.3, 5.5], [.8, 1.8, 4.5], [1, 1.8, 4.5]], worth = i => i.kg * MATS[MAT_KEYS[i.m]].yen * MUL[i.m][i.k], sum = a => a[0] + a[1] + a[2] + a[3] + a[4];
 const belt_ = e => e.t === 'belt' || e.t === 'high', lotAt = (x, z) => { const v = World.landAt(x, z); return v > 0 && v < 1000 ? v - 1 : -1; };
 // 発送口は世界に1つだけ。第1面の右下（道の側）
 // 広げるほど、つなげるコンベアの口が増えて詰まりにくい（右下の角はそのまま、左と奥へ広がる）
-export const DOCK = [{ s: 2, price: 0 }, { s: 3, price: 15000 }, { s: 4, price: 45000 }, { s: 6, price: 140000 }], shipAt = s => { const t = World.lotTiles(SITES[0]); return [t[2] + 1 - s, t[3] + 1 - s]; };
+export const DOCK = [{ s: 2, price: 0 }, { s: 3, price: 120000 }, { s: 4, price: 360000 }, { s: 6, price: 1100000 }], shipAt = s => { const t = World.lotTiles(SITES[0]); return [t[2] + 1 - s, t[3] + 1 - s]; };
 
 // ---------- 計算 ----------
 class Plant {
@@ -87,8 +87,8 @@ let plant = null; const getPlant = () => plant || (plant = new Plant()); export 
 // 2.23 で、区画ごとの工場をひと続きの工場に作り替えた。前の設備は、払った分を全部返す
 function migrate() {
   if (SV.pool) { if (sum(SV.pool) > 1) { const p = pileOf(SV.lot || 0); SV.pool.forEach((v, i) => { p[i] += v; }); } delete SV.pool; } let back = 0; const nice = v => { const k = 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1); return Math.round(v / k) * k; };
-  for (const k of Object.keys(SV.fac)) { const [, id] = k.split(':'); if (id === 'w') continue; const q = SITES[+id], S = SV.fac[k]; if (q) { const f = (q.w / .62) ** 2.35; for (const e of S.e || []) back += nice((e[0] === 'ship' ? 2500 : FAC[e[0]] ? FAC[e[0]].price : 0) * f || 1); for (let i = 1; i <= (S.tier || 0); i++) back += nice(TIER[i].price * f); } delete SV.fac[k]; }
-  if (SV.gear.trunk) { back += 50000; delete SV.gear.trunk; } for (const k in SV.lots) if (SV.lots[k].st === 'fac') SV.lots[k].st = 'clear'; if (back > 100) { SV.yen += back; touch(); emit('money'); return back; } return 0;
+  for (const k of Object.keys(SV.fac)) { const [, id] = k.split(':'); if (id === 'w') continue; const q = SITES[+id], S = SV.fac[k]; if (q) { const f = (q.w / .62) ** 2.35; for (const e of S.e || []) back += nice((e[0] === 'ship' ? 20000 : FAC[e[0]] ? FAC[e[0]].price : 0) * f || 1); for (let i = 1; i <= (S.tier || 0); i++) back += nice(TIER[i].price * f); } delete SV.fac[k]; }
+  if (SV.gear.trunk) { back += 400000; delete SV.gear.trunk; } for (const k in SV.lots) if (SV.lots[k].st === 'fac') SV.lots[k].st = 'clear'; if (back > 100) { SV.yen += back; touch(); emit('money'); return back; } return 0;
 }
 export function boot() { const b = migrate(); getPlant().ready(); return b; }
 // 留守の間の分: 直前の速さで、たまっていた瓦礫だけを処理したことにする（4時間まで）

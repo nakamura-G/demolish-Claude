@@ -1,7 +1,7 @@
 // 保存。進み具合は localStorage、敷地ごとの壊れ具合は大きいので IndexedDB（使えなければ localStorage）
 const KEY = 'kaitai3.save', OLD = 'kaitai2.save';   // 3 = 地続きの世界。前の版の保存(2)には手を付けない
 export const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (e) { } } };
-export function fresh() { return { v: 3, yen: 0, earned: 0, kg: 0, mats: [0, 0, 0, 0, 0], own: { hammer: 0 }, tool: 'hammer', push: false, gear: {}, lots: {}, lot: 0, gen: 0, fac: {}, pile: {}, seen: {}, time: 0, last: Date.now(), eco: 2 }; }
+export function fresh() { return { v: 3, yen: 0, earned: 0, kg: 0, mats: [0, 0, 0, 0, 0], own: { hammer: 0 }, tool: 'hammer', push: false, gear: {}, lots: {}, lot: 0, gen: 0, fac: {}, pile: {}, seen: {}, time: 0, last: Date.now(), eco: 3 }; }
 export function load() { try { const s = JSON.parse(store.get(KEY)); if (s && s.v === 3) { if (!s.eco) store.set(KEY + '.yen1', JSON.stringify(s)); return { ...fresh(), eco: 0, ...s }; } } catch (e) { } return null; }
 // 前の版から引き継げる物: お金・道具・設備・回収した量（敷地の並びが変わったので、街は最初から）
 export function loadOld() { try { const s = JSON.parse(store.get(OLD)); if (s && s.v === 1 && (s.earned > 0 || s.yen > 0)) return { yen: s.yen, earned: s.earned, kg: s.kg, mats: s.mats, own: s.own, tool: s.tool, gear: s.gear, pool: s.pool, seen: s.seen || {} }; } catch (e) { } return null; }

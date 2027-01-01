@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { S, OX, OZ } from './physics.js';
 import { T } from './building.js';
 import { kit, chamfer } from './kit.js';
-import { mergeStatic, gearMaterial, L } from './looks.js';
+import { mergeStatic, gearMaterial, skyLit, L } from './looks.js';
 
 const DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1];
 // 屋上のまん中あたり（作者の指定）。階段の出口から歩いて行けて、まわりの床がそろっている所
@@ -25,14 +25,16 @@ export function chestModel(M) {
   V(W, .06, D, wood, 0, .05, 0, B, .01); for (const s of [-1, 1]) { for (let k = 0; k < 3; k++) V(W, .185, .06, wood, 0, .12 + k * .195, s * (D / 2 - .03), B, .012); for (let k = 0; k < 3; k++) V(.06, .185, D - .1, wood, s * (W / 2 - .03), .12 + k * .195, 0, B, .012); }
   for (const x of [-W / 2 + .05, -.38, .38, W / 2 - .05]) for (const s of [-1, 1]) { V(.09, H, .02, iron, x, H / 2 + .01, s * (D / 2 + .008), B, .004); for (const y of [.1, .3, .5]) CY(.018, .018, .02, brass, x, y, s * (D / 2 + .022), B, 'z', 8); }
   for (const s of [-1, 1]) { V(W + .03, .05, .03, iron, 0, .04, s * (D / 2 + .005), B, .004); V(W + .03, .05, .03, iron, 0, H - .02, s * (D / 2 + .005), B, .004); V(.02, .05, D, iron, s * (W / 2 + .005), H - .02, 0, B, .004); V(.05, .05, .34, iron, s * (W / 2 + .06), .4, 0, B, .01); }
-  // 中に、丸めた図面
-  { const paper = new THREE.MeshStandardMaterial({ color: 0x3c6fa6, roughness: .85 }), end = new THREE.MeshStandardMaterial({ color: 0xd8d2c0, roughness: .9 }); for (const [z, y, r] of [[-.12, .46, .08], [.08, .47, .09], [.0, .58, .075]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.1, 20), paper); c.rotation.z = Math.PI / 2; c.position.set(0, y, z); body.add(c); for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.CylinderGeometry(r * .8, r * .8, .02, 16), end); e.rotation.z = Math.PI / 2; e.position.set(s * .555, y, z); body.add(e); } } }
+  // 中に、広げた青い設計図。箱いっぱいに敷いて、端は縁にもたれて少し反る。折り目が残り、角がめくれている（作者の指定。巻いた図面にはしない）
+  const pc = document.createElement('canvas'); pc.width = 660; pc.height = 420; { const g = pc.getContext('2d'); g.fillStyle = '#1b4f86'; g.fillRect(0, 0, 660, 420); } const pt = new THREE.CanvasTexture(pc); pt.colorSpace = THREE.SRGBColorSpace; pt.anisotropy = 4;
+  { const nx = 37, nz = 25, g = new THREE.PlaneGeometry(1.5, .95, nx - 1, nz - 1).rotateX(-Math.PI / 2), p = g.attributes.position, sm = t => (t = Math.max(0, Math.min(1, t)), t * t * (3 - 2 * t)); for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), ax = Math.abs(x) / .75, az = Math.abs(z) / .475, fold = v => Math.exp(-((v / .018) ** 2)), corner = Math.max(0, ax + az - 1.62) / .38; let y = .5 + .15 * sm((ax - .55) / .45) ** 1.3 + .15 * sm((az - .5) / .5) ** 1.3 - .05 * sm((ax - .55) / .45) * sm((az - .5) / .5) + .018 * (fold(x - .25) + fold(x + .25)) - .012 * fold(z) + .008 * Math.sin(x * 9 + z * 5) * (1 - ax) + corner ** 1.5 * (x * z > 0 ? .2 : .09); p.setXYZ(i, x * (1 - .07 * sm((ax - .6) / .4) - corner * .1), y, z * (1 - .07 * sm((az - .6) / .4) - corner * .12)); } g.computeVertexNormals();
+    const paper = skyLit(new THREE.MeshStandardMaterial({ map: pt, roughness: .86 })), back = skyLit(new THREE.MeshStandardMaterial({ color: 0xb9c6cf, roughness: .92, side: THREE.BackSide })); for (const m of [paper, back]) { const q = new THREE.Mesh(g, m); q.castShadow = q.receiveShadow = true; body.add(q); } }
   // かまぼこ形のふた。蝶番は奥
   { const n = 7, R = D / 2, F = lid, put = (w, x, m, t, r, z0 = 0) => { for (let k = 0; k < n; k++) { const a = (k + .5) / n * Math.PI, q = new THREE.Mesh(chamfer(w, t, Math.PI * r / n * 1.04, .006), m); q.position.set(x, Math.sin(a) * r * .62, .42 + Math.cos(a) * r + z0); q.rotation.x = Math.atan2(Math.cos(a), Math.sin(a) * .62) * .9; q.castShadow = q.receiveShadow = true; F.add(q); } }; put(W, 0, wood, .05, R - .02); for (const x of [-W / 2 + .05, -.38, .38, W / 2 - .05]) put(.09, x, iron, .02, R + .018); const cap = new THREE.Shape(); cap.moveTo(-R + .02, 0); for (let k = 0; k <= 12; k++) { const a = Math.PI - k / 12 * Math.PI; cap.lineTo(Math.cos(a) * (R - .02), Math.sin(a) * (R - .02) * .62); } for (const s of [-1, 1]) { const g = new THREE.ExtrudeGeometry(cap, { depth: .05, bevelEnabled: false }), q = new THREE.Mesh(g, wood); q.rotation.y = Math.PI / 2; q.position.set(s * (W / 2 - .03) - .025, 0, .42); q.castShadow = true; F.add(q); }
     V(.2, .26, .05, iron, 0, -.03, D / 2 + .43, F, .01); V(.1, .12, .06, brass, 0, -.08, D / 2 + .445, F, .01); }
   const dark = new THREE.Mesh(new THREE.PlaneGeometry(W - .12, D - .12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0b0908 })); dark.position.y = .09; body.add(dark); void add;
   mergeStatic(lid); const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec2 u; void main(){ u=uv; vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.); float s=length(modelMatrix[1].xyz); vec3 up=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); p.xyz+=vec3(1.,0.,0.)*position.x*s*2.6+up*(position.y+.42)*s*5.2; gl_Position=projectionMatrix*p; }', fragmentShader: 'varying vec2 u; uniform float k; void main(){ float x=abs(u.x-.5)*2., y=u.y; float a=pow(max(0.,1.-x),2.4)*smoothstep(0.,.08,y)*pow(1.-y,1.6)*k; gl_FragColor=vec4(vec3(1.,.80,.42)*a,1.); }' })); glow.frustumCulled = false; glow.renderOrder = 7; root.add(glow); root.visible = false;
-  return { root, lid, glow };
+  return { root, lid, glow, draw(im) { pc.getContext('2d').drawImage(im, 0, 0); pt.needsUpdate = true; } };
 }
 // 設計図の絵: 本物の戦車の形から線を起こす（横から・上から）
 export function blueprint(rootObj, w = 660, h = 420) {
@@ -47,5 +49,5 @@ export function blueprint(rootObj, w = 660, h = 420) {
   g.save(); g.translate(92, 58); g.rotate(-.16); g.strokeStyle = g.fillStyle = 'rgba(214,74,58,.8)'; g.lineWidth = 3; g.strokeRect(-52, -22, 104, 40); g.font = '800 25px sans-serif'; g.textAlign = 'center'; g.fillText('極　秘', 0, 7); g.restore(); g.textAlign = 'left';
   // 折り目と、焼けた端
   for (const x of [w / 3, w * 2 / 3]) { const q = g.createLinearGradient(x - 9, 0, x + 9, 0); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(.48, 'rgba(0,10,25,.28)'); q.addColorStop(.54, 'rgba(220,235,250,.16)'); q.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = q; g.fillRect(x - 9, 0, 18, h); } let s = 11; const r = () => (s = s * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 60; i++) { const e = r() * 4 | 0, x = e < 2 ? r() * w : e === 2 ? 0 : w, y = e < 2 ? e * h : r() * h, R = 8 + r() * 34, q = g.createRadialGradient(x, y, 0, x, y, R); q.addColorStop(0, 'rgba(46,30,16,.5)'); q.addColorStop(1, 'rgba(46,30,16,0)'); g.fillStyle = q; g.fillRect(x - R, y - R, R * 2, R * 2); }
-  return c.toDataURL('image/jpeg', .9);
+  return c;
 }

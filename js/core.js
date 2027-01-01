@@ -24,11 +24,15 @@ sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005; sun.shadow.normalB
 export const M = makeMaterials(), aoSky = (M.human = AS.human, new Sky()), stage = new Stage(scene, M, AS), dust = new Dust(scene, 260), chips = new Chips(scene, 520), snd = new Sound(); export { aoSky as sky };
 
 // ---------- 視点 ----------
-export const view = { yaw: 0, zoom: clamp(+store.get('kaitai2.zoom') || 1, .25, 1.6), pitch: .56, base: .56, tilt: 0, sh: [0, 0], shK: '', u: 1, floor: null, glide: 0, w: 1, h: 1, shake: 1, trauma: 0, dist: 40 }, camF = new THREE.Vector3(1e9, 0, 0); const camV = new THREE.Vector3();
+export const view = { yaw: 0, zoom: 1, pitch: .56, base: .56, tilt: 0, sh: [0, 0], shK: '', u: 1, floor: null, glide: 0, w: 1, h: 1, shake: 1, trauma: 0, dist: 40 }, camF = new THREE.Vector3(1e9, 0, 0); const camV = new THREE.Vector3();
 const baseFov = () => view.w < view.h ? 52 : 50;
 // 工場の編集（望遠）から戻る時に、画角をなめらかに戻す
 export function backFov(dt) { const f = baseFov(); if (camera.fov === f) return; camera.fov = Math.abs(camera.fov - f) < .1 ? f : camera.fov + (f - camera.fov) * Math.min(1, dt * 5); camera.updateProjectionMatrix(); }
-export const saveZoom = () => store.set('kaitai2.zoom', view.zoom.toFixed(2));
+// 拡大率は乗り物ごとに覚える（人に合わせて寄ったまま戦車に乗ると、戦車しか見えなくなるため）。人は手で使う道具どうしで共通
+let zk = 'man'; const zooms = (() => { try { return JSON.parse(store.get('kaitai2.zooms') || '{}') || {}; } catch (e) { return {}; } })(), zmin = () => zk === 'man' ? .3 : .55;
+export const setZoom = z => { view.zoom = clamp(z, zmin(), 1.7); };
+export const saveZoom = () => { zooms[zk] = +view.zoom.toFixed(2); store.set('kaitai2.zooms', JSON.stringify(zooms)); };
+export function zoomFor(k) { if (k === zk && view.zk) return; view.zk = true; const z0 = view.zoom; zk = k; setZoom(zooms[k] || 1); if (view.need) view.need *= z0 / view.zoom; }   // 乗り換えた瞬間は同じ寄り方から始めて、なめらかに変える
 export function resize() { view.w = innerWidth; view.h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.pr * Q.k)); renderer.setSize(view.w, view.h, false); camera.aspect = view.w / view.h; camera.fov = baseFov();   // 横画面でも、奥の巨大廃墟が画面の上に入る広さ
   camera.updateProjectionMatrix(); }
 // (x,z) を画面の手前側に置き、その先に街と地平線が入るように映す。need: 横に何単位映すか, lead: 先へどれだけ寄せるか。flat=true は見下ろすだけ（工場・見渡し）

@@ -8,7 +8,7 @@ const NONE = { ...CART, hw: 0, rad: 0, reach2: -9, cap: 1 }, BL = 13.5, FX = .9,
 
 export class Crane {
   constructor(mats, o = {}) { this.kind = 'crn'; this.id = 1; this.o = { speed: 3.6, ...o }; this.B = NONE; this.root = new THREE.Group(); this.buildModel(o.paint ? { ...mats, paint: o.paint } : mats); this.pose = makePose(); this.prev = makePose(); this.ball = { x: 0, y: 5, z: 0, vx: 0, vy: 0, vz: 0, hot: 0 }; this.setScale(1); this.reset(0, 0); }
-  setScale(K) { this.K = K; this.hx = 2.4 * K; this.hz = 1.6 * K; this.body = [[0, 2.2 * K]]; this.clear = 2.4 * K; this.reach = (BL * .92 + FX) * K; this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.ballM.scale.setScalar(K); this.rope.scale.set(K, 1, K); this.view = 17 + 20 * K; this.br = BR * K; }
+  setScale(K) { this.K = K; this.hx = 2.4 * K; this.hz = 1.6 * K; this.body = [[0, 2.2 * K]]; this.clear = 2.4 * K; this.reach = (BL * .92 + FX) * K; this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.ballM.scale.setScalar(K); this.rope.scale.set(K, 1, K); this.view = 12 + 20 * K; this.br = BR * K; }
   reset(x, z) {
     this.x = x; this.z = z; this.track = Math.PI / 2; this.yaw = Math.PI / 2; this.r = 8; this.len = 7; this.vyaw = this.vr = this.vl = 0; this.vel = this.vx = this.vz = this.turn = 0; this.mode = 'open'; this.modeT = 0; this.held = false; this.settle = 0; this.drag = 0; this.loadN = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.trackPos = [0, 0]; this.on = true;
     const t = this.tipAt(); Object.assign(this.ball, { x: t[0], y: t[1] - this.len * this.K, z: t[2], vx: 0, vy: 0, vz: 0 }); this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0);

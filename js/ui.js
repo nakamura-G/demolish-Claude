@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { $, view, snd, Q, clamp, buzz, camera } from './core.js';
 import { SV, on, emit, has, gear, buyTool, buyGear, lotOf, touch, restart } from './state.js';
-import { TOOLS, TOOL, GEAR, MATS, MAT_KEYS, yen, yenS, ton } from './data.js';
+import { TOOLS, TOOL, GEAR, CARRY, TOTE, MATS, MAT_KEYS, yen, yenS, ton } from './data.js';
 import { SITES } from './sites.js';
 import * as World from './world.js';
 import * as Fac from './factory.js';
@@ -18,7 +18,7 @@ on('say', say);
 
 // ---------- 次の目標: 買える物のうちいちばん高い物。何も買えなければ、いちばん安い物とそこまでの金額 ----------
 export function nextGoal() {
-  const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ id: t.id, name: t.name, price: t.price, tab: t.tab || 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; for (const g of GEAR) { const n = gear(g.id); if (n < g.max && (g.id !== 'auto' || clears) && (!g.line || (gear('snow') && !n))) c.push({ id: g.id, name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], tab: g.tab || 'gear' }); }
+  const c = []; for (const t of TOOLS) if (!has(t.id) && (t.id !== 'rear' || gear('snow'))) c.push({ id: t.id, name: t.name, price: t.price, tab: t.tab || 'tool' }); const clears = Object.values(SV.lots).filter(l => l.st !== 'ruin').length; const top = Math.max(0, ...CARRY.filter(c => gear(c.id)).map(c => c.cap)); for (const g of GEAR) { const n = gear(g.id); if (g.tote && g.tote < top) continue; if (n < g.max && (g.id !== 'auto' || clears) && (!g.line || (gear('snow') && !n))) c.push({ id: g.id, name: g.name + (g.max > 1 && n ? ` ${n + 1}台目` : ''), price: g.price[n], tab: g.tab || 'gear' }); }
   c.sort((a, b) => a.price - b.price); let k = 0; while (k + 1 < c.length && c[k + 1].price <= SV.yen) k++; return c[k] || null;   // 買える物が何個かあれば、いちばん高い物を出す
 }
 export function goal() {
@@ -62,11 +62,20 @@ export function hud() {   // 0.2秒ごと
 act.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); Play.action(); hud(); });
 
 // ---------- 道具えらび ----------
-const CARRY = { hand: '手で運ぶ', snow: '一輪車' }, carrying = () => { const e = Play.ex; return e && e.kind === 'man' && e.push ? e.barrow ? 'snow' : 'hand' : null; };
-let trayT = 0; const tray = $('tray'); export function toolView() { const t = TOOL[SV.tool], c = carrying(); $('swapI').src = c ? `assets/m_${c}.webp` : img(t.id); $('swapN').textContent = c ? CARRY[c] : t.name; $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud(); }
+// 左下に「壊す」と「運ぶ」を別々のボタンで出す。使っていない方を押すとその場で持ち替え（最後に使った物）、使っている方をもう一度押すと、その種類だけの一覧が開く
+const carrying = () => { const e = Play.ex; return e && e.kind === 'man' && e.push ? e.item : null; }, isHaul = id => !!TOTE[id] || (TOOL[id] && TOOL[id].tab === 'haul'), nameOf = id => TOTE[id] ? TOTE[id].name : TOOL[id].name, owns = id => id === 'hand' || (TOTE[id] ? gear(id) > 0 : has(id)), now = () => carrying() || SV.tool;
+const lastOf = haul => { const id = haul ? SV.lastC : SV.lastB; return id && owns(id) && (TOTE[id] || TOOL[id]) && isHaul(id) === haul ? id : haul ? Play.tote() : has('drill') && SV.manTool === 'drill' ? 'drill' : 'hammer'; }, take = id => { if (id === now()) return; if (TOTE[id]) Play.carry(id); else Play.setTool(id); };
+let trayT = 0; const tray = $('tray'), SW = [$('swapB'), $('swapC')];
+export function toolView() {
+  const id = now(), t = TOOL[SV.tool], h = isHaul(id); if (h) SV.lastC = id; else SV.lastB = id;
+  SW.forEach((b, k) => { const on = !!k === h, q = on ? id : lastOf(!!k); b.classList.toggle('on', on); b.querySelector('img').src = img(q); b.querySelector('b').textContent = nameOf(q); }); $('pad').textContent = t.cls === 'crn' ? '鉄球' : 'アーム'; hud();
+}
 on('tool', toolView); on('push', toolView);
-$('swap').addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); snd.tick(); if (!tray.hidden) { tray.hidden = true; return; } const c = carrying(), bt = (id, im, n, on) => `<button data-t="${id}" class="${on ? 'sel' : ''}"><img src="${im}" alt="">${n}</button>`, L = [...TOOLS, TOOL.tank].filter(t => has(t.id)), one = t => bt(t.id, img(t.id), t.name, !c && t.id === SV.tool), men = L.filter(t => t.cls === 'man'); tray.innerHTML = men.map(one).join('') + ['hand', ...(gear('snow') ? ['snow'] : [])].map(k => bt(k, `assets/m_${k}.webp`, CARRY[k], c === k)).join('') + L.filter(t => t.cls !== 'man').map(one).join(''); tray.hidden = false; trayT = performance.now(); const s = tray.querySelector('.sel'); if (s) tray.scrollLeft = s.offsetLeft - 90; });
-tray.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || performance.now() - trayT < 260) return; tray.hidden = true; const t = b.dataset.t, c = carrying(); if (CARRY[t]) { if (t !== c) Play.carry(t); } else if (c || t !== SV.tool) Play.setTool(t); });
+SW.forEach((b, k) => b.addEventListener('pointerdown', e => {
+  e.preventDefault(); snd.start(); snd.tick(); const haul = !!k, id = now(); if (isHaul(id) !== haul) { tray.hidden = true; take(lastOf(haul)); return; } if (!tray.hidden) { tray.hidden = true; return; }
+  const L = haul ? [...CARRY.filter(c => owns(c.id)), ...TOOLS.filter(t => t.tab === 'haul' && has(t.id))] : [...TOOLS, TOOL.tank].filter(t => t.tab !== 'haul' && has(t.id)); tray.className = haul ? 'hau' : 'brk'; tray.innerHTML = `<h4>${haul ? '運ぶ' : '壊す'}</h4>` + L.map(t => `<button data-t="${t.id}" class="${t.id === id ? 'sel' : ''}"><img src="${img(t.id)}" alt="">${t.name}${TOTE[t.id] ? `<i>${t.cap}個</i>` : ''}</button>`).join(''); tray.hidden = false; trayT = performance.now(); const s = tray.querySelector('.sel'); tray.scrollTop = s && s.offsetTop + s.offsetHeight > tray.clientHeight ? s.offsetTop - 30 : 0;
+}));
+tray.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || performance.now() - trayT < 260) return; tray.hidden = true; take(b.dataset.t); });
 export const closeTray = () => { tray.hidden = true; };
 
 // ---------- 店 ----------
@@ -77,16 +86,16 @@ const price = (p, label, cls) => `<button class="btn ${SV.yen >= p ? 'go' : 'no'
 function spot(id) { const b = sheet.querySelector(`[data-buy="${id}"],[data-gear="${id}"]`), it = b && b.closest('.item'), B = sheet.querySelector('.body'); if (!it) return; B.scrollTop += it.getBoundingClientRect().top - B.getBoundingClientRect().top - Math.max(8, (B.clientHeight - it.offsetHeight) / 2); it.classList.add('spot'); it.addEventListener('animationend', () => it.classList.remove('spot')); }
 export function shop(t) {
   if (t) tab = t; closeTray(); sheet.hidden = false; const shown = q => q.id === 'rear' ? (gear('snow') > 0 || has('rear')) : true; const gl = q => (q.tab || 'gear') === tab && shown(q), tools = [...TOOLS, ...(has('tank') ? [TOOL.tank] : [])].filter(q => (q.tab || 'tool') === tab && shown(q)).map(q => {
-    const h = has(q.id); return [h, `<div class="item${h ? ' got' : ''}"><img src="${img(q.id)}" alt=""><h3>${q.name}</h3><p class="feel">${q.feel}</p><p>${q.text}</p>${bars(q.stat)}<div class="row" style="grid-column:1/3">${h ? `${q.id === SV.tool ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${q.id}">使う</button>`}` : price(q.price, '買う', `data-buy="${q.id}"`)}</div></div>`];
-  }), rows = GEAR.filter(gl).map(g => { const n = gear(g.id), full = n >= g.max; return [full, `<div class="item${full ? ' got' : ''}"><img src="assets/${g.line ? 'l' : 'm'}_${g.id}.webp" alt=""><h3>${g.name}${g.max > 1 ? ` <span class="num" style="color:var(--dim)">${n}/${g.max}台</span>` : ''}</h3><p>${g.text}</p><div class="row" style="grid-column:1/3">${n < g.max ? price(g.price[n], '導入する', `data-gear="${g.id}"`) : '<span class="own">導入済み</span>'}</div></div>`]; }), all = [...rows, ...tools], list = [...all.filter(q => !q[0]), ...all.filter(q => q[0])].map(q => q[1]).join('');   // 持っていて、もう増やせない物は灰色にして一番下へ
+    const h = has(q.id); return [h, `<div class="item${h ? ' got' : ''}"><img src="${img(q.id)}" alt=""><h3>${q.name}</h3><p class="feel">${q.feel}</p><p>${q.text}</p>${bars(q.stat)}<div class="row" style="grid-column:1/3">${h ? `${q.id === now() ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${q.id}">使う</button>`}` : price(q.price, '買う', `data-buy="${q.id}"`)}</div></div>`];
+  }), rows = GEAR.filter(gl).map(g => { const n = gear(g.id), full = n >= g.max; return [full, `<div class="item${full ? ' got' : ''}"><img src="assets/${g.line ? 'l' : 'm'}_${g.id}.webp" alt=""><h3>${g.name}${g.max > 1 ? ` <span class="num" style="color:var(--dim)">${n}/${g.max}台</span>` : ''}</h3><p>${g.text}</p><div class="row" style="grid-column:1/3">${n < g.max ? price(g.price[n], g.tote ? '買う' : '導入する', `data-gear="${g.id}"`) : g.tote ? (now() === g.id ? '<span class="own">使用中</span>' : `<button class="btn" data-use="${g.id}">使う</button>`) : '<span class="own">導入済み</span>'}</div></div>`]; }), all = [...rows, ...tools], list = [...all.filter(q => !q[0]), ...all.filter(q => q[0])].map(q => q[1]).join('');   // 持っていて、もう増やせない物は灰色にして一番下へ
   const y = sheet.querySelector('.body')?.scrollTop || 0; sheet.innerHTML = `<header><h2>道具と重機</h2><span class="num">${yenS(SV.yen)}</span>${X}</header><div class="tabs"><button data-tab="tool" class="${tab === 'tool' ? 'sel' : ''}">壊す</button><button data-tab="haul" class="${tab === 'haul' ? 'sel' : ''}">運ぶ</button><button data-tab="gear" class="${tab === 'gear' ? 'sel' : ''}">自動化</button></div><div class="body">${list}</div>`; if (!t) sheet.querySelector('.body').scrollTop = y;
 }
 sheet.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset; snd.start();
   if ('x' in d) { snd.tick(); sheet.hidden = true; goal(); return; } if (d.tab) { snd.tick(); shop(d.tab); return; }
   if (d.buy) { if (buyTool(d.buy)) { snd.buy(); buzz(30); sheet.hidden = true; if (Play.G.on) { Play.setTool(d.buy); say(`<b>${TOOL[d.buy].name}</b>が届きました。${TOOL[d.buy].feel}`, 6); } else SV.tool = d.buy; emit('bought', d.buy); } else poor(TOOL[d.buy].price); return; }
-  if (d.gear) { if (buyGear(d.gear)) { snd.buy(); if (d.gear === 'snow') { sheet.hidden = true; buzz(30); goal(); say('<b>一輪車</b>が届きました。瓦礫に近づくと積まれます', 6); } else shop(); } else poor(GEAR.find(g => g.id === d.gear).price[gear(d.gear)]); return; }
-  if (d.use) { sheet.hidden = true; if (Play.G.on) Play.setTool(d.use); return; }
+  if (d.gear) { if (buyGear(d.gear)) { snd.buy(); if (TOTE[d.gear]) { sheet.hidden = true; buzz(30); goal(); toolView(); say(`<b>${TOTE[d.gear].name}</b>が届きました。瓦礫に近づくと、${TOTE[d.gear].cap}個まで積まれます`, 6); } else shop(); } else poor(GEAR.find(g => g.id === d.gear).price[gear(d.gear)]); return; }
+  if (d.use) { sheet.hidden = true; if (Play.G.on) take(d.use); return; }
 });
 // メニューの外側をタップしたら閉じる。押し始めも離した所も外側の時だけ（つまみを外まで引っぱった時や、開いた直後の連打では閉じない）
 for (const el of [sheet, panel]) { let at = 0, down = null; new MutationObserver(() => { if (!el.hidden) at = performance.now(); }).observe(el, { attributes: true, attributeFilter: ['hidden'] }); el.addEventListener('pointerdown', e => { down = performance.now() - at > 450 ? e.target : null; }); el.addEventListener('click', e => { if (e.target !== el || down !== el) return; snd.tick(); el.hidden = true; if (el === sheet) goal(); }); }
@@ -125,7 +134,7 @@ function siteCard(id) {
   panel.innerHTML = `<div><h2>${q.name}</h2><p>${q.area}</p>${s.st === 'ruin' ? `<p>解体率 <span class="num" style="color:var(--ink)">${Math.floor((q.mega ? Play.boss() : here ? Play.G.prog : s.p) * 100)}%</span></p>` : ''}${s.st !== 'ruin' ? `<button class="btn go" data-fac="${id}">ここに工場を建てる</button>` : ''}<button class="btn ${s.st === 'ruin' ? 'go' : ''}" data-go="${id}">${here ? 'ここに戻る' : 'ここへ運んでもらう'}</button><button class="btn" data-x>閉じる</button></div>`;
 }
 // 宝箱から設計図を手に入れた。OK を押すまで閉じない
-on('chest', () => { let im = ''; try { im = Play.tankPlan(); } catch (e) { im = img('tank'); } const q = $('got'); q.innerHTML = `<div><small>宝箱を開けた</small><img src="${im}" alt="重機の設計図"><p>昔使われていたとされる<wbr>重機の設計図のようだ</p><b>${TOOL.tank.name}</b><span>が使えるようになった</span><button class="btn go">OK</button></div>`; q.hidden = false; requestAnimationFrame(() => q.classList.add('on')); buzz(60); q.querySelector('button').onclick = () => { snd.start(); snd.tick(); q.classList.remove('on'); setTimeout(() => { q.hidden = true; }, 260); Play.release(); toolView(); }; });
+on('chest', () => { let im = ''; try { im = Play.tankPlan(); } catch (e) { im = img('tank'); } const q = $('got'); q.innerHTML = `<div><img src="${im}" alt="重機の設計図"><p>昔使われていたとされる<wbr>重機の設計図だ</p><b>${TOOL.tank.name}</b><span>が使えるようになった</span><button class="btn go">OK</button></div>`; q.hidden = false; requestAnimationFrame(() => q.classList.add('on')); buzz(60); q.querySelector('button').onclick = () => { snd.start(); snd.tick(); q.classList.remove('on'); setTimeout(() => { q.hidden = true; }, 260); Play.release(); toolView(); }; });
 // 場所の名前を、入った時に出す
 let placeT = 0; export function place(q, neu) { const e = $('place'); e.innerHTML = `<small>${neu ? '新しい区画が開きました' : q.area}</small><b>${neu ? q.area + '　' : ''}${q.name}</b>`; e.classList.add('on'); clearTimeout(placeT); placeT = setTimeout(() => e.classList.remove('on'), neu ? 3000 : 2400); }
 panel.addEventListener('click', e => {

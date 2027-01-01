@@ -20,10 +20,10 @@ import { findSpot, stands, chestModel, blueprint } from './chest.js';
 import { chamfer } from './kit.js';
 import { buildingMaterial, ghostMaterial, seeThrough, debrisShapes, SHAPES as H, SKIN, machineShadow, label, U } from './looks.js';
 import { think } from './porter.js';
-import { TOOL, MAT_OF, yenS } from './data.js';
+import { TOOL, CARRY, MAT_OF, yenS } from './data.js';
 import { SV, has, earn, touch, lotOf, gear, rawYen, emit } from './state.js';
 import { putLot, getLot, delLot, packLot, readLot } from './save.js';
-import { $, clamp, rand, wrap, scene, camera, AS, M, sky, stage, dust, chips, snd, view, camF, look, saveZoom, buzz, sunAt } from './core.js';
+import { $, clamp, rand, wrap, scene, camera, AS, M, sky, stage, dust, chips, snd, view, camF, look, setZoom, zoomFor, saveZoom, buzz, sunAt } from './core.js';
 
 export const pit = stage.pit; const { wx, wz, lx, lz, ly } = World;
 const plan = new Plan(), solidMat = buildingMaterial(), seeMat = buildingMaterial(true, THREE.DoubleSide);
@@ -142,13 +142,14 @@ function fleetOf() { return G.done ? [ex] : [ex, ...autos]; }
 function refit() { bodies.length = 0; for (const m of fleetOf()) bodies.push(new Body(m)); if (ex.kind === 'crn') { ballBody.sync(); bodies.push(ballBody); } env.buckets = fleetOf().map(m => ({ m, get P() { return m.pose; }, get Q() { return m.prev; }, get B() { return m.B; }, id: m.id })); }
 function sized(m, K) { const f = m.f = hf(); if (f === 1) { m.setScale(K); return; } m.setScale(K / f); const { cap, top, view: v } = m, b = m.B.cap; m.setScale(K); m.top = top * f; m.view = v * f; if (cap) m.cap = cap; if (m.handB) m.handB.cap = cap; else m.B.cap = b; }
 const size = (m, K) => { sized(m, K); m.top0 = m.top; m.grow = null; };
-const snowOn = () => gear('snow') > 0 && SV.carry !== 'hand';
-// 運ぶ道具を持つ（手 hand ／ 一輪車 snow）。重機に乗っていれば降りる
-export function carry(id) { if (G.off && G.done) return; SV.carry = id; const t = ex.kind === 'man' ? SV.tool : has('drill') && SV.manTool === 'drill' ? 'drill' : 'hammer'; setTool(t); if (!ex.push) { ex.setPush(true); refit(); } touch(); emit('push', true); }
+// いま使う運ぶ道具。選んだ物が無ければ、持っている中でいちばん運べる物
+export const tote = () => SV.carry === 'hand' || (SV.carry && gear(SV.carry)) ? SV.carry : CARRY.filter(c => c.id === 'hand' || gear(c.id)).pop().id;
+// 運ぶ道具を持つ（data.js の CARRY）。重機に乗っていれば降りる
+export function carry(id) { if (G.off && G.done) return; SV.carry = id; const t = ex.kind === 'man' ? SV.tool : has('drill') && SV.manTool === 'drill' ? 'drill' : 'hammer', was = SV.lastB; setTool(t); SV.lastB = was; if (!ex.push) { ex.setPush(true); refit(); } touch(); emit('push', true); }
 export function setTool(id, silent) {
   const t = TOOL[id], old = ex, m = machine(id); if (old && old.held) { D.hid.fill(0); D.release(old.id, 0, 0, 0); old.held = false; } if (old) for (let i = 0; i < D.hi; i++) if (D.inB[i] === old.id) D.inB[i] = 0;
-  tool = SV.tool = id; touch(); if (t.cls === 'man') m.snow = snowOn(); if (t.cls === 'car') m.bonus = 1; size(m, scaleOf(id, G.u)); m.power = t.pow || 1; m.fly = []; if (t.cls === 'man') { m.tool = id; SV.manTool = id; } if (m !== old) { const x = old ? old.x : 0, z = old ? old.z : 11, yaw = old ? old.yaw : Math.PI / 2; if (old) scene.remove(old.root, ...(old.extra || [])); scene.add(m.root, ...(m.extra || [])); ex = m; m.reset(x, z); m.yaw = yaw; if (m.kind !== 'exc' && m.kind !== 'crn') m.track = yaw; if (!G.off) roomFor(m); if (m.kind === 'crn') m.reset(m.x, m.z); m.gy = old ? old.gy : 0; m.syncPose(); copyPose(m.prev, m.pose); } else if (m.kind === 'man') m.setTool(id);
-  aim = null; G.auto = false; input.lift = 0; input.target = null; cur.p = null; if (ex.kind === 'man') { ex.mode = 'open'; ex.wait = null; ex.setPush(false); } G.load = { n: 0, mass: 0, value: 0 }; refit(); view.glide = 1; if (!silent) { for (let k = 0; k < 14; k++) { const a = k * .45; dust.add(m.x + Math.cos(a) * m.hx, .3, m.z + Math.sin(a) * m.hx, rand(1, 2) * m.K, .4, 1.4, Math.cos(a) * 2, .4, Math.sin(a) * 2); } snd.clank(); } emit('tool', id);
+  tool = SV.tool = id; touch(); if (t.cls === 'man') m.item = tote(); if (t.cls === 'car') m.bonus = 1; size(m, scaleOf(id, G.u)); m.power = t.pow || 1; m.fly = []; if (t.cls === 'man') { m.tool = id; SV.manTool = id; } if (m !== old) { const x = old ? old.x : 0, z = old ? old.z : 11, yaw = old ? old.yaw : Math.PI / 2; if (old) scene.remove(old.root, ...(old.extra || [])); scene.add(m.root, ...(m.extra || [])); ex = m; m.reset(x, z); m.yaw = yaw; if (m.kind !== 'exc' && m.kind !== 'crn') m.track = yaw; if (!G.off) roomFor(m); if (m.kind === 'crn') m.reset(m.x, m.z); m.gy = old ? old.gy : 0; m.syncPose(); copyPose(m.prev, m.pose); } else if (m.kind === 'man') m.setTool(id);
+  aim = null; G.auto = false; input.lift = 0; input.target = null; cur.p = null; if (ex.kind === 'man') { ex.mode = 'open'; ex.wait = null; ex.setPush(false); } G.load = { n: 0, mass: 0, value: 0 }; refit(); view.glide = 1; zoomFor(t.cls === 'man' ? 'man' : id); if (!silent) { for (let k = 0; k < 14; k++) { const a = k * .45; dust.add(m.x + Math.cos(a) * m.hx, .3, m.z + Math.sin(a) * m.hx, rand(1, 2) * m.K, .4, 1.4, Math.cos(a) * 2, .4, Math.sin(a) * 2); } snd.clank(); } emit('tool', id);
 }
 // 工場の設備と重なっていたら、近くの空いた所へ出す
 export function unstick() { if (ex && !G.off) roomFor(ex); }
@@ -435,7 +436,9 @@ export function track() {   // アームを輪の所へ動かす。壊すのは�
   input.target = cur.p.kind === 'hopper' && ex.mode !== 'open' ? spot() : aim.raw ? { ...cur.p } : { ...cur.p, m: cur.m };
 }
 const spot = () => { const m = Math.min(1.5, pit.hx - .6) * hf(); return { x: clamp(ex.x, pit.x - pit.hx + m, pit.x + pit.hx - m), y: 0, z: clamp(ex.z, pit.z - pit.hz + m, pit.z + pit.hz - m), kind: 'hopper' }; };
-export function canDump() { if (ex.kind === 'car' || ex.hands) return pit.dist(ex.pose.x, ex.pose.z) < 1.1 || !!(env.line && env.line.near(ex.pose.x, ex.pose.z, 1.5 * ex.K)); if (ex.kind === 'exc') { const t = spot(), d = Math.hypot(t.x - ex.x, t.z - ex.z); return d < ex.reach - .05 && d > 3.2 * ex.K; } const P = ex.pose; return pit.dist(P.x + .5 * ex.K * P.dx, P.z + .5 * ex.K * P.dz) < -.25 * hf(); }
+// シートをあける先: 回収口か、近いコンベア
+const tipAt = () => { const g = env.line && env.line.goal(ex.x, ex.z); return pit.dist(ex.x, ex.z) < 1.9 * ex.K + .3 || !g ? spot() : g; };
+export function canDump() { if (ex.hands && ex.item === 'tarp') return pit.dist(ex.x, ex.z) < 1.9 * ex.K + .3 || !!(env.line && env.line.near(ex.x, ex.z, 1.6 * ex.K)); if (ex.kind === 'car' || ex.hands) return pit.dist(ex.pose.x, ex.pose.z) < 1.1 || !!(env.line && env.line.near(ex.pose.x, ex.pose.z, 1.5 * ex.K)); if (ex.kind === 'exc') { const t = spot(), d = Math.hypot(t.x - ex.x, t.z - ex.z); return d < ex.reach - .05 && d > 3.2 * ex.K; } const P = ex.pose; return pit.dist(P.x + .5 * ex.K * P.dx, P.z + .5 * ex.K * P.dz) < -.25 * hf(); }
 
 // ---------- 指の操作。固定のパッド=アーム、それ以外の画面=カメラ（大槌はタップで殴る）----------
 const pad = $('pad'), padBox = $('arm'); let pid = null, px0 = 0, py0 = 0, pcx = 0, pcy = 0, tapN = 0;
@@ -471,7 +474,7 @@ export const touchIn = {
   move(e) {
     const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
     if (ptr.size >= 2) {   // 2本指: 広げる・縮めるだけ（作者の指定。回さない）
-      const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY; const l1 = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)); view.zoom = clamp(view.zoom * Math.max(20, l0) / l1, .25, 1.6); saveZoom(); return;
+      const o = [...ptr.entries()].find(q => q[0] !== e.pointerId)[1], l0 = Math.hypot(p.x - o.x, p.y - o.y); p.x = e.clientX; p.y = e.clientY; const l1 = Math.max(20, Math.hypot(p.x - o.x, p.y - o.y)); setZoom(view.zoom * Math.max(20, l0) / l1); saveZoom(); return;
     }
     p.x = e.clientX; p.y = e.clientY; p.far += Math.hypot(dx, dy); if (p.far < 10) return;   // タップの小さなぶれでは回さない
     view.yaw = wrap(view.yaw - dx * .0062); view.tilt = clamp(view.tilt + dy * .004, -1.38, .95); G.looked = (G.looked || 0) + Math.abs(dx); saveZoom();
@@ -485,10 +488,12 @@ function faceTap(x, y) { const p = pick(x, y), d = Math.hypot(p.x - ex.x, p.z - 
 // ---------- 主塔の屋上の宝箱。近づいてタップか「開ける」で開く。開けている間は動けない（作者の指定） ----------
 let box = null, boxAt = null, boxT = -1; const boxK = () => scaleOf('hammer', G.u);
 export const notes = () => A.notes;
+export const chestAt = () => boxAt;
 export const chestNear = () => boxAt && !SV.chest && !G.hold && ex.kind === 'man' && !G.off && Math.hypot(ex.x - boxAt.x, ex.z - boxAt.z) < 2.3 * ex.K && Math.abs((ex.gy || 0) - boxAt.y) < .6 * ex.K;
-function openChest() { G.hold = true; boxT = 0; ex.yaw = ex.track = Math.atan2(-(boxAt.z - ex.z), boxAt.x - ex.x); SV.chest = 1; SV.own.tank = SV.own.tank ?? 0; touch(); snd.metal(.6); snd.clank(); buzz(30); }
+function openChest() { G.hold = true; boxT = 0; if (box) try { box.draw(planImg()); } catch (e) { } ex.yaw = ex.track = Math.atan2(-(boxAt.z - ex.z), boxAt.x - ex.x); SV.chest = 1; SV.own.tank = SV.own.tank ?? 0; touch(); snd.metal(.6); snd.clank(); buzz(30); }
 export const release = () => { G.hold = false; };
-export const tankPlan = () => { const t = made.tank || new Tank(M, {}), y = [t.yaw, t.track, t.el]; t.yaw = t.track = t.el = 0; t.updateModel(0); const r = blueprint(t.root); [t.yaw, t.track, t.el] = y; return r; };
+let plan_ = null; const planImg = () => plan_ || (plan_ = drawPlan()); export const tankPlan = () => planImg().toDataURL('image/jpeg', .9);
+const drawPlan = () => { const t = made.tank || new Tank(M, {}), y = [t.yaw, t.track, t.el]; t.yaw = t.track = t.el = 0; t.updateModel(0); const r = blueprint(t.root); [t.yaw, t.track, t.el] = y; return r; };
 export function toRoof() { const q = (C.stairs || []).filter(q => q.bi === 0).sort((a, b) => b.s1 - a.s1)[0]; if (!q) return; setTool('hammer', true); const a = q.L + .6, w = q.lw / 2; ex.x = OX + (q.x + SX[q.r] * a - SZ[q.r] * w) * S; ex.z = OZ + (q.z + SZ[q.r] * a + SX[q.r] * w) * S; ex.gy = q.y1 * S; ex.vy = 0; ex.vx = ex.vz = 0; view.gy = undefined; if (A.chest) view.yaw = Math.atan2(ex.x - A.chest.x, ex.z - A.chest.z); ex.syncPose(); copyPose(ex.prev, ex.pose); camF.set(1e9, 0, 0); }   // 確認用
 function chestStep(dt) {   // 下の床が壊れるか、高さが変わったら消える
   const q = A.chest && !G.done && stands(C, A.chest) ? A.chest : null; if (!q) { if (boxAt && box && box.root.visible && A.chest) for (let k = 0; k < 6; k++) dust.add(boxAt.x + rand(-.1, .1), boxAt.y + .05, boxAt.z + rand(-.1, .1), .25, .5, 1.2, rand(-.2, .2), .2, rand(-.2, .2)); boxAt = null; if (box) box.root.visible = false; }
@@ -498,7 +503,7 @@ function chestStep(dt) {   // 下の床が壊れるか、高さが変わった�
 }
 export function action() {
   if (G.hold) return; if (chestNear()) { openChest(); return; }
-  if (ex.hands && (ex.held || ex.mode !== 'open')) { ex.dump(); return; }   // 抱えている間は、まず下ろす
+  if (ex.hands && (ex.held || ex.mode !== 'open')) { ex.dump(canDump() ? tipAt() : null); return; }   // 抱えている間は、まず下ろす
   if (ex.kind === 'tank') { if (!G.done) ex.fire(); return; }
   if (ex.kind === 'man') { ex.mode = 'open'; ex.wait = null; ex.setPush(!ex.push); refit(); snd.clank(); emit('push', ex.push); }
   else if (ex.kind === 'car') { if (G.load.n && ex.mode === 'open') { ex.dump(); snd.clank(); } }
@@ -519,15 +524,15 @@ const gaze = { get D() { return D; }, get C() { return C; }, get env() { return 
 // ---------- 荷台へ積む。瓦礫が弧を描いて飛び、置き場所に収まる ----------
 function toss(m, i, to, hide) { if (!D.grab(i, m.pose, m.id)) return; m.fly.push({ i, t: 0, s: [D.hx[i], D.hy[i], D.hz[i]], e: to, hide }); m.held = true; }
 function carrying(m, dt) {
-  if (m.fly && m.fly.length) { const F = m.fly; for (let k = F.length - 1; k >= 0; k--) { const f = F[k]; if (D.held[f.i] !== m.id) { F.splice(k, 1); continue; } f.t = Math.min(1, f.t + dt * (f.hide ? 3.4 : 2.7)); const t = f.t, u = f.hide ? t * t : t, h = f.hide ? .3 : 1.1 * m.K; D.hx[f.i] = f.s[0] + (f.e[0] - f.s[0]) * u; D.hy[f.i] = f.s[1] + (f.e[1] - f.s[1]) * u + Math.sin(t * Math.PI) * h; D.hz[f.i] = f.s[2] + (f.e[2] - f.s[2]) * u; if (t >= 1) { if (f.hide) D.hid[f.i] = 1; F.splice(k, 1); } } D.carry(m.pose, m.id); rubbleDirty = true; }
+  if (m.fly && m.fly.length) { const F = m.fly; for (let k = F.length - 1; k >= 0; k--) { const f = F[k]; if (D.held[f.i] !== m.id) { F.splice(k, 1); continue; } f.t = Math.min(1, f.t + dt * (f.hide === true ? 3.4 : 2.7)); const t = f.t, u = f.hide === true ? t * t : t, h = f.hide === true ? .3 : 1.1 * m.K; D.hx[f.i] = f.s[0] + (f.e[0] - f.s[0]) * u; D.hy[f.i] = f.s[1] + (f.e[1] - f.s[1]) * u + Math.sin(t * Math.PI) * h; D.hz[f.i] = f.s[2] + (f.e[2] - f.s[2]) * u; if (t >= 1) { if (f.hide) D.hid[f.i] = 1; F.splice(k, 1); } } D.carry(m.pose, m.id); rubbleDirty = true; }
   if ((m.kind !== 'car' && !m.hands) || m.mode !== 'open' || G.off || G.done) return; if (!m.wait) m.left = null; const b = m.bed, K = m.K; let n = m.num = m.held ? m.num || 0 : 0; if (n >= m.cap) return; m.q = Math.min(6, (m.q || 0) + b.rate * dt * Math.max(1, K / hf())); if (m.q < 1) return;
-  const P = m.pose, R = b.R * K, fx = P.x + P.dx * (b.tank ? .6 : .1) * K, fz = P.z + P.dz * (b.tank ? .6 : .1) * K, c = []; for (let i = 0; i < D.hi; i++) { if (!D.alive[i] || D.held[i] || D.y[i] < (m.gy || 0) - .05 - (m.gy ? .3 * K : 0) || D.y[i] > (m.gy || 0) + 2.4 * K + .5 || pit.guide[i] || (m.left && m.left.has(i))) continue; const dx = D.x[i] - fx, dz = D.z[i] - fz, d = dx * dx + dz * dz; if (d > R * R || (b.tank && dx * P.dx + dz * P.dz < -.4 * R) || pit.dist(D.x[i], D.z[i]) < .2 || (env.line && env.line.on(D.x[i], D.z[i]))) continue; c.push([d + D.y[i] * -.6, i]); }
-  if (!c.length) { m.q = Math.min(m.q, 1); return; } c.sort((p, q) => p[0] - q[0]); let got = 0; for (const [, i] of c) { if (m.q < 1 || n >= m.cap) break; m.q--; D.wakeRegion(D.x[i], D.y[i] + .4, D.z[i], .8); toss(m, i, b.tank ? [.25 * K, -.35 * K, 0] : m.slot(n), b.tank); n++; got++; } m.num = n; if (got) { if (b.tank) snd.suck(); else snd.gulp(.12); if (Math.random() < .3) dust.add(fx, .3, fz, rand(.6, 1.2) * K, .25, .9, 0, .3, 0); } if (n >= m.cap) { if (m.hands) snd.tick(); else { snd.register(); emit('say', '<b>満載</b>です。回収口かコンベアの前で<b>投入</b>', 4); } }
+  const P = m.pose, R = b.R * K, near = m.hands && m.item === 'tarp', fx = near ? m.x : P.x + P.dx * (b.tank ? .6 : .1) * K, fz = near ? m.z : P.z + P.dz * (b.tank ? .6 : .1) * K, c = []; for (let i = 0; i < D.hi; i++) { if (!D.alive[i] || D.held[i] || D.y[i] < (m.gy || 0) - .05 - (m.gy ? .3 * K : 0) || D.y[i] > (m.gy || 0) + 2.4 * K + .5 || pit.guide[i] || (m.left && m.left.has(i))) continue; const dx = D.x[i] - fx, dz = D.z[i] - fz, d = dx * dx + dz * dz; if (d > R * R || (b.tank && dx * P.dx + dz * P.dz < -.4 * R) || pit.dist(D.x[i], D.z[i]) < .2 || (env.line && env.line.on(D.x[i], D.z[i]))) continue; c.push([d + D.y[i] * -.6, i]); }
+  if (!c.length) { m.q = Math.min(m.q, 1); return; } c.sort((p, q) => p[0] - q[0]); let got = 0; for (const [, i] of c) { if (m.q < 1 || n >= m.cap) break; m.q--; D.wakeRegion(D.x[i], D.y[i] + .4, D.z[i], .8); toss(m, i, b.tank ? [.25 * K, -.35 * K, 0] : m.slot(n), b.tank || (m.hands ? m.item !== 'hand' : n >= m.heapN) && 2); n++; got++; } m.num = n; if (got) { if (b.tank) snd.suck(); else snd.gulp(.12); if (Math.random() < .3) dust.add(fx, .3, fz, rand(.6, 1.2) * K, .25, .9, 0, .3, 0); } if (n >= m.cap) { if (m.hands) snd.tick(); else { snd.register(); emit('say', '<b>満載</b>です。回収口かコンベアの前で<b>投入</b>', 4); } }
 }
 // グラップル: バケットの周りの瓦礫をまとめてつかむ。大きい物から
-function clutch(m) { const P = m.pose, K = m.K, cx = P.x + .4 * K * P.dx, cz = P.z + .4 * K * P.dz, R = 2.7 * K, c = []; for (let i = 0; i < D.hi; i++) if (D.alive[i] && !D.held[i] && D.y[i] < P.y + .6 * K && D.y[i] > -.05) { const d = Math.hypot(D.x[i] - cx, D.z[i] - cz); if (d < R) c.push([d - D.r[i] * 6 - (MAT_OF[D.shape[i]] >= 3 ? 2 : 0), i]); } c.sort((a, b) => a[0] - b[0]); const n = Math.min(c.length, Math.round(110 * (K / hf()) ** 2)); for (let k = 0; k < n; k++) { const a = k * 2.4, q = Math.cbrt((k + .5) / Math.max(20, n)) * 1.15 * K, v = 1 - 2 * ((k * .618) % 1), s = Math.sqrt(1 - v * v); toss(m, c[k][1], [.45 * K + Math.cos(a) * s * q, -1.0 * K + v * q * .8, Math.sin(a) * s * q]); } if (n) snd.metal(.7); }
+function clutch(m) { const P = m.pose, K = m.K, cx = P.x + .4 * K * P.dx, cz = P.z + .4 * K * P.dz, R = 2.7 * K, c = []; for (let i = 0; i < D.hi; i++) if (D.alive[i] && !D.held[i] && D.y[i] < P.y + .6 * K && D.y[i] > -.05) { const d = Math.hypot(D.x[i] - cx, D.z[i] - cz); if (d < R) c.push([d - D.r[i] * 6 - (MAT_OF[D.shape[i]] >= 3 ? 2 : 0), i]); } c.sort((a, b) => a[0] - b[0]); const n = Math.min(c.length, Math.max(m.o.lift || 0, Math.round(110 * (K / hf()) ** 2))); for (let k = 0; k < n; k++) { const a = k * 2.4, q = Math.cbrt((k + .5) / Math.max(20, n)) * 1.15 * K, v = 1 - 2 * ((k * .618) % 1), s = Math.sqrt(1 - v * v); toss(m, c[k][1], [.45 * K + Math.cos(a) * s * q, -1.0 * K + v * q * .8, Math.sin(a) * s * q]); } if (n) snd.metal(.7); }
 // 「すくう」: バケットに入りきらない周りの瓦礫も、山盛りに載せる。小さい重機でも人より運べるように（個数は大きさで決まる）
-export const fillOf = m => m.kind === 'exc' && !m.o.grab ? Math.round(64 * (m.K / hf()) ** 1.5) : m.kind === 'ldr' ? Math.round(80 * (m.K / hf()) ** 1.5) : m.B.cap;
+export const fillOf = m => m.kind === 'exc' && !m.o.grab ? Math.max(m.o.lift || 0, Math.round(64 * (m.K / hf()) ** 1.5)) : m.kind === 'ldr' ? Math.max(m.o.lift || 0, Math.round(80 * (m.K / hf()) ** 1.5)) : m.B.cap;
 function heapUp(m) {
   if (m.kind !== 'exc' && m.kind !== 'ldr') return; const P = m.pose, K = m.K, B = m.B, cx = B.cx, cy = B.cy, gx = P.x + cx * P.cc * P.dx, gz = P.z + cx * P.cc * P.dz, R = B.hw + 1.1 * K + 1.3, c = []; let n = 0; for (let i = 0; i < D.hi; i++) { if (!D.alive[i]) continue; if (D.held[i] === m.id) { n++; continue; } if (D.held[i] || pit.guide[i] || (m.ai && D.inB[i] === ex.id) || D.y[i] < -.05 || D.y[i] > P.y + .6 * K + (m.ai ? .8 : 0) || (m.ai && env.line && env.line.on(D.x[i], D.z[i]))) continue; const d = Math.hypot(D.x[i] - gx, D.z[i] - gz); if (d < R) c.push([d, i]); }
   c.sort((a, b) => a[0] - b[0]); const lim = fillOf(m) * (m.ai ? .5 : 1) - n; m.o.fillN = 1; for (let k = 0; k < c.length && k < lim; k++) { const a = (n + k) * 2.4, q = Math.sqrt(((n + k) * .618) % 1); toss(m, c[k][1], [cx + Math.cos(a) * q * .55 * K, cy + (.2 + (1 - q) * .5) * K, Math.sin(a) * q * B.hw * .85], n + k > 26 * Math.max(1, (K / hf()) ** 2)); }
@@ -536,14 +541,14 @@ const st0 = { v: null }; export const stickIn = st0;
 export function step() {
   const dt = 1 / 60; frame++; G.t += dt; const fleet = fleetOf();
   let [x, y] = st0.v || [0, 0]; if (input.test) [x, y] = input.test; input.stick.x = x; input.stick.y = y; { const c = Math.cos(view.yaw), s = Math.sin(view.yaw); input.move.x = c * x + s * y; input.move.z = -s * x + c * y; }   // 画面で倒した向き = 地面を動く向き
-  chestStep(dt); if (G.hold || (ex.hands ? ex.mode === 'dump' && ex.modeT < .8 : ex.kind === 'car' ? ex.mode !== 'open' : ex.mode === 'dump' && ex.modeT < 1.2)) input.move.x = input.move.z = ex.vx = ex.vz = 0;   // 投入している間は足を止める（動くとこぼれる）
+  chestStep(dt); if (G.hold || (ex.hands ? ex.mode === 'tip' || (ex.mode === 'dump' && ex.modeT < .8) : ex.kind === 'car' ? ex.mode !== 'open' : ex.mode === 'dump' && ex.modeT < 1.2)) input.move.x = input.move.z = ex.vx = ex.vz = 0;   // 投入している間は足を止める（動くとこぼれる）
   if (ex.kind === 'tank') { ex.aimYaw = Math.atan2(Math.cos(view.yaw), -Math.sin(view.yaw)); ex.aimEl = clamp(.12 - view.tilt * .75, -.1, 1.3); }
   for (const m of fleet) {
     if (m !== ex) { think(m, dt, gaze); m.drag = .2; } else { m.drag = clamp(D.stat.bucketTouch / (m.B.cap * 1.8 + 20), 0, 1) * (m.mode === 'open' ? .8 : .5) * (m.kind === 'doz' ? .5 : 1); m.loadN = G.load.n; }
     if (G.done && m !== ex) continue; m.update(dt, m === ex ? input : m.inp, env);
     carrying(m, dt);
     if (!m.held && m.settle > .2) { m.held = true; if (m.o.grab) clutch(m); D.hold(m.prev, m.B, m.id, Math.min(1.2, m.B.up)); if (m === ex) { if (!m.o.grab) heapUp(m); G.load = D.load(m.pose, m.B, m.id); if (G.load.n > 8) snd.gulp(clamp(G.load.n / m.B.cap, .2, .8)); } else if (m.ai) heapUp(m); }
-    else if (m.held && m.mode === 'dump') { m.held = false; m.wait = [m.x, m.z]; m.left = new Set(); for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) m.left.add(i); if (m.ai && m.ai.to) { let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && (D.held[i] === m.id || D.inB[i] === m.id)) env.line.feed(i, m.ai.to, n++); } if (pit.dist(m.pose.x, m.pose.z) < 1.3) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; if (m.kind === 'car' || m.hands) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) D.hid[i] = 0; m.fly.length = 0; const v = 2.4 * m.K, q = m.pose; if (!m.hands && (hf() === 1 || pit.dist(q.x, q.z) > 1.15)) D.release(m.id, q.dx * v, .4, q.dz * v); else if (pit.dist(q.x, q.z) < 1.15) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; const s = spot(), T = .5; D.release(m.id, (s.x - q.x) / T, hf() < 1 ? 2.3 : .9, (s.z - q.z) / T); } else D.release(m.id, q.dx * .8, 0, q.dz * .8); } else { if (m.o.fillN) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) D.hid[i] = 0; D.release(m.id, 0, 0, 0); } }   // 回収口の上であけた分は、残らず穴へ
+    else if (m.held && m.mode === 'dump') { m.held = false; m.wait = [m.x, m.z]; m.left = new Set(); for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) m.left.add(i); if (m.ai && m.ai.to) { let n = 0; for (let i = 0; i < D.hi; i++) if (D.alive[i] && (D.held[i] === m.id || D.inB[i] === m.id)) env.line.feed(i, m.ai.to, n++); } if (pit.dist(m.pose.x, m.pose.z) < 1.3) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; if (m.kind === 'car' || m.hands) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) D.hid[i] = 0; m.fly.length = 0; const v = 2.4 * m.K, q = m.pose; if (!m.hands && (hf() === 1 || pit.dist(q.x, q.z) > 1.15)) D.release(m.id, q.dx * v, .4, q.dz * v); else if (pit.dist(q.x, q.z) < 1.15) { for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) pit.guide[i] = 1; const s = spot(), T = .5; D.release(m.id, (s.x - q.x) / T, hf() < 1 ? 2.3 : .9, (s.z - q.z) / T); } else { const g = env.line && env.line.goal && env.line.goal(q.x, q.z); if (g && g.d < 1.5 * m.K + 1) { let n = 0; for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) env.line.feed(i, g, n++); } D.release(m.id, q.dx * .8, 0, q.dz * .8); } } else { if (m.o.fillN) for (let i = 0; i < D.hi; i++) if (D.held[i] === m.id) D.hid[i] = 0; D.release(m.id, 0, 0, 0); } }   // 回収口の上であけた分は、残らず穴へ
     if (m.mode === 'dump' && m.modeT > .95) { if (pit.dist(m.pose.x, m.pose.z) < 1.3) for (let i = 0; i < D.hi; i++) if (D.alive[i] && D.inB[i] === m.id) pit.guide[i] = 1; D.purge(m.id); }   // つかえて残った分も、必ず落とす
     gather(m, G.finish); if (frame % 3 === 0) feedPit(m);
   }
@@ -672,7 +677,7 @@ const floor_ = (x, z) => ly(World.ground(wx(x), wz(z)));
 export function camera_(dt) {
   view.base = ex.kind === 'man' ? .38 - .12 * inA : clamp(.38 + ex.K / hf() * .05, .4, .47); view.floor = floor_; dust.k = hf() < 1 ? .36 : 1; chips.size(hf() < 1 ? .3 : 1);
   const E = ex.kind === 'exc' || ex.kind === 'crn', L2 = ex.kind === 'ldr' || ex.kind === 'doz' || ex.kind === 'man' || ex.kind === 'car', fx2 = Math.cos(ex.yaw), fz = -Math.sin(ex.yaw), sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), k = 1 - Math.exp(-dt * 1.8); void E;
-  view.lead = (view.lead ?? 1) + ((L2 ? .74 - .26 * (fx2 * sy + fz * cy) : 1) - (view.lead ?? 1)) * k; view.side = (view.side ?? 0) + ((L2 ? (fx2 * cy - fz * sy) * ex.view * .1 : 0) - (view.side ?? 0)) * k; view.need = (view.need ?? ex.view) + ((ex.kind === 'exc' ? Math.max(ex.view, ex.reach * 2.1 + 14 * hf()) : ex.view) - (view.need ?? ex.view)) * (1 - Math.exp(-dt * 3)); view.gy = (view.gy ?? ex.gy) + (ex.gy - (view.gy ?? ex.gy)) * Math.min(1, dt * 6); look(dt, ex.x, .6 * ex.K + view.gy, ex.z, view.need, view.lead, view.side); if (G.off) sunAt(Math.round(ex.x / 2) * 2, Math.round((ex.z - 6) / 2) * 2); else sunAt(D.xr ? Math.round(clamp(ex.x, 0, D.xr) / 3) * 3 : 0, 0); cm.px = ex.x;
+  view.lead = (view.lead ?? 1) + ((L2 ? .74 - .26 * (fx2 * sy + fz * cy) : 1) - (view.lead ?? 1)) * k; view.side = (view.side ?? 0) + ((L2 ? (fx2 * cy - fz * sy) * ex.view * .1 : 0) - (view.side ?? 0)) * k; view.need = (view.need ?? ex.view) + ((ex.kind === 'exc' ? Math.max(ex.view, ex.reach * 2.1 + 9 * hf()) : ex.view) - (view.need ?? ex.view)) * (1 - Math.exp(-dt * 3)); view.gy = (view.gy ?? ex.gy) + (ex.gy - (view.gy ?? ex.gy)) * Math.min(1, dt * 6); look(dt, ex.x, .6 * ex.K + view.gy, ex.z, view.need, view.lead, view.side); if (G.off) sunAt(Math.round(ex.x / 2) * 2, Math.round((ex.z - 6) / 2) * 2); else sunAt(D.xr ? Math.round(clamp(ex.x, 0, D.xr) / 3) * 3 : 0, 0); cm.px = ex.x;
 }
 // 建物の中など暗い所へ入ると、ヘルメットの灯りがつく。明るい所では消える
 let lampA = 0; function headlamp(dt) {

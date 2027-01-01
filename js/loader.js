@@ -18,7 +18,7 @@ export class Loader {
     this.root = new THREE.Group(); this.buildModel(o.paint ? { ...mats, paint: o.paint } : mats);
     this.pose = makePose(); this.prev = makePose(); this.setScale(1); this.reset(0, 0);
   }
-  setScale(K) { this.K = K; this.B = scaleBucket(LOADER, K); this.hx = 2.72 * K; this.hz = 1.45 * K; this.body = [[1.24 * K, 1.46 * K], [-1.5 * K, 1.46 * K]]; this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = 16 + 18 * K; }
+  setScale(K) { this.K = K; this.B = scaleBucket(LOADER, K); this.hx = 2.72 * K; this.hz = 1.45 * K; this.body = [[1.24 * K, 1.46 * K], [-1.5 * K, 1.46 * K]]; this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = 10 + 18 * K; }
   reset(x, z) {
     this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = 0; this.vx = this.vz = 0; this.turn = 0; this.rev = false; this.revT = 0; this.art = 0;
     this.y = 1.1; this.c = -.35; this.vy = 0; this.vc = 0; this.mode = 'open'; this.modeT = 0; this.stage = 1; this.home = null; this.held = false; this.settle = 0; this.up = false;

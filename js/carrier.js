@@ -14,15 +14,17 @@ export const BEDS = {
 export class Carrier {
   constructor(M, o) {
     this.kind = 'car'; this.id = 1; this.o = o; this.bed = BEDS[o.bed]; this.root = new THREE.Group(); this.buildModel(o.paint ? { ...M, paint: o.paint } : M);
-    if (o.bed === 'rear') { const W = this.man = new Worker(M); W.pull = true; W.setPush(true); this.extra = [W.root]; }
+    if (o.bed === 'rear') { const W = this.man = new Worker(M, true); W.setPush(true); this.extra = [W.root]; }
     this.pose = makePose(); this.prev = makePose(); this.fly = []; this.setScale(1); this.reset(0, 0);
   }
-  setScale(K) { const b = this.bed; this.K = K; this.cap = Math.max(12, Math.round(b.cap * Math.pow(K, 1.3) * (this.o.big || 1) * (this.bonus || 1))); this.B = { ...CART, pts: CART.pts, hw: 0, rad: 0, reach2: -9, cap: this.cap }; this.hx = b.hx * K; this.hz = b.hz * K; this.body = b.body.map(q => [q[0] * K, q[1] * K]); this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = this.man ? Math.max(13, 11 * K) : 15 + 14 * K; if (this.man) this.man.setScale(K), this.man.setPush(true); }
+  setScale(K) { const b = this.bed; this.K = K; this.cap = Math.max(this.o.lift || 12, Math.round(b.cap * Math.pow(K, 1.3) * (this.o.big || 1) * (this.bonus || 1))); this.B = { ...CART, pts: CART.pts, hw: 0, rad: 0, reach2: -9, cap: this.cap }; this.hx = b.hx * K; this.hz = b.hz * K; this.body = b.body.map(q => [q[0] * K, q[1] * K]); this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = this.man ? Math.max(8.5, 9.6 * K) : 10 + 14 * K; if (this.man) this.man.setScale(K), this.man.setPush(true); }
   reset(x, z) { this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = this.vx = this.vz = this.turn = 0; this.c = 0; this.mode = 'open'; this.modeT = 0; this.held = false; this.settle = 0; this.drag = 0; this.loadN = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.trackPos = 0; this.rev = false; this.revT = 0; this.on = true; this.wait = null; this.fly.length = 0; this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0); }
   syncPose() { const P = this.pose, r = this.bed.x * this.K; P.yaw = this.yaw; P.c = this.c; P.x = this.x + Math.cos(this.yaw) * r; P.z = this.z - Math.sin(this.yaw) * r; P.y = this.bed.y * this.K + (this.gy || 0); finishPose(P); }
   scoop() { } dump() { if (this.mode === 'open') { this.mode = 'tip'; this.modeT = 0; } }
   // 荷台の中の k 番目の置き場所（ちょうつがいから見た位置）
   slot(k) { const g = this.f || 1, b = this.bed, K = this.K, s = .44 * g, a = Math.max(1, Math.floor((b.L * K - .1 * g) / s)), w = Math.max(1, Math.floor((b.W * K - .06 * g) / s)), n = a * w, j = Math.min(9, k / n | 0), q = k % n, f = Math.max(.35, 1 - j * .13), r = i => (Math.sin(k * 12.9 + i * 78.2) * 43758.5 % 1) * .12 * g; return [-b.L * K / 2 + ((q % a + .5) / a - .5) * b.L * K * f * .94 + r(1), .2 * g + j * .3 * g + r(2) * .5, ((((q / a) | 0) + .5) / w - .5) * b.W * K * f * .94 + r(3)]; }
+  // 見た目の山はここまで。それより多く積んだ分は荷の中に隠す（塔のように積み上げない）
+  get heapN() { const g = this.f || 1, b = this.bed, K = this.K, s = .44 * g; return Math.max(6, Math.max(1, Math.floor((b.L * K - .1 * g) / s)) * Math.max(1, Math.floor((b.W * K - .06 * g) / s)) * Math.ceil(1.2 + K / g * 2)); }
   update(dt, input, env) {
     copyPose(this.prev, this.pose); const K = this.K, m = Math.hypot(input.move.x, input.move.z); let w = 0, f = 1; this.modeT += dt; if (m < .12) this.revT = 0;
     if (m > .12) { const a = Math.atan2(-input.move.z, input.move.x); let da = wrap(a - this.yaw); this.rev = Math.abs(da) > (this.rev ? 1.75 : 2.3) && this.revT < .9; if (this.rev) { da = wrap(da + Math.PI); this.revT += dt; } else if (Math.abs(da) < 1.4) this.revT = 0; { const mx = (this.man ? 4.6 : 3.2) * Math.min(1, .35 + m), d = Math.abs(da) < .05 ? 0 : da - Math.sign(da) * .05; w = clamp(d * 6.5, -mx, mx); } f = .4 + .6 * Math.max(0, Math.cos(da)) ** 2; }

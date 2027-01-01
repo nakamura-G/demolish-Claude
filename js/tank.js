@@ -8,7 +8,7 @@ const NONE = { ...CART, hw: 0, rad: 0, reach2: -9, cap: 1 }, TX = -.35, TY = 2.3
 
 export class Tank {
   constructor(mats, o = {}) { this.kind = 'tank'; this.id = 1; this.o = o; this.B = { ...NONE }; this.root = new THREE.Group(); this.extra = []; this.shells = []; this.fires = []; this.buildModel(mats); this.pose = makePose(); this.prev = makePose(); this.setScale(1); this.reset(0, 0); }
-  setScale(K) { this.K = K; this.hx = 3.9 * K; this.hz = 2.3 * K; this.body = [[1.7 * K, 2.3 * K], [-1.7 * K, 2.3 * K]]; this.clear = 3.4 * K; this.top = 5.2 * K; this.root.scale.setScalar(K); this.view = 27 * K; }
+  setScale(K) { this.K = K; this.hx = 3.9 * K; this.hz = 2.3 * K; this.body = [[1.7 * K, 2.3 * K], [-1.7 * K, 2.3 * K]]; this.clear = 3.4 * K; this.top = 5.2 * K; this.root.scale.setScalar(K); this.view = 33 * K; }
   reset(x, z) { this.x = x; this.z = z; this.track = this.yaw = Math.PI / 2; this.el = .1; this.vx = this.vz = this.vel = this.turn = 0; this.mode = 'open'; this.modeT = 0; this.held = false; this.settle = 0; this.drag = 0; this.loadN = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.trackPos = [0, 0]; this.on = true; this.kick = 0; this.wait = 0; this.blocked = 0; this.want = null; this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0); }
   scoop() { } dump() { }
   syncPose() { const P = this.pose; P.yaw = this.yaw; P.c = 0; P.x = this.x; P.y = 60; P.z = this.z; finishPose(P); }

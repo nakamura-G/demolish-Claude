@@ -24,7 +24,7 @@ export class Excavator {
   }
   // 世界での大きさを決める（敷地の縮尺が変わるたびに呼ぶ）
   setScale(K) {
-    this.K = K; this.B = scaleBucket(BUCKET, K, this.o.wide || 1); this.hx = 2.2 * K; this.hz = 1.42 * K; this.body = [[0, 2.0 * K]]; this.clear = 2.9 * K; this.reach = this.reachU.max * K; this.top = this.o.speed * Math.pow(K, .55); this.tips = TIPS.map(p => [p[0] * K, p[1] * K]); this.arrive = 4.7 * K; this.root.scale.setScalar(K); this.view = 15 + 18 * K;
+    this.K = K; this.B = scaleBucket(BUCKET, K, this.o.wide || 1); this.hx = 2.2 * K; this.hz = 1.42 * K; this.body = [[0, 2.0 * K]]; this.clear = 2.9 * K; this.reach = this.reachU.max * K; this.top = this.o.speed * Math.pow(K, .55); this.tips = TIPS.map(p => [p[0] * K, p[1] * K]); this.arrive = 4.7 * K; this.root.scale.setScalar(K); this.view = 9 + 18 * K;
   }
 
   reset(x, z) {

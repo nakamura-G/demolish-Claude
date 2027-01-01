@@ -8,7 +8,7 @@ const FRONT = 2.35;   // 押し板の位置（車体の中心から）
 
 export class Dozer {
   constructor(mats, o = {}) { this.kind = 'doz'; this.id = 1; this.o = { speed: 5.4, ...o }; this.root = new THREE.Group(); this.buildModel(o.paint ? { ...mats, paint: o.paint } : mats); this.pose = makePose(); this.prev = makePose(); this.setScale(1); this.reset(0, 0); }
-  setScale(K) { this.K = K; this.B = scaleBucket(BLADE, K); this.hx = 2.1 * K; this.hz = 1.5 * K; this.body = [[.5 * K, 1.5 * K], [-.9 * K, 1.5 * K]]; this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = 16 + 18 * K; }
+  setScale(K) { this.K = K; this.B = scaleBucket(BLADE, K); this.hx = 2.1 * K; this.hz = 1.5 * K; this.body = [[.5 * K, 1.5 * K], [-.9 * K, 1.5 * K]]; this.top = this.o.speed * Math.pow(K, .5); this.root.scale.setScalar(K); this.view = 10 + 18 * K; }
   reset(x, z) { this.x = x; this.z = z; this.yaw = this.track = Math.PI / 2; this.vel = this.vx = this.vz = this.turn = 0; this.y = .5; this.vy = 0; this.c = 0; this.mode = 'open'; this.modeT = 0; this.rev = false; this.revT = 0; this.held = false; this.settle = 0; this.drag = 0; this.loadN = 0; this.blocked = 0; this.speed = 0; this.moving = false; this.bob = 0; this.tilt = [0, 0]; this.trackPos = [0, 0]; this.on = true; this.syncPose(); copyPose(this.prev, this.pose); this.updateModel(0); }
   syncPose() { const P = this.pose, r = FRONT * this.K; P.yaw = this.yaw; P.c = 0; P.x = this.x + Math.cos(this.yaw) * r; P.z = this.z - Math.sin(this.yaw) * r; P.y = this.y * this.K; finishPose(P); }
   scoop() { } dump() { }

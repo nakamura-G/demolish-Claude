@@ -1,6 +1,6 @@
 // 進行。題字 → 現場 / 建設 / 見渡す を、同じ1つの世界の中で行き来する（画面の切り替えはない）
 import * as THREE from 'three';
-import { $, canvas, renderer, scene, camera, clamp, view, resize, Q, quality, snd, stage, sky, dust, chips, look, camF, frameOf, sunAt, camAt, setCamAt, saveZoom, backFov } from './core.js';
+import { $, canvas, renderer, scene, camera, clamp, view, resize, Q, quality, snd, stage, sky, dust, chips, look, camF, frameOf, sunAt, camAt, setCamAt, setZoom, saveZoom, backFov } from './core.js';
 import { SV, first, on, emit, flush, touch, lotOf, earn, adopt } from './state.js';
 import * as World from './world.js';
 import * as Play from './play.js';
@@ -8,7 +8,7 @@ import * as UI from './ui.js';
 import * as Fac from './factory.js';
 import * as Line from './line.js';
 import { SITES } from './sites.js';
-import { TOOL } from './data.js';
+import { TOTE, TOOL } from './data.js';
 import { store, loadOld } from './save.js';
 
 let mode = 'title', busy = false, lastSite = -1; const wait = ms => new Promise(r => setTimeout(r, ms)), paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -31,7 +31,7 @@ on('go', goSite); on('fac', goFac); on('endfac', () => mode === 'line' ? endLine
 function goLine() { if (busy || tour || mode !== 'site' || Play.G.off || Play.G.done) return; $('hint').classList.remove('on'); flyFrom(1.2); Line.enter(); setMode('line'); } function endLine() { flyFrom(1.2); Line.leave(); setMode('site'); UI.toolView(); UI.hud(); } on('line', goLine);
 on('redo', async () => { if (mode !== 'site' || busy) return; busy = true; UI.card('', 'もう一度', ''); await wait(300); await Play.redo(); UI.toolView(); UI.cardOff(); busy = false; });
 on('nextgen', async () => { if (busy) return; busy = true; UI.card('', '街を元の廃墟に戻しています', ''); await wait(400); for (const k in SV.lots) delete SV.lots[k]; SV.fac = {}; SV.pile = {}; SV.gen++; SV.lot = 0; Play.G.done = true; Fac.reset(); touch(); flush(true); await Play.farAll(() => { }); await Play.restartAt(0); World.openGates(0); setMode('site'); UI.toolView(); UI.cardOff(); busy = false; });
-on('gear', id => { if (id === 'snow') { SV.carry = 'snow'; if (Play.G.on) Play.carry('snow'); } if (id === 'auto' && Play.G.on) Play.syncAutos(); }); on('site', id => { Fac.solids(); if (mode === 'site') { UI.place(SITES[id]); lastSite = id; $('hint').classList.remove('on'); } });
+on('gear', id => { if (TOTE[id]) { SV.carry = id; if (Play.G.on) Play.carry(id); } if (id === 'auto' && Play.G.on) Play.syncAutos(); }); on('site', id => { Fac.solids(); if (mode === 'site') { UI.place(SITES[id]); lastSite = id; $('hint').classList.remove('on'); } });
 on('edge', () => { const g = SITES.filter(q => Play.cleared() < q.need).sort((a, b) => a.need - b.need)[0]; if (g) UI.say(`この先はまだ入れません。あと<b>${g.need - Play.cleared()}か所</b>更地にすると、道が開きます`, 5); });
 on('clear', id => { if (mode === 'line') endLine(); const bonus = Math.round((lotOf(id).yen || 0) * .15), n = Play.cleared(), neu = SITES.filter(q => q.need === n); setTimeout(() => { if (Play.G.id !== id) return; earn(bonus, 0, 0, 'bonus'); UI.cleared(id, photo(), bonus, neu, n === SITES.length); flush(true); }, 2600); });
 // 新しい区画が開く瞬間を、上から見せる
@@ -54,7 +54,7 @@ stick.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); UI
 stick.addEventListener('pointermove', e => { if (e.pointerId === sid) setStick(e); }); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(t, e => { if (e.pointerId === sid) { sid = null; Play.stickIn.v = null; knob.style.transform = base.style.transform = ''; stick.classList.remove('on'); } });
 const inp = () => tour ? null : mode === 'line' ? Line.touchIn : mode === 'fac' ? Fac.touchIn : mode === 'over' ? overIn : mode === 'site' ? Play.touchIn : null;
 canvas.addEventListener('pointerdown', e => { e.preventDefault(); snd.start(); UI.closeTray(); try { canvas.setPointerCapture(e.pointerId); } catch (_) { } inp()?.down(e); }); canvas.addEventListener('pointermove', e => inp()?.move(e)); for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, e => inp()?.up(e));
-canvas.addEventListener('contextmenu', e => e.preventDefault()); canvas.addEventListener('wheel', e => { e.preventDefault(); if (mode === 'over') ov.d = clamp(ov.d * (1 + e.deltaY * .001), 60, 1500); else view.zoom = clamp(view.zoom * (1 + e.deltaY * .001), .25, 2.2); }, { passive: false });
+canvas.addEventListener('contextmenu', e => e.preventDefault()); canvas.addEventListener('wheel', e => { e.preventDefault(); if (mode === 'over') ov.d = clamp(ov.d * (1 + e.deltaY * .001), 60, 1500); else setZoom(view.zoom * (1 + e.deltaY * .001)); }, { passive: false });
 document.addEventListener('touchmove', e => { if (!e.target.closest || !e.target.closest('.panel,.body,#tray,#pal')) e.preventDefault(); }, { passive: false }); document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
 for (const t of ['touchend', 'click']) document.addEventListener(t, () => snd.start(), { passive: true });   // iPhone は指を離した時にしか音を出せない
 addEventListener('keydown', e => { keys[e.code] = 1; if (e.repeat) return; if (e.code === 'Space' && mode === 'site') { e.preventDefault(); Play.action(); UI.hud(); } }); addEventListener('keyup', e => { keys[e.code] = 0; });
@@ -66,7 +66,7 @@ function keyStick() { if (sid !== null) return; const x = (keys.KeyD || keys.Arr
 
 // ---------- 最小限の案内。やってみせた事は出さない ----------
 const T = { i: -1, n: 0, t: 0 }, STEPS = [
-  { k: 'move', cls: 'man', text: '<b>左下</b>を倒して、廃屋へ歩く', ok: () => Play.G.moved > 1.2 }, { k: 'look', cls: 'man', text: '<b>右側</b>をスライドすると、見る向きが変わる', ok: () => (Play.G.looked || 0) > 60 }, { k: 'swing2', cls: 'man', text: '壁に近づいて<b>タップ</b>すると、大槌で殴る', ok: () => Play.G.brokeN > 24 }, { k: 'push', cls: 'man', text: '瓦礫がたまったら<b>右下のボタン</b>。近づくと瓦礫を集められる', ok: () => Play.ex.push }, { k: 'pit', cls: 'man', text: '集めた瓦礫を、縞の<b>回収口</b>へ入れる', ok: () => Play.G.n > 5 }, { k: 'line', cls: 'man', text: '右上の<b>コンベア</b>で回収口までつなぐと、のせるだけで勝手に運ぶ', ok: () => Line.count() > 0 || T.t > 12 }, { k: 'loop', cls: 'man', text: '<b>壊す</b>を押すと大槌に戻る。お金がたまったら新しい道具へ', ok: () => T.t > 6 }, { k: 'stairs', cls: 'man', text: '建物は<b>入口</b>から中へ入れる。階段で、いちばん上まで登れる', ok: () => Play.ex.gy > 1.5 || T.t > 9 },
+  { k: 'move', cls: 'man', text: '<b>左下</b>を倒して、廃屋へ歩く', ok: () => Play.G.moved > 1.2 }, { k: 'look', cls: 'man', text: '<b>右側</b>をスライドすると、見る向きが変わる', ok: () => (Play.G.looked || 0) > 60 }, { k: 'swing2', cls: 'man', text: '壁に近づいて<b>タップ</b>すると、大槌で殴る', ok: () => Play.G.brokeN > 24 }, { k: 'push', cls: 'man', text: '瓦礫がたまったら左下の<b>運ぶ</b>。近づくと瓦礫を集められる', ok: () => Play.ex.push }, { k: 'pit', cls: 'man', text: '集めた瓦礫を、縞の<b>回収口</b>へ入れる', ok: () => Play.G.n > 5 }, { k: 'line', cls: 'man', text: '右上の<b>コンベア</b>で回収口までつなぐと、のせるだけで勝手に運ぶ', ok: () => Line.count() > 0 || T.t > 12 }, { k: 'loop', cls: 'man', text: '左下の<b>壊す</b>で大槌に戻る。お金がたまったら新しい道具へ', ok: () => T.t > 6 }, { k: 'stairs', cls: 'man', text: '建物は<b>入口</b>から中へ入れる。階段で、いちばん上まで登れる', ok: () => Play.ex.gy > 1.5 || T.t > 9 },
   { k: 'arm3', cls: 'exc', text: '右の<b>アーム</b>を倒した向きへ、腕が伸びる。戻すと手前に引く。当たった所が壊れる', ok: () => Play.G.brokeN - T.n > 40 }, { k: 'scoop', cls: 'exc', text: '瓦礫も手前に引いて集め、<b>すくう</b>。回収口の近くで<b>投入</b>', ok: () => Play.ex.mode === 'dump' },
   { k: 'load', cls: 'ldr', text: '走るだけで瓦礫がたまる。<b>すくう</b>→ 回収口で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'car', cls: 'car', text: '瓦礫に<b>近づくだけ</b>で荷台に積まれる。回収口かコンベアの前で<b>投入</b>', ok: () => Play.ex.mode === 'dump' }, { k: 'doz', cls: 'doz', text: '押して、そのまま<b>回収口</b>へ流し込む', ok: () => Play.G.popN > 8 }, { k: 'ball', cls: 'crn', text: '右の<b>アーム</b>で腕先を振ると、鉄球が遅れて突っ込む。左右に大きく', ok: () => Play.G.brokeN - T.n > 60 },
 ];
@@ -79,9 +79,9 @@ function teaching(dt) {
 // ---------- カメラの位置。主人公を、画面の好きな所までスライドで動かす ----------
 { const box = $('camset'), P = new Map(); on('camset', () => { if (mode !== 'site' || busy || tour) return; view.tilt = 0; $('hint').classList.remove('on'); document.body.classList.add('camset'); box.hidden = false; }); const end = () => { P.clear(); setCamAt(...camAt(), true); saveZoom(); box.hidden = true; document.body.classList.remove('camset'); UI.toolView(); UI.hud(); };
   box.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; e.preventDefault(); try { box.setPointerCapture(e.pointerId); } catch (_) { } P.set(e.pointerId, [e.clientX, e.clientY]); });
-  box.addEventListener('pointermove', e => { const p = P.get(e.pointerId); if (!p) return; const o = [...P.entries()].find(q => q[0] !== e.pointerId), l0 = o && Math.hypot(p[0] - o[1][0], p[1] - o[1][1]), dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; view.glide = .3; if (o) { view.zoom = clamp(view.zoom * l0 / Math.max(20, Math.hypot(p[0] - o[1][0], p[1] - o[1][1])), .25, 1.6); return; } const c = camAt(); setCamAt(c[0] + dx / view.w, c[1] + dy / view.h); });
+  box.addEventListener('pointermove', e => { const p = P.get(e.pointerId); if (!p) return; const o = [...P.entries()].find(q => q[0] !== e.pointerId), l0 = o && Math.hypot(p[0] - o[1][0], p[1] - o[1][1]), dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; view.glide = .3; if (o) { setZoom(view.zoom * l0 / Math.max(20, Math.hypot(p[0] - o[1][0], p[1] - o[1][1]))); return; } const c = camAt(); setCamAt(c[0] + dx / view.w, c[1] + dy / view.h); });
   for (const t of ['pointerup', 'pointercancel']) box.addEventListener(t, e => P.delete(e.pointerId)); addEventListener('touchend', e => { if (!e.touches.length) P.clear(); }, { passive: true });
-  $('camOk').onclick = () => { snd.tick(); end(); }; $('camBack').onclick = () => { snd.tick(); setCamAt(0, 0); view.zoom = 1; }; }
+  $('camOk').onclick = () => { snd.tick(); end(); }; $('camBack').onclick = () => { snd.tick(); setCamAt(0, 0); setZoom(1); }; }
 
 // ---------- ループ ----------
 let last = 0, acc = 0, rf = 0, manual = false, calmT = 0, skip = 0, fN = 0, fT = 0, uiT = 0, saveT = 0, titleT = 0; const perf = { phys: 0, sync: 0, draw: 0 };
